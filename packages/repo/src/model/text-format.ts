@@ -2,11 +2,7 @@ import { type DataTypeDef, dataTypeDefsToOptions } from "./data-type.ts";
 import type { FieldDef } from "./schema.ts";
 
 export type MultiValueDelimiter =
-  | "comma"
-  | "newline"
-  | "blankline"
-  | "header"
-  | "hrule";
+  "comma" | "newline" | "blankline" | "header" | "hrule";
 
 export type TextFormatValidatorContext = {
   allowMultiple?: boolean;

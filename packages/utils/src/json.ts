@@ -3,10 +3,7 @@ import { createError } from "./error.ts";
 
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue =
-  | JsonPrimitive
-  | JsonValue[]
-  | readonly JsonValue[]
-  | JsonObject;
+  JsonPrimitive | JsonValue[] | readonly JsonValue[] | JsonObject;
 export type JsonObject = { readonly [key: string]: JsonValue };
 
 export const parseJson = <T>(

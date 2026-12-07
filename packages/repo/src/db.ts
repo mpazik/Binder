@@ -45,8 +45,7 @@ type MemoryDbOptions<TSchema extends DbSchema> = {
 };
 
 export type OpenDbOptions<TSchema extends DbSchema = typeof coreSchema> =
-  | FileDbOptions<TSchema>
-  | MemoryDbOptions<TSchema>;
+  FileDbOptions<TSchema> | MemoryDbOptions<TSchema>;
 
 type TransactionBehavior = "deferred" | "immediate" | "exclusive";
 

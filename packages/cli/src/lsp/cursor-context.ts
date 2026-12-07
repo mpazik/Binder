@@ -72,9 +72,7 @@ export type YamlNoneContext = CursorContextBase & {
 };
 
 export type YamlCursorContext =
-  | YamlFieldKeyContext
-  | YamlFieldValueContext
-  | YamlNoneContext;
+  YamlFieldKeyContext | YamlFieldValueContext | YamlNoneContext;
 
 export type InlineElementContext =
   | { kind: "link"; url: string; text: string }
@@ -713,8 +711,7 @@ export const getSiblingValues = (
 
   if (entityMappings.kind === "list" && isMap(startNode)) {
     const itemsSeq = startNode.get(ITEMS_WRAPPER_KEY, true) as
-      | YAMLSeq
-      | undefined;
+      YAMLSeq | undefined;
     if (itemsSeq && isSeq(itemsSeq)) {
       startNode = (itemsSeq.items[entityIndex] as ParsedNode) ?? null;
     }

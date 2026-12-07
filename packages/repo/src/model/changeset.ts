@@ -44,9 +44,7 @@ export type ListMutationPatch = [
 ];
 
 export type ListMutation =
-  | ListMutationInsert
-  | ListMutationRemove
-  | ListMutationPatch;
+  ListMutationInsert | ListMutationRemove | ListMutationPatch;
 
 export type ValueChangeSet =
   | [kind: "set", value: FieldValue, previous: FieldValue]

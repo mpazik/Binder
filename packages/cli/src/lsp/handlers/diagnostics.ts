@@ -410,8 +410,7 @@ const getMarkdownDiagnostics = async (
     }
 
     const conflictData = extractResult.error.data as
-      | { fieldPath?: FieldPath }
-      | undefined;
+      { fieldPath?: FieldPath } | undefined;
     const fieldPath = conflictData?.fieldPath ?? [];
     const range = resolveFieldRange(
       fieldPath,

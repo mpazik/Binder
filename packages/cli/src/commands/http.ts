@@ -24,8 +24,7 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
   args,
 }) => {
   const userConfig = (config as Record<string, unknown>).http as
-    | { port?: number; host?: string; static?: string }
-    | undefined;
+    { port?: number; host?: string; static?: string } | undefined;
 
   const port = args.port ?? userConfig?.port ?? DEFAULT_PORT;
   const host = args.host ?? userConfig?.host ?? DEFAULT_HOST;

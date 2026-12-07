@@ -40,8 +40,7 @@ type NormalizedRangeFilter = {
   value: [RangeEndpoint, RangeEndpoint];
 };
 type NormalizedComplexFilter =
-  | Exclude<ComplexFilter, RangeFilter>
-  | NormalizedRangeFilter;
+  Exclude<ComplexFilter, RangeFilter> | NormalizedRangeFilter;
 type NormalizedFilter = NormalizedComplexFilter | string | number | boolean;
 
 const normalizeEndpoint = (

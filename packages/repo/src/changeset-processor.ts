@@ -446,8 +446,7 @@ const validateChangesetInput = <N extends NamespaceEditable>(
       continue;
     }
     const fieldDef = schema.fields[fieldKey] as
-      | FieldDef<DataTypeNs[N]>
-      | undefined;
+      FieldDef<DataTypeNs[N]> | undefined;
     if (!fieldDef) {
       errors.push({
         field: fieldKey,
@@ -1028,8 +1027,7 @@ const expandOneToOneInverse = async <N extends NamespaceEditable>(
 
   const newTargetRef = normalized[1] as EntityChangesetRef<N> | null;
   const oldTargetRef = (normalized.length > 2 ? normalized[2] : undefined) as
-    | EntityChangesetRef<N>
-    | undefined;
+    EntityChangesetRef<N> | undefined;
 
   // If we're setting a new target, update its inverse field to point back
   if (newTargetRef != null) {

@@ -54,9 +54,7 @@ export type ListMutationInputPatch = [
 ];
 
 export type ListMutationInput =
-  | ListMutationInputInsert
-  | ListMutationInputRemove
-  | ListMutationInputPatch;
+  ListMutationInputInsert | ListMutationInputRemove | ListMutationInputPatch;
 
 /**
  * Diff-encoded text change for richtext fields configured with
@@ -94,15 +92,10 @@ export const isDiffInput = (
   Array.isArray(input[1]);
 
 export type FieldChangeInput =
-  | FieldValue
-  | ListMutationInput
-  | ListMutationInput[]
-  | FieldChangeInputDiff;
+  FieldValue | ListMutationInput | ListMutationInput[] | FieldChangeInputDiff;
 export type FieldChangesetInput = Record<FieldKey, FieldChangeInput>;
 type EntityRefFields<N extends NamespaceEditable> =
-  | { $ref: EntityNsRef[N] }
-  | { uid: EntityNsUid[N] }
-  | { key: EntityNsKey[N] };
+  { $ref: EntityNsRef[N] } | { uid: EntityNsUid[N] } | { key: EntityNsKey[N] };
 export type EntityUpdate<N extends NamespaceEditable> = FieldChangesetInput &
   EntityRefFields<N>;
 export type EntityCreate<N extends NamespaceEditable> = FieldChangesetInput & {
@@ -113,11 +106,9 @@ export type EntityDelete<N extends NamespaceEditable> = EntityRefFields<N> & {
   $delete: true;
 };
 export type EntityMutationInput<N extends NamespaceEditable> =
-  | EntityUpdate<N>
-  | EntityCreate<N>;
+  EntityUpdate<N> | EntityCreate<N>;
 export type EntityChangesetInput<N extends NamespaceEditable> =
-  | EntityMutationInput<N>
-  | EntityDelete<N>;
+  EntityMutationInput<N> | EntityDelete<N>;
 
 export type ChangesetsInput<N extends NamespaceEditable = NamespaceEditable> =
   EntityChangesetInput<N>[];

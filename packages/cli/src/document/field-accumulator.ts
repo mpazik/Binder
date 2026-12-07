@@ -139,8 +139,7 @@ export const createFieldAccumulator = (
         // already placed at that path by longer-path entries
         if (isFieldsetNested(value)) {
           const existing = getNestedValue(fieldset, path) as
-            | FieldNestedValue
-            | undefined;
+            FieldNestedValue | undefined;
           if (existing !== undefined && isFieldsetNested(existing)) {
             setNestedValue(fieldset, path, {
               ...(value as FieldsetNested),

@@ -345,17 +345,13 @@ const renderNestedFieldValues = (
   const renderedValues = values.map((v) => renderFieldValue(v, fieldDef));
   if (renderedValues.length === 1) return renderedValues[0]!;
 
+  // The delimiter is a raw html node: the serializer escapes a blank line
+  // inside a text node, but here the blank line must split the paragraph.
   const result: Nodes[] = [];
   for (const [i, nodes] of renderedValues.entries()) {
     result.push(...nodes);
-    if (i < renderedValues.length - 1) {
-      const lastNode = result[result.length - 1];
-      if (lastNode?.type === "text") {
-        (lastNode as Text).value += delimiterStr;
-      } else {
-        result.push({ type: "text", value: delimiterStr });
-      }
-    }
+    if (i < renderedValues.length - 1)
+      result.push({ type: "html", value: delimiterStr });
   }
   return result;
 };

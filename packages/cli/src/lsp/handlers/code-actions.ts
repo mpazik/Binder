@@ -258,8 +258,7 @@ export const handleCodeAction: LspHandler<CodeActionParams, CodeAction[]> = (
 
     if (code === "invalid-field" || code === "unknown-field") {
       const data = diagnostic.data as
-        | { fieldKey?: string; fieldPath?: FieldPath }
-        | undefined;
+        { fieldKey?: string; fieldPath?: FieldPath } | undefined;
       const fieldKey =
         code === "unknown-field" ? data?.fieldPath?.[0] : data?.fieldKey;
       if (!fieldKey) continue;

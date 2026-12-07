@@ -15,8 +15,8 @@
     }
   },
   "dependencies": {
-    "date-fns": "^4.1.0",
-    "transliteration": "^2.6.1"
+    "date-fns": "^4.4.0",
+    "transliteration": "^2.7.0"
   },
   "scripts": {
     "format": "bun prettier --write --ignore-path ../../.prettierignore .",

@@ -77,8 +77,7 @@ export const run = async (
 
 type StreamAssertion = string | string[] | ((output: string) => void);
 type OutputAssertion =
-  | StreamAssertion
-  | { stdout?: StreamAssertion; stderr?: StreamAssertion };
+  StreamAssertion | { stdout?: StreamAssertion; stderr?: StreamAssertion };
 
 const assertStream = (output: string, contains: StreamAssertion) => {
   if (typeof contains === "function") {

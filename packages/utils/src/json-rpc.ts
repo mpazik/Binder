@@ -44,8 +44,7 @@ export type JsonRpcErrorResponse = {
 };
 
 export type JsonRpcResponse<TResult = unknown> =
-  | JsonRpcOkResponse<TResult>
-  | JsonRpcErrorResponse;
+  JsonRpcOkResponse<TResult> | JsonRpcErrorResponse;
 
 export const JSONRPC_ERRORS = {
   PARSE_ERROR: -32700,

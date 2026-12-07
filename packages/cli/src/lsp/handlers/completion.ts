@@ -56,8 +56,7 @@ export type FieldValueCompletionInput = {
 };
 
 export type CompletionInput =
-  | FieldKeyCompletionInput
-  | FieldValueCompletionInput;
+  FieldKeyCompletionInput | FieldValueCompletionInput;
 
 const createOptionCompletions = (
   fieldDef: RecordFieldDef,

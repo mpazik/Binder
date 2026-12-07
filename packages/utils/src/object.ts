@@ -194,15 +194,15 @@ export const isEqual = (a: unknown, b: unknown): boolean => {
       if (!Array.isArray(b)) return false;
       length = a.length;
       if (length != b.length) return false;
-      for (i = length; i-- !== 0; ) if (!isEqual(a[i], b[i])) return false;
+      for (i = length; i-- !== 0;) if (!isEqual(a[i], b[i])) return false;
       return true;
     }
     const keys = Object.keys(a);
     length = keys.length;
     if (length !== Object.keys(b).length) return false;
-    for (i = length; i-- !== 0; )
+    for (i = length; i-- !== 0;)
       if (!Object.prototype.hasOwnProperty.call(b, keys[i])) return false;
-    for (i = length; i-- !== 0; )
+    for (i = length; i-- !== 0;)
       if (!isEqual((a as any)[keys[i]], (b as any)[keys[i]])) return false;
     return true;
   }

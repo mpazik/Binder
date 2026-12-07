@@ -242,10 +242,7 @@ const printData = (data: unknown, format?: SerializeFormat) => {
 };
 
 export type TransactionFormat =
-  | "oneline"
-  | "concise"
-  | "full"
-  | SerializeItemFormat;
+  "oneline" | "concise" | "full" | SerializeItemFormat;
 
 const FIELD_VALUE_MAX = 80;
 

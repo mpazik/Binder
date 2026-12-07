@@ -22,12 +22,7 @@ import { isErr } from "@binder/utils";
 import { parseFieldExpression, type Props } from "./field-expression-parser.ts";
 
 export type SlotPosition =
-  | "phrase"
-  | "line"
-  | "block"
-  | "section"
-  | "part"
-  | "document";
+  "phrase" | "line" | "block" | "section" | "part" | "document";
 
 export interface FieldSlot<T extends Props = Props> extends Literal {
   type: "fieldSlot";

@@ -20,11 +20,7 @@ export type DataTypeDefs = Record<string, DataTypeDef>;
  *   number or boolean.
  */
 export type ValueKind =
-  | "text"
-  | "reference"
-  | "integer"
-  | "decimal"
-  | "boolean";
+  "text" | "reference" | "integer" | "decimal" | "boolean";
 export type FieldDataTypeDef = DataTypeDef & { valueKind?: ValueKind };
 export type FieldDataTypeDefs = Record<string, FieldDataTypeDef>;
 

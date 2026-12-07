@@ -14,5 +14,4 @@ export type BinderRepoPlugin = {
 };
 
 export type PluginModuleExport<P extends BinderRepoPlugin = BinderRepoPlugin> =
-  | P
-  | ((pluginConfig?: unknown) => P);
+  P | ((pluginConfig?: unknown) => P);

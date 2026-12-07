@@ -20,11 +20,7 @@ export interface Position {
 }
 
 export type YamlContextType =
-  | "key"
-  | "value"
-  | "seq-item"
-  | "empty"
-  | "unknown";
+  "key" | "value" | "seq-item" | "empty" | "unknown";
 
 export interface YamlContext {
   type: YamlContextType;
