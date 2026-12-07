@@ -1,0 +1,5 @@
+[install]
+# Some tools load packages that they do not declare, for example the
+# conventional-changelog preset loader used by release-it. They fail with
+# the isolated linker.
+linker = "hoisted"
