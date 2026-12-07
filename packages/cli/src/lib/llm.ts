@@ -83,7 +83,7 @@ export type LlmDeps = {
   hasAuth: (provider: string) => Promise<boolean>;
 };
 
-// Created on first use: builtinModels() loads the catalogs of all providers.
+// builtinModels() loads every provider catalog, and most commands never call an LLM.
 let models: Models | undefined;
 const getModels = (): Models => (models ??= builtinModels());
 
