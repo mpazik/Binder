@@ -1,15 +1,14 @@
 import {
-  complete as piComplete,
-  getEnvApiKey as piGetEnvApiKey,
-  getModel as piGetModel,
   validateToolCall,
+  type Api,
   type AssistantMessage,
   type Context,
   type Model,
-  type Static,
+  type Models,
   type Tool,
-  type TSchema,
-} from "@mariozechner/pi-ai";
+} from "@earendil-works/pi-ai";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
+import type { Schema, Static } from "@earendil-works/pi-schema";
 import {
   fail,
   isErr,
@@ -22,10 +21,10 @@ import type { RuntimeContext } from "../runtime.ts";
 import { resolveLlmConfig } from "../config.ts";
 import { appendLlmLog, type LlmLogEntry } from "./llm-log.ts";
 
-export type LlmCallParams<S extends TSchema | undefined = undefined> = {
+export type LlmCallParams<S extends Schema | undefined = undefined> = {
   systemPrompt?: string;
   userPrompt: string;
-  /** When set, the model is forced to call a single tool whose parameters match this TypeBox schema; the validated arguments are returned as `data`. */
+  /** When set, the model is forced to call a single tool whose parameters match this JSON schema (for example, built with pi-schema); the validated arguments are returned as `data`. */
   schema?: S;
 };
 
@@ -44,7 +43,7 @@ export type LlmResult<T> = {
   model: string;
 };
 
-type CallLlmReturn<S extends TSchema | undefined> = S extends TSchema
+type CallLlmReturn<S extends Schema | undefined> = S extends Schema
   ? LlmResult<Static<S>>
   : LlmResult<string>;
 
@@ -56,7 +55,7 @@ type CallLlmReturn<S extends TSchema | undefined> = S extends TSchema
 const PROVIDER_ENV_VARS: Record<string, string[]> = {
   anthropic: ["ANTHROPIC_API_KEY"],
   openai: ["OPENAI_API_KEY"],
-  "azure-openai-responses": ["AZURE_OPENAI_API_KEY"],
+  azure: ["AZURE_OPENAI_API_KEY"],
   deepseek: ["DEEPSEEK_API_KEY"],
   google: ["GEMINI_API_KEY"],
   "google-vertex": ["GOOGLE_CLOUD_API_KEY"],
@@ -79,19 +78,20 @@ const PROVIDER_ENV_VARS: Record<string, string[]> = {
 
 /** Test seam: dependencies callLlm uses to talk to pi-ai. */
 export type LlmDeps = {
-  getModel: (provider: string, modelId: string) => Model<string>;
-  complete: (
-    model: Model<string>,
-    context: Context,
-  ) => Promise<AssistantMessage>;
-  getEnvApiKey: (provider: string) => string | undefined;
+  getModel: (provider: string, modelId: string) => Model<Api> | undefined;
+  complete: (model: Model<Api>, context: Context) => Promise<AssistantMessage>;
+  hasAuth: (provider: string) => Promise<boolean>;
 };
 
+// Created on first use: builtinModels() loads the catalogs of all providers.
+let models: Models | undefined;
+const getModels = (): Models => (models ??= builtinModels());
+
 const defaultDeps: LlmDeps = {
-  getModel: (provider, modelId) =>
-    piGetModel(provider as never, modelId as never),
-  complete: (model, context) => piComplete(model, context),
-  getEnvApiKey: (provider) => piGetEnvApiKey(provider as never),
+  getModel: (provider, modelId) => getModels().getModel(provider, modelId),
+  complete: (model, context) => getModels().complete(model, context),
+  hasAuth: async (provider) =>
+    (await getModels().checkAuth(provider)) !== undefined,
 };
 
 const STRUCTURED_TOOL_NAME = "respond";
@@ -114,7 +114,7 @@ const extractToolCall = (msg: AssistantMessage, name: string) =>
 
 /**
  * Make one LLM call for `operation`. Resolves provider+model from
- * `ctx.config.llm`, verifies the API key env var is set, calls pi-ai's
+ * `ctx.config.llm`, verifies the provider has credentials, calls pi-ai's
  * `complete()`, and appends a JSONL entry to `<binder>/logs/llm.jsonl`
  * for both success and failure.
  *
@@ -123,7 +123,7 @@ const extractToolCall = (msg: AssistantMessage, name: string) =>
  * tool arguments are returned as `data`. Otherwise `data` is the
  * concatenated text content of the response.
  */
-export const callLlm = async <S extends TSchema | undefined = undefined>(
+export const callLlm = async <S extends Schema | undefined = undefined>(
   ctx: RuntimeContext,
   operation: string,
   params: LlmCallParams<S>,
@@ -157,7 +157,7 @@ export const callLlm = async <S extends TSchema | undefined = undefined>(
     });
   };
 
-  if (!deps.getEnvApiKey(provider)) {
+  if (!(await deps.hasAuth(provider))) {
     const envKeys = PROVIDER_ENV_VARS[provider] ?? [];
     const hint =
       envKeys.length > 0
@@ -171,16 +171,14 @@ export const callLlm = async <S extends TSchema | undefined = undefined>(
     );
   }
 
-  const modelResult = tryCatch(() => deps.getModel(provider, modelId));
-  if (isErr(modelResult)) {
-    await logFailure("llm-config-missing", modelResult.error.message);
-    return fail(
-      "llm-config-missing",
-      `Unknown LLM model "${modelId}" for provider "${provider}": ${modelResult.error.message}`,
-      { data: { provider, model: modelId } },
-    );
+  const model = deps.getModel(provider, modelId);
+  if (!model) {
+    const message = `Unknown LLM model "${modelId}" for provider "${provider}"`;
+    await logFailure("llm-config-missing", message);
+    return fail("llm-config-missing", message, {
+      data: { provider, model: modelId },
+    });
   }
-  const model = modelResult.data;
 
   const tools: Tool[] | undefined = params.schema
     ? [

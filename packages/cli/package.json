@@ -79,18 +79,19 @@
     }
   },
   "dependencies": {
+    "@earendil-works/pi-ai": "^1.8.0",
+    "@earendil-works/pi-schema": "^1.8.0",
     "@hono/node-server": "^2.1.11",
-    "@mariozechner/pi-ai": "^0.73.1",
     "better-sqlite3": "^12.11.1",
     "hono": "^4.13.23",
-    "posthog-node": "^5.74.0"
+    "posthog-node": "^6.7.0"
   },
   "devDependencies": {
     "@binder/repo": "workspace:*",
     "@binder/utils": "workspace:*",
     "@clack/prompts": "^1.9.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@release-it/conventional-changelog": "^10.0.6",
+    "@release-it/conventional-changelog": "^12.0.2",
     "@types/mdast": "^4.0.4",
     "@types/picomatch": "^4.0.3",
     "@types/unist": "^3.0.3",
@@ -105,7 +106,7 @@
     "mdast-util-to-markdown": "^2.2.6",
     "micromark-util-types": "^2.0.3",
     "picomatch": "^4.0.7",
-    "release-it": "^19.2.4",
+    "release-it": "^21.2.0",
     "remark-frontmatter": "^5.0.0",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
