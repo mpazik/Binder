@@ -1662,9 +1662,45 @@ Excellent first week. Schema is minimal and consistent.
       expected: FieldSlotMapping[],
     ) => {
       expect(
-        extractFieldMappings(parseView(viewContent), parseAst(document)),
+        extractFieldMappings(
+          parseView(viewContent),
+          parseAst(document),
+          document,
+        ),
       ).toEqual(expected);
     };
+
+    const pos = (
+      [startLine, startColumn, startOffset]: number[],
+      [endLine, endColumn, endOffset]: number[],
+    ) => ({
+      start: { line: startLine, column: startColumn, offset: startOffset },
+      end: { line: endLine, column: endColumn, offset: endOffset },
+    });
+
+    it("maps each slot of a multi-slot block after front matter to its value", () => {
+      check(
+        "# {key}: {title}\n\n**Status:** {status}\n**Priority:** {priority}\n",
+        "---\ntags:\n  - a\n---\n\n# T-1: My Task\n\n**Status:** bogus\n**Priority:** high\n",
+        [
+          { path: ["key"], position: pos([6, 3, 23], [6, 6, 26]) },
+          { path: ["title"], position: pos([6, 8, 28], [6, 15, 35]) },
+          { path: ["status"], position: pos([8, 13, 49], [8, 18, 54]) },
+          { path: ["priority"], position: pos([9, 15, 69], [9, 19, 73]) },
+        ],
+      );
+    });
+
+    it("excludes the carriage return from a value on a CRLF line", () => {
+      check(
+        "**Status:** {status}\n**Priority:** {priority}\n",
+        "**Status:** bogus\r\n**Priority:** high\r\n",
+        [
+          { path: ["status"], position: pos([1, 13, 12], [1, 18, 17]) },
+          { path: ["priority"], position: pos([2, 15, 33], [2, 19, 37]) },
+        ],
+      );
+    });
 
     it("extracts position for single field in heading", () => {
       check("# {title}\n", "# My Task Title\n", [
@@ -1722,7 +1758,7 @@ Excellent first week. Schema is minimal and consistent.
         {
           path: ["status"],
           position: {
-            start: { line: 1, column: 12, offset: 11 },
+            start: { line: 1, column: 13, offset: 12 },
             end: { line: 1, column: 19, offset: 18 },
           },
         },

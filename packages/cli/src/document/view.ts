@@ -36,7 +36,12 @@ import {
 } from "@binder/repo";
 import type { Nodes, Parent, Root, Text } from "mdast";
 import { visit } from "unist-util-visit";
-import type { Data, Node, Position as UnistPosition } from "unist";
+import type {
+  Data,
+  Node,
+  Point as UnistPoint,
+  Position as UnistPosition,
+} from "unist";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import type { ViewFormat } from "../cli-config-schema.ts";
@@ -1359,9 +1364,74 @@ const findInlineFieldPosition = (
   return textNode.position;
 };
 
+const offsetToPoint = (source: string, offset: number): UnistPoint => {
+  let line = 1;
+  let lineStart = 0;
+  for (
+    let i = source.indexOf("\n");
+    i !== -1 && i < offset;
+    i = source.indexOf("\n", i + 1)
+  ) {
+    line++;
+    lineStart = i + 1;
+  }
+  return { line, column: offset - lineStart + 1, offset };
+};
+
+// Mirrors the literal matching in extractFieldsAst so ranges agree with the
+// extracted values.
+const findInlineFieldMappings = (
+  snapNode: Nodes,
+  viewChildren: SimplifiedViewInlineChild[],
+  source: string,
+): FieldSlotMapping[] | undefined => {
+  if (!("children" in snapNode) || snapNode.children.length === 0)
+    return undefined;
+  const startOffset = snapNode.children[0]!.position?.start.offset;
+  const endOffset = snapNode.children.at(-1)!.position?.end.offset;
+  if (startOffset === undefined || endOffset === undefined) return undefined;
+
+  const text = source.slice(startOffset, endOffset);
+  const toPoint = (index: number) => offsetToPoint(source, startOffset + index);
+  const mappings: FieldSlotMapping[] = [];
+  let cursor = 0;
+
+  for (let i = 0; i < viewChildren.length; i++) {
+    const child = viewChildren[i]!;
+    const next = viewChildren[i + 1];
+    if (child.type === "text") {
+      let literal = child.value;
+      if (!text.startsWith(literal, cursor)) {
+        literal = literal.trimEnd();
+        if (next?.type !== "fieldSlot" || !text.startsWith(literal, cursor))
+          return undefined;
+      }
+      cursor += literal.length;
+    } else if (child.type === "fieldSlot") {
+      const end =
+        next?.type === "text" ? text.indexOf(next.value, cursor) : text.length;
+      if (end === -1) return undefined;
+      const valueEnd = text[end - 1] === "\r" ? end - 1 : end;
+      mappings.push({
+        path: child.path,
+        position: {
+          start: toPoint(cursor),
+          end: toPoint(Math.max(cursor, valueEnd)),
+        },
+      });
+      cursor = end;
+    } else {
+      return undefined;
+    }
+  }
+
+  return mappings;
+};
+
 export const extractFieldMappings = (
   view: ViewAST,
   snapshot: FullAST,
+  source: string,
 ): FieldSlotMapping[] => {
   const mappings: FieldSlotMapping[] = [];
   const simplifiedView = simplifyViewAst(view);
@@ -1407,12 +1477,24 @@ export const extractFieldMappings = (
         Array.isArray(viewBlock.children) &&
         viewBlock.children.some((c) => c.type === "fieldSlot")
       ) {
-        const fieldSlot = viewBlock.children.find(
-          (c) => c.type === "fieldSlot",
-        ) as FieldSlot;
-        const position = findInlineFieldPosition(snapBlock, viewBlock.children);
-        if (position) {
-          mappings.push({ path: fieldSlot.path, position });
+        const inlineMappings = findInlineFieldMappings(
+          snapBlock,
+          viewBlock.children,
+          source,
+        );
+        if (inlineMappings) {
+          mappings.push(...inlineMappings);
+        } else {
+          const fieldSlot = viewBlock.children.find(
+            (c) => c.type === "fieldSlot",
+          ) as FieldSlot;
+          const position = findInlineFieldPosition(
+            snapBlock,
+            viewBlock.children,
+          );
+          if (position) {
+            mappings.push({ path: fieldSlot.path, position });
+          }
         }
       }
       viewIdx++;

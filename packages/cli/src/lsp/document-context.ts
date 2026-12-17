@@ -389,7 +389,7 @@ export const getDocumentContext = async (
       : undefined;
 
     const fieldMappings = viewEntity
-      ? extractFieldMappings(viewEntity.viewAst, parsedMarkdown.root)
+      ? extractFieldMappings(viewEntity.viewAst, parsedMarkdown.root, text)
       : [];
 
     const frontmatter = buildFrontmatterContext(
