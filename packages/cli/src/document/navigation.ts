@@ -41,7 +41,13 @@ import {
 } from "../utils/interpolate-fields.ts";
 import type { DatabaseCli } from "../db";
 import { interpolateQueryParams } from "../utils/query.ts";
-import { saveSnapshot, type SnapshotMode } from "../lib/snapshot.ts";
+import {
+  calculateContentHash,
+  isRenderInputUnchanged,
+  saveSnapshot,
+  type SnapshotMode,
+} from "../lib/snapshot.ts";
+import { BINDER_VERSION } from "../environment.ts";
 import type { FileSystem } from "../lib/filesystem.ts";
 import { BINDER_DIR, type ConfigPaths } from "../config.ts";
 import { formatReferences, formatReferencesList } from "../lib/reference.ts";
@@ -124,6 +130,7 @@ export type RenderContext = {
   views: Views;
   log: Logger;
   mode?: SnapshotMode;
+  renderKey: string;
 };
 
 export const CONFIG_NAVIGATION_ITEMS: NavigationItem[] = [
@@ -380,46 +387,103 @@ export const findView = (views: Views, key: string | undefined): ViewEntity =>
 
 type RenderContentCtx = Pick<
   RenderContext,
-  "kg" | "schema" | "namespace" | "views"
+  "kg" | "schema" | "namespace" | "views" | "renderKey"
 >;
 
-const renderContent = async (
+/**
+ * One file's render, split at the point where all data is loaded. `render` is
+ * a pure function of `inputHash` and the context's `renderKey`, so fast mode
+ * can skip it when the stored input hash matches.
+ */
+type PreparedContent = {
+  inputHash: string;
+  render: () => Result<string>;
+};
+
+const stableStringify = (value: unknown): string =>
+  JSON.stringify(value, (_key, v: unknown) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        )
+      : v,
+  );
+
+const hashRenderInput = (renderKey: string, input: unknown): string =>
+  calculateContentHash(renderKey + "\n" + stableStringify(input));
+
+/**
+ * Hash of everything a render reads that is shared by all files: the renderer
+ * version, the schema, and the view templates. Any change renders every file.
+ */
+const computeRenderKey = (
+  namespace: NamespaceEditable,
+  schema: EntitySchema,
+  views: Views,
+): string =>
+  hashRenderInput(BINDER_VERSION, {
+    namespace,
+    schema,
+    views: views.map((view) => omit(view, ["viewAst", "viewIncludes"])),
+  });
+
+const renderMarkdown = (
+  schema: EntitySchema,
+  views: Views,
+  viewEntity: ViewEntity,
+  entity: FieldsetNested,
+): Result<string> => {
+  const viewResult = renderView(
+    schema,
+    views,
+    viewEntity.key as ViewKey,
+    entity,
+  );
+  if (isErr(viewResult)) return viewResult;
+
+  const preamble = viewEntity.preamble;
+  if (!preamble || preamble.length === 0) return ok(viewResult.data);
+
+  const preambleIncludes = buildPreambleIncludes(preamble);
+  if (!preambleIncludes) return ok(viewResult.data);
+
+  const pickedEntity = pickByIncludes(entity, preambleIncludes);
+  const frontmatter = renderFrontmatterString(
+    pickedEntity,
+    getPreambleFieldKeys(preamble),
+    schema,
+  );
+  if (!frontmatter) return ok(viewResult.data);
+
+  return ok(prependFrontmatter(viewResult.data, frontmatter));
+};
+
+const prepareContent = async (
   ctx: RenderContentCtx,
   item: NavigationItem,
   entity: FieldsetNested,
   parentEntities: AncestralFieldsetChain,
   fileType: FileType,
-): ResultAsync<string | null> => {
-  const { kg, schema, namespace, views } = ctx;
+): ResultAsync<PreparedContent | null> => {
+  const { kg, schema, namespace, views, renderKey } = ctx;
+  const prepared = (
+    input: unknown,
+    render: () => Result<string>,
+  ): PreparedContent => ({
+    inputHash: hashRenderInput(renderKey, { fileType, input }),
+    render,
+  });
 
   if (fileType === "markdown") {
     const formattedEntity = await formatReferences(entity, schema, kg);
     if (isErr(formattedEntity)) return formattedEntity;
 
     const viewEntity = findView(views, item.view);
-    const viewResult = renderView(
-      schema,
-      views,
-      viewEntity.key as ViewKey,
-      formattedEntity.data,
+    return ok(
+      prepared({ view: viewEntity.key, entity: formattedEntity.data }, () =>
+        renderMarkdown(schema, views, viewEntity, formattedEntity.data),
+      ),
     );
-    if (isErr(viewResult)) return viewResult;
-
-    const preamble = viewEntity.preamble;
-    if (!preamble || preamble.length === 0) return ok(viewResult.data);
-
-    const preambleIncludes = buildPreambleIncludes(preamble);
-    if (!preambleIncludes) return ok(viewResult.data);
-
-    const pickedEntity = pickByIncludes(formattedEntity.data, preambleIncludes);
-    const frontmatter = renderFrontmatterString(
-      pickedEntity,
-      getPreambleFieldKeys(preamble),
-      schema,
-    );
-    if (!frontmatter) return ok(viewResult.data);
-
-    return ok(prependFrontmatter(viewResult.data, frontmatter));
   }
   if (fileType === "yaml") {
     if (item.query) {
@@ -439,25 +503,24 @@ const renderContent = async (
       );
       if (isErr(formattedItems)) return formattedItems;
 
-      if (item.query.includes) {
-        const items = item.query.includes.uid
-          ? formattedItems.data
-          : formattedItems.data.map((e) => omit(e, ["uid"]));
-        return ok(renderYamlList(items, schema));
-      }
-
-      const excludedFields = getExcludedFields(namespace, item.query.filters);
-      const filteredItems = formattedItems.data.map((e) =>
-        omit(e, [...excludedFields, "uid"]),
-      );
-      return ok(renderYamlList(filteredItems, schema));
+      const excludedFields = item.query.includes
+        ? item.query.includes.uid
+          ? []
+          : ["uid"]
+        : [...getExcludedFields(namespace, item.query.filters), "uid"];
+      const items = formattedItems.data.map((e) => omit(e, excludedFields));
+      return ok(prepared(items, () => ok(renderYamlList(items, schema))));
     }
     const formattedEntity = await formatReferences(entity, schema, kg);
     if (isErr(formattedEntity)) return formattedEntity;
 
     const excludedFields = getExcludedFields(namespace, item.where);
     const filteredEntity = omit(formattedEntity.data, excludedFields);
-    return ok(renderYamlEntity(filteredEntity, schema));
+    return ok(
+      prepared(filteredEntity, () =>
+        ok(renderYamlEntity(filteredEntity, schema)),
+      ),
+    );
   }
   return ok(null);
 };
@@ -554,34 +617,52 @@ export const renderNavigationItem = async (
           ? (omit(entity, fieldsToStrip) as FieldsetNested)
           : entity;
 
-      const renderContentResult = await renderContent(
+      const preparedResult = await prepareContent(
         ctx,
         item,
         renderEntity,
         parentEntities,
         fileType,
       );
-      if (isErr(renderContentResult)) return renderContentResult;
+      if (isErr(preparedResult)) return preparedResult;
+      const prepared = preparedResult.data;
 
-      if (renderContentResult.data !== null) {
-        const saveResult = await saveSnapshot(
-          db,
-          fs,
-          paths,
-          filePath,
-          renderContentResult.data,
-          version,
-          entityUid,
-          { mode: ctx.mode },
-        );
-        if (isErr(saveResult)) return saveResult;
+      if (prepared !== null) {
+        // Fast mode trusts the stored input hash; verify and force always
+        // render so they can detect and repair diverged files.
+        const unchanged =
+          (ctx.mode ?? "fast") === "fast" &&
+          (await isRenderInputUnchanged(
+            db,
+            fs,
+            paths,
+            filePath,
+            prepared.inputHash,
+          ));
 
-        result.renderedPaths.push(filePath);
-        if (saveResult.data === "written") {
-          result.modifiedPaths.push(filePath);
-        } else if (saveResult.data === "skipped-diverged") {
-          result.divergedPaths.push(filePath);
+        if (!unchanged) {
+          const contentResult = prepared.render();
+          if (isErr(contentResult)) return contentResult;
+
+          const saveResult = await saveSnapshot(
+            db,
+            fs,
+            paths,
+            filePath,
+            contentResult.data,
+            version,
+            entityUid,
+            { mode: ctx.mode, inputHash: prepared.inputHash },
+          );
+          if (isErr(saveResult)) return saveResult;
+
+          if (saveResult.data === "written") {
+            result.modifiedPaths.push(filePath);
+          } else if (saveResult.data === "skipped-diverged") {
+            result.divergedPaths.push(filePath);
+          }
         }
+        result.renderedPaths.push(filePath);
       }
 
       if (item.children) {
@@ -608,7 +689,10 @@ export const renderNavigationItem = async (
   return ok(result);
 };
 
-export type RenderNavigationCtx = Omit<RenderContext, "schema" | "version">;
+export type RenderNavigationCtx = Omit<
+  RenderContext,
+  "schema" | "version" | "renderKey"
+>;
 
 export const renderNavigation = async (
   ctx: RenderNavigationCtx,
@@ -624,6 +708,7 @@ export const renderNavigation = async (
     ...ctx,
     schema: schemaResult.data,
     version: versionResult.data,
+    renderKey: computeRenderKey(ctx.namespace, schemaResult.data, ctx.views),
   };
 
   const result = emptyRenderResult();

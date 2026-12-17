@@ -17,7 +17,9 @@ import type { FileSystem } from "./filesystem.ts";
 import {
   calculateSnapshotHash,
   getSnapshotMetadata,
+  isRenderInputUnchanged,
   modifiedSnapshots,
+  refreshSnapshotMetadata,
   resolveSnapshotPath,
   saveSnapshot,
   saveSnapshotMetadata,
@@ -113,6 +115,7 @@ describe("snapshot", () => {
           entityUid: mockEntityUid,
           ...throwIfError(fs.stat(filePath)),
           hash: await calculateSnapshotHash(fs, filePath),
+          inputHash: null,
         },
       ]);
     };
@@ -127,6 +130,65 @@ describe("snapshot", () => {
 
     it("writes when content changes", async () => {
       await check({ existingContent: "hello", newContent: "world" }, "written");
+    });
+
+    describe("input hash", () => {
+      const save = async (content: string, inputHash?: string) =>
+        throwIfError(
+          await saveSnapshot(
+            db,
+            fs,
+            paths,
+            filePath,
+            content,
+            version,
+            mockEntityUid,
+            { inputHash },
+          ),
+        );
+      const isUnchanged = (inputHash: string) =>
+        isRenderInputUnchanged(db, fs, paths, filePath, inputHash);
+
+      it("matches only the input hash of the last write", async () => {
+        await save("hello", "in-1");
+        expect(await isUnchanged("in-1")).toBe(true);
+        expect(await isUnchanged("in-2")).toBe(false);
+      });
+
+      it("skips the write and stores the new input hash when the content is unchanged", async () => {
+        await save("hello", "in-1");
+        expect(await save("hello", "in-2")).toBe("skipped");
+        expect(await isUnchanged("in-2")).toBe(true);
+      });
+
+      it("old input hash no longer matches after a write without one", async () => {
+        await save("hello", "in-1");
+        await save("world");
+        expect(await isUnchanged("in-1")).toBe(false);
+      });
+
+      it("clears the input hash when metadata is refreshed", async () => {
+        await save("hello", "in-1");
+        throwIfError(await fs.writeFile(filePath, "edited"));
+        throwIfError(
+          refreshSnapshotMetadata(
+            db,
+            fs,
+            paths,
+            filePath,
+            "edited",
+            version,
+            mockEntityUid,
+          ),
+        );
+        expect(await isUnchanged("in-1")).toBe(false);
+      });
+
+      it("input hash does not match when the file is missing", async () => {
+        await save("hello", "in-1");
+        throwIfError(await fs.rm(filePath));
+        expect(await isUnchanged("in-1")).toBe(false);
+      });
     });
 
     describe("mode=fast (default)", () => {

@@ -29,6 +29,7 @@ export type SnapshotMetadata = {
   mtime: number;
   size: number;
   hash: string;
+  inputHash?: string | null;
 };
 
 export const calculateSnapshotHash = async (
@@ -54,11 +55,15 @@ const upsertSnapshotMetadata = (
     mtime: number;
     size: number;
     hash: string;
+    inputHash?: string;
   },
 ): Result<void> => {
+  // Any write without render inputs clears the stored input hash, so a later
+  // render cannot skip a file whose content no longer matches its inputs.
+  const inputHash = metadata.inputHash ?? null;
   return tryCatch(() => {
     db.insert(cliSnapshotMetadataTable)
-      .values(metadata)
+      .values({ ...metadata, inputHash })
       .onConflictDoUpdate({
         target: cliSnapshotMetadataTable.path,
         set: {
@@ -67,6 +72,7 @@ const upsertSnapshotMetadata = (
           mtime: metadata.mtime,
           size: metadata.size,
           hash: metadata.hash,
+          inputHash,
         },
       })
       .run();
@@ -278,6 +284,38 @@ export const modifiedSnapshots = async (
 export type SnapshotMode = "fast" | "verify" | "force";
 export type SnapshotSaveResult = "written" | "skipped" | "skipped-diverged";
 
+const findSnapshotRow = (db: DatabaseCli, snapshotPath: string) =>
+  db
+    .select()
+    .from(cliSnapshotMetadataTable)
+    .where(eq(cliSnapshotMetadataTable.path, snapshotPath))
+    .get();
+
+export const isRenderInputUnchanged = async (
+  db: DatabaseCli,
+  fs: FileSystem,
+  paths: ConfigPaths,
+  filePath: string,
+  inputHash: string,
+): Promise<boolean> => {
+  const absolutePath = resolveSnapshotPath(filePath, paths);
+  const row = findSnapshotRow(db, getRelativeSnapshotPath(absolutePath, paths));
+  if (row?.inputHash !== inputHash) return false;
+  return fs.exists(absolutePath);
+};
+
+const updateInputHash = (
+  db: DatabaseCli,
+  snapshotPath: string,
+  inputHash: string,
+): Result<void> =>
+  tryCatch(() => {
+    db.update(cliSnapshotMetadataTable)
+      .set({ inputHash })
+      .where(eq(cliSnapshotMetadataTable.path, snapshotPath))
+      .run();
+  });
+
 export const saveSnapshot = async (
   db: DatabaseCli,
   fs: FileSystem,
@@ -286,23 +324,28 @@ export const saveSnapshot = async (
   content: string,
   version: GraphVersion,
   entityUid: EntityUid | null,
-  options?: { mode?: SnapshotMode },
+  options?: { mode?: SnapshotMode; inputHash?: string },
 ): ResultAsync<SnapshotSaveResult> => {
   const mode = options?.mode ?? "fast";
+  const inputHash = options?.inputHash;
   const absolutePath = resolveSnapshotPath(filePath, paths);
   const snapshotPath = getRelativeSnapshotPath(absolutePath, paths);
   const newHash = calculateContentHash(content);
 
-  const existingMetadata = db
-    .select()
-    .from(cliSnapshotMetadataTable)
-    .where(eq(cliSnapshotMetadataTable.path, snapshotPath))
-    .get();
+  const existingMetadata = findSnapshotRow(db, snapshotPath);
+
+  const skipAndRecordInputHash = (): Result<SnapshotSaveResult> => {
+    if (inputHash === undefined || existingMetadata?.inputHash === inputHash)
+      return ok("skipped");
+    const updateResult = updateInputHash(db, snapshotPath, inputHash);
+    if (isErr(updateResult)) return updateResult;
+    return ok("skipped");
+  };
 
   if (existingMetadata && existingMetadata.hash === newHash) {
     const exists = await fs.exists(absolutePath);
     if (exists) {
-      if (mode === "fast") return ok("skipped");
+      if (mode === "fast") return skipAndRecordInputHash();
 
       // verify or force: check actual file content
       const statResult = fs.stat(absolutePath);
@@ -319,7 +362,7 @@ export const saveSnapshot = async (
         fileDiverged = fileHash !== existingMetadata.hash;
       }
 
-      if (!fileDiverged) return ok("skipped");
+      if (!fileDiverged) return skipAndRecordInputHash();
 
       if (mode === "verify") return ok("skipped-diverged");
 
@@ -345,6 +388,7 @@ export const saveSnapshot = async (
     mtime: statResult.data.mtime,
     size: statResult.data.size,
     hash: newHash,
+    inputHash,
   });
   if (isErr(insertResult)) return insertResult;
 

@@ -33,6 +33,7 @@ import {
   mockLog,
 } from "../runtime.mock.ts";
 import { BINDER_DIR } from "../config.ts";
+import type { SnapshotMode } from "../lib/snapshot.ts";
 import { cliConfigSchema, typeViewKey } from "../cli-config-schema.ts";
 import { parseView, renderViewAst } from "./view.ts";
 import { renderYamlEntity, renderYamlList } from "./yaml.ts";
@@ -423,13 +424,21 @@ describe("navigation", () => {
       parentPath?: string;
       parentEntities?: Fieldset[];
       log?: typeof mockLog;
+      renderKey?: string;
+      mode?: SnapshotMode;
     };
 
     const renderItem = async (
       item: NavigationItem,
       options: RenderItemOptions = {},
     ) => {
-      const { parentPath = "", parentEntities = [], log = mockLog } = options;
+      const {
+        parentPath = "",
+        parentEntities = [],
+        log = mockLog,
+        renderKey = "test",
+        mode,
+      } = options;
       return throwIfError(
         await renderNavigationItem(
           {
@@ -442,6 +451,8 @@ describe("navigation", () => {
             namespace: "record",
             views,
             log,
+            renderKey,
+            mode,
           },
           item,
           parentPath,
@@ -616,6 +627,73 @@ describe("navigation", () => {
             parentEntities: [mockProjectRecord],
           },
         );
+      });
+    });
+
+    describe("render input hash", () => {
+      const item: NavigationItem = {
+        path: "tasks/{key}",
+        where: { type: "Task", key: mockTask1Record.key },
+        view: "hash-view",
+      };
+      const filePath = `${docsPath}/tasks/${mockTask1Record.key}.md`;
+      const readFile = async () => throwIfError(await fs.readFile(filePath));
+
+      // A view change without a renderKey change is invisible to the input
+      // hash, which shows whether the second render ran.
+      it("skips the render when the record and render key are unchanged", async () => {
+        await addView("hash-view", "# {title}\n");
+        await renderItem(item);
+        await addView("hash-view", "# Changed {title}\n");
+
+        await renderItem(item);
+
+        expect(await readFile()).toBe(`# ${mockTask1Record.title}\n`);
+      });
+
+      it("renders again when the render key changes", async () => {
+        await addView("hash-view", "# {title}\n");
+        await renderItem(item);
+        await addView("hash-view", "# Changed {title}\n");
+
+        await renderItem(item, { renderKey: "other" });
+
+        expect(await readFile()).toBe(`# Changed ${mockTask1Record.title}\n`);
+      });
+
+      it("renders again when the record changes", async () => {
+        await addView("hash-view", "# {title}\n");
+        await renderItem(item);
+        throwIfError(
+          await kg.update({
+            author: "test",
+            records: [{ uid: mockTask1Record.uid, title: "New title" }],
+          }),
+        );
+
+        await renderItem(item);
+
+        expect(await readFile()).toBe("# New title\n");
+      });
+
+      it("renders again in verify mode", async () => {
+        await addView("hash-view", "# {title}\n");
+        await renderItem(item);
+        await addView("hash-view", "# Changed {title}\n");
+
+        await renderItem(item, { mode: "verify" });
+
+        expect(await readFile()).toBe(`# Changed ${mockTask1Record.title}\n`);
+      });
+
+      it("renders again when the file is missing", async () => {
+        await addView("hash-view", "# {title}\n");
+        await renderItem(item);
+        throwIfError(await fs.rm(filePath));
+
+        await renderItem(item);
+
+        expect(await readFile()).toBe(`# ${mockTask1Record.title}\n`);
       });
     });
 

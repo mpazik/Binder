@@ -12,6 +12,7 @@ export const cliSnapshotMetadataTable = sqliteTable(
     mtime: integer("mtime").notNull(),
     size: integer("size").notNull(),
     hash: text("hash").notNull(),
+    inputHash: text("input_hash"),
   },
   (table) => [
     index("cli_snapshot_path_idx").on(table.path),

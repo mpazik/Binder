@@ -1,0 +1,1 @@
+ALTER TABLE `cli_snapshot_metadata` ADD `input_hash` text;

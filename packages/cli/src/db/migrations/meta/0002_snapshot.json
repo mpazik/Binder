@@ -1,0 +1,113 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "a5c6eb36-3e80-42bc-88f6-d5dacb2c8070",
+  "prevId": "f0ae0acd-1afc-4077-afaf-b6522a2304da",
+  "tables": {
+    "cli_snapshot_metadata": {
+      "name": "cli_snapshot_metadata",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tx_id": {
+          "name": "tx_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "entity_uid": {
+          "name": "entity_uid",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "mtime": {
+          "name": "mtime",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "size": {
+          "name": "size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hash": {
+          "name": "hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "input_hash": {
+          "name": "input_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "cli_snapshot_metadata_path_unique": {
+          "name": "cli_snapshot_metadata_path_unique",
+          "columns": [
+            "path"
+          ],
+          "isUnique": true
+        },
+        "cli_snapshot_path_idx": {
+          "name": "cli_snapshot_path_idx",
+          "columns": [
+            "path"
+          ],
+          "isUnique": false
+        },
+        "cli_snapshot_tx_idx": {
+          "name": "cli_snapshot_tx_idx",
+          "columns": [
+            "tx_id"
+          ],
+          "isUnique": false
+        },
+        "cli_snapshot_entity_uid_idx": {
+          "name": "cli_snapshot_entity_uid_idx",
+          "columns": [
+            "entity_uid"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}
