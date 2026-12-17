@@ -27,7 +27,7 @@ import {
   validateDataType,
 } from "@binder/repo";
 import { isErr } from "@binder/utils";
-import { isMap, isPair, isScalar } from "yaml";
+import { isMap, isPair, isScalar, isSeq } from "yaml";
 import {
   validateDocument,
   type ValidationError,
@@ -332,6 +332,7 @@ export const handleDiagnostics: LspHandler<
 const mapFrontmatterFieldPathToRange = (
   fieldPath: FieldPath,
   fm: FrontmatterContext,
+  ref?: string,
 ): ValidationRange | undefined => {
   if (fieldPath.length === 0) return undefined;
 
@@ -343,12 +344,23 @@ const mapFrontmatterFieldPathToRange = (
     if (!isPair(item) || !isScalar(item.key)) continue;
     if (String(item.key.value) !== targetKey) continue;
 
-    const valueNode = item.value;
-    if (!valueNode || !("range" in valueNode)) continue;
+    const refItem =
+      ref !== undefined && isSeq(item.value)
+        ? item.value.items.find(
+            (node) => isScalar(node) && String(node.value) === ref,
+          )
+        : undefined;
+    const valueNode = refItem ?? item.value;
+    if (!valueNode || typeof valueNode !== "object" || !("range" in valueNode))
+      continue;
 
     const range = valueNode.range as [number, number, number];
     const start = offsetToPosition(range[0], parsed.lineCounter);
-    const end = offsetToPosition(range[2], parsed.lineCounter);
+    // A list item ends at its value; range[2] includes the trailing newline.
+    const end = offsetToPosition(
+      refItem ? range[1] : range[2],
+      parsed.lineCounter,
+    );
 
     return {
       start: { line: start.line + lineOffset, character: start.character },
@@ -363,6 +375,7 @@ const resolveFieldRange = (
   fieldPath: FieldPath,
   fieldMappings: FieldSlotMapping[],
   frontmatter?: FrontmatterContext,
+  ref?: string,
 ): ValidationRange => {
   const bodyRange = mapFieldPathToRange(fieldPath, fieldMappings);
   if (bodyRange) return bodyRange;
@@ -372,7 +385,7 @@ const resolveFieldRange = (
     fieldPath.length > 0 &&
     frontmatter.preambleKeys.includes(fieldPath[0]!)
   ) {
-    const fmRange = mapFrontmatterFieldPathToRange(fieldPath, frontmatter);
+    const fmRange = mapFrontmatterFieldPathToRange(fieldPath, frontmatter, ref);
     if (fmRange) return fmRange;
   }
 
@@ -483,6 +496,7 @@ const getMarkdownDiagnostics = async (
         fieldPath,
         context.fieldMappings,
         context.frontmatter,
+        ref,
       );
       diagnostics.push({
         range,

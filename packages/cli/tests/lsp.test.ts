@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import type { Hover, InitializeResult } from "vscode-languageserver-protocol";
+import { stringify } from "yaml";
 import { waitFor } from "@binder/utils/tests";
 
 import {
@@ -290,6 +291,91 @@ describe("LSP", () => {
         expect(JSON.parse(result.stdout)).toMatchObject({ title: lastTitle });
       });
     }, 10_000);
+  });
+});
+
+describe("LSP markdown diagnostic ranges", () => {
+  let dir: string;
+  let client: LspClient;
+
+  beforeAll(async () => {
+    dir = await setupWorkspace({ docs: true });
+    const configFile = join(dir, "status-view.yaml");
+    await writeFile(
+      configFile,
+      stringify([
+        {
+          author: "test",
+          configs: [
+            {
+              key: "task-status-view",
+              type: "View",
+              name: "Task status view",
+              viewFormat: "document",
+              preamble: ["relatedTo"],
+              viewContent:
+                "# {title}\n\n**Status:** {status}\n**Priority:** {priority}\n\n{description}\n",
+            },
+            {
+              key: "nav-tasks-status",
+              type: "Navigation",
+              path: "tasks-status/{key}",
+              where: { type: "Task" },
+              view: "task-status-view",
+            },
+          ],
+        },
+      ]),
+    );
+    const result = await run(["tx", "import", configFile, "-q"], {
+      cwd: dir,
+    });
+    expect(result.exitCode).toBe(0);
+
+    client = createLspClient(spawnBinder("lsp"));
+    await client.initialize(dir);
+  }, 20_000);
+
+  afterAll(async () => {
+    await client.shutdown();
+    await teardownWorkspace(dir);
+  });
+
+  it("invalid status on a multi-field line and unknown front matter reference are reported as errors on the bad values", async () => {
+    const uri = pathToFileURL(
+      join(dir, "docs", "tasks-status", "task-implement-user-auth.md"),
+    ).toString();
+    const text = [
+      "---",
+      "relatedTo:",
+      "  - missing-task",
+      "  - task-create-api",
+      "---",
+      "",
+      "# Implement user authentication",
+      "",
+      "**Status:** bogus",
+      "**Priority:** medium",
+      "",
+      "Body.",
+      "",
+    ].join("\n");
+    client.openDocument(uri, text);
+
+    const report = await client.diagnostics(uri);
+    expect(report.kind).toBe("full");
+    if (report.kind !== "full") return;
+    const rangeOf = (code: string) =>
+      report.items.find((d) => d.code === code)?.range;
+
+    expect(rangeOf("invalid-value")).toEqual({
+      start: { line: 8, character: 12 },
+      end: { line: 8, character: 17 },
+    });
+    expect(rangeOf("invalid-relation-reference")).toEqual({
+      start: { line: 2, character: 4 },
+      end: { line: 2, character: 16 },
+    });
   });
 });
 
