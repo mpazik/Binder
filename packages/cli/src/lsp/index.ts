@@ -3,7 +3,9 @@ import {
   type Connection,
   createConnection,
   type InitializeParams,
+  MessageType,
   ProposedFeatures,
+  ShowMessageNotification,
   TextDocuments,
   TextDocumentSyncKind,
 } from "vscode-languageserver/node";
@@ -50,6 +52,12 @@ export const createLspServer = (
     minimalContext,
     log,
     async () => {},
+    (paths) => {
+      void connection.sendNotification(ShowMessageNotification.type, {
+        type: MessageType.Warning,
+        message: `Binder kept ${paths.length} file(s) with changes that are not in the database: ${paths.join(", ")}. Save the file to sync it, or run 'binder docs render --force' to replace it.`,
+      });
+    },
   );
   const counters = createLspCounters();
   const ctx = {

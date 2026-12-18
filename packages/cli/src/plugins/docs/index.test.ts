@@ -36,12 +36,14 @@ describe("docsPlugin", () => {
   let fs: MockFileSystem;
   let events: string[];
   let updatedPaths: string[][];
+  let divergedPaths: string[][];
 
   beforeEach(async () => {
     db = getTestDatabaseCli();
     fs = createInMemoryFileSystem();
     events = [];
     updatedPaths = [];
+    divergedPaths = [];
     await fs.mkdir(mockConfig.paths.docs, { recursive: true });
 
     kg = openKnowledgeGraph(db, {
@@ -89,6 +91,9 @@ describe("docsPlugin", () => {
           },
           onFilesUpdated: (paths) => {
             updatedPaths.push(paths);
+          },
+          onFilesDiverged: (paths) => {
+            divergedPaths.push(paths);
           },
         };
       },
@@ -144,6 +149,22 @@ describe("docsPlugin", () => {
       );
 
       expect(updatedPaths).toEqual([]);
+    });
+  });
+
+  describe("files with changes not in the database", () => {
+    it("keeps an edited file and notifies onFilesDiverged", async () => {
+      throwIfError(await updateTaskTitle("Rendered title"));
+      const edited = (await readTaskFile()).replace(
+        "Rendered title",
+        "Unsynced local title",
+      );
+      throwIfError(await fs.writeFile(taskFilePath, edited));
+
+      throwIfError(await updateTaskTitle("Title from another process"));
+
+      expect(await readTaskFile()).toBe(edited);
+      expect(divergedPaths).toEqual([[`tasks/medium ${mockTask1Key}.md`]]);
     });
   });
 

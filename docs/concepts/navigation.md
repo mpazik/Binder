@@ -90,15 +90,15 @@ The full rendering flow:
 2. **For each item**: execute the `where` filter as a query against the entity store
 3. **For each matching entity**: resolve the file path from the path pattern (skip + warn when required path fields are null/undefined)
 4. **Render content**: apply the view (markdown) or serialise fields (YAML)
-5. **Save snapshot**: write the file with version tracking metadata
+5. **Save snapshot**: write the file with version tracking metadata, unless the file on disk has changes that are not in the knowledge graph
 6. **Recurse children**: process child navigation items with parent entity as context
-7. **Cleanup orphans**: remove snapshot files that were not rendered in this pass
+7. **Cleanup orphans**: remove snapshot files that were not rendered in this pass, with the same check as step 5
 
 If a navigation item fails to render, the error is logged and collected but rendering continues with the remaining items. Orphan cleanup runs against the successfully rendered paths, so stale files from items that did render are still removed. When any errors were collected, the overall result is a partial failure containing both the rendered output and the accumulated errors.
 
 ### Create by File
 
-Navigation items that include a `where` clause support the reverse direction: dropping a new file at a matching path creates a new entity during sync. The `where` filters (e.g. `type: Task`) seed the entity alongside fields extracted from the file path and content. Items without `where` do not support this — sync requires the entity to already exist.
+Navigation items that include a `where` clause support the reverse direction: dropping a new file at a matching path creates a new entity during sync. The `where` filters (e.g. `type: Task`) seed the entity alongside fields extracted from the file path and content. Items without `where` do not support this — sync requires the entity to already exist. If Binder cannot extract a new file, the sync fails and the file stays unchanged. See the Guarantees section of Bidirectional Document Sync.
 
 ### Config Navigation
 

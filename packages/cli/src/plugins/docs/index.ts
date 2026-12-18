@@ -1,6 +1,7 @@
 import { isErr, isObjectEmpty, okVoid, type ResultAsync } from "@binder/utils";
 import type { KnowledgeGraph, Transaction } from "@binder/repo";
 import type { BinderCliPlugin } from "../../cli-plugin.ts";
+import type { Ui } from "../../cli/ui.ts";
 import { renderDocs, type RenderDocsCtx } from "../../document/repository.ts";
 import { DocsCommand } from "./commands.ts";
 
@@ -13,8 +14,23 @@ import { DocsCommand } from "./commands.ts";
 export type DocsPluginContext = Omit<RenderDocsCtx, "kg" | "force"> & {
   /** Notified with workspace-relative paths of re-rendered files (LSP). */
   onFilesUpdated?: (paths: string[]) => void | Promise<void>;
+  /**
+   * Notified with workspace-relative paths of files that were not replaced or
+   * deleted because their content is not in the knowledge graph.
+   */
+  onFilesDiverged?: (paths: string[]) => void;
   /** Invalidates nav/view caches; called before render when configs change. */
   invalidateCaches?: () => void;
+};
+
+export const warnDivergedFiles = (ui: Ui, paths: string[]): void => {
+  ui.warning(
+    [
+      `Kept ${paths.length} file(s) with changes that are not in the database:`,
+      ...paths.map((path) => `  ${path}`),
+      "Run 'binder docs sync' to import the changes, or 'binder docs render --force' to replace them with the database state.",
+    ].join("\n"),
+  );
 };
 
 // Writer-side render: re-renders docs after each committed transaction or
@@ -45,6 +61,14 @@ export const docsPlugin = (options?: {
         kg: repo as KnowledgeGraph,
       });
       if (isErr(renderResult)) return renderResult;
+
+      const { divergedPaths } = renderResult.data;
+      if (divergedPaths.length > 0) {
+        ctx.log.warn("Kept files with changes not in the database", {
+          paths: divergedPaths,
+        });
+        ctx.onFilesDiverged?.(divergedPaths);
+      }
 
       if (ctx.onFilesUpdated && renderResult.data.modifiedPaths.length > 0) {
         await ctx.onFilesUpdated(renderResult.data.modifiedPaths);

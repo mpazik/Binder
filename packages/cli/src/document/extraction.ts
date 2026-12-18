@@ -202,6 +202,31 @@ export const extractRaw = (
   );
 };
 
+const extractEmptyFileAsBaseRecord = (
+  navItem: NavigationItem,
+  filePath: string,
+  views: Views,
+  base: FieldsetNested,
+): ExtractedFileData | undefined => {
+  const fileType = getDocumentFileType(filePath);
+  if (fileType === "yaml" && navItem.includes)
+    return { kind: "single", entity: base };
+  if (fileType === "markdown")
+    return {
+      kind: "document",
+      entity: base,
+      projections: [],
+      includes: findView(views, navItem.view).viewIncludes,
+    };
+  return undefined;
+};
+
+/**
+ * Converts file content into record data. A file changes the knowledge graph
+ * only through a successful result; callers must not create records from a
+ * failed extraction. See the "Guarantees" section of the `bidirectional-sync`
+ * feature doc.
+ */
 export const extract = (
   schema: EntitySchema,
   navItem: NavigationItem,
@@ -210,6 +235,11 @@ export const extract = (
   views: Views,
   base: FieldsetNested,
 ): Result<ExtractedFileData> => {
+  if (content.trim() === "") {
+    const empty = extractEmptyFileAsBaseRecord(navItem, filePath, views, base);
+    if (empty) return ok(empty);
+  }
+
   const rawResult = extractRaw(schema, navItem, content, filePath, views, base);
   if (isErr(rawResult)) return rawResult;
 

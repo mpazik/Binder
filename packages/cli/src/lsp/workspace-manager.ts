@@ -53,6 +53,7 @@ export const createWorkspaceManager = (
   minimalContext: RuntimeContextInit,
   log: Logger,
   onFilesUpdated: (absolutePaths: string[]) => Promise<void>,
+  onFilesDiverged: (relativePaths: string[]) => void,
 ): WorkspaceManager => {
   const workspaces = new Map<string, WorkspaceEntry>();
   // Maps VS Code folder path -> set of binder workspace root paths discovered under it
@@ -90,6 +91,7 @@ export const createWorkspaceManager = (
           });
           await onFilesUpdated(absolutePaths);
         },
+        onFilesDiverged,
       },
     );
 

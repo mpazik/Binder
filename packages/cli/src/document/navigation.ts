@@ -43,6 +43,7 @@ import type { DatabaseCli } from "../db";
 import { interpolateQueryParams } from "../utils/query.ts";
 import {
   calculateContentHash,
+  type IsAccounted,
   isRenderInputUnchanged,
   saveSnapshot,
   type SnapshotMode,
@@ -130,6 +131,7 @@ export type RenderContext = {
   views: Views;
   log: Logger;
   mode?: SnapshotMode;
+  isAccounted: IsAccounted;
   renderKey: string;
 };
 
@@ -652,7 +654,11 @@ export const renderNavigationItem = async (
             contentResult.data,
             version,
             entityUid,
-            { mode: ctx.mode, inputHash: prepared.inputHash },
+            {
+              mode: ctx.mode,
+              inputHash: prepared.inputHash,
+              isAccounted: ctx.isAccounted,
+            },
           );
           if (isErr(saveResult)) return saveResult;
 

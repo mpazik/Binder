@@ -44,7 +44,7 @@ import { serializeFormats } from "./utils/serialize.ts";
 import { createViewCache, type ViewLoader } from "./document/view-entity.ts";
 import { journalPlugin } from "./plugins/journal/index.ts";
 import { undoRepoPlugin } from "./plugins/undo/register.ts";
-import { docsPlugin } from "./plugins/docs/index.ts";
+import { docsPlugin, warnDivergedFiles } from "./plugins/docs/index.ts";
 import { migrateLegacyDataLayout } from "./migration.ts";
 import {
   initializeTelemetry,
@@ -100,6 +100,8 @@ export type RuntimeContextReadonly = RuntimeContext & {
 
 export type RuntimeDbCallbacks = {
   onFilesUpdated?: (paths: string[]) => void;
+  /** Defaults to a warning on stderr. */
+  onFilesDiverged?: (paths: string[]) => void;
 };
 
 export type CommandOutcome = {
@@ -292,6 +294,9 @@ export const initializeDbRuntime = async (
             viewCache.invalidate();
           },
           onFilesUpdated: callbacks?.onFilesUpdated,
+          onFilesDiverged:
+            callbacks?.onFilesDiverged ??
+            ((paths) => warnDivergedFiles(context.ui, paths)),
         }),
       }),
     ],

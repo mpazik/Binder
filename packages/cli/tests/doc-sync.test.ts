@@ -391,3 +391,115 @@ describe("Doc Sync — relation projection creates entity with only constraint",
     );
   });
 });
+
+describe("Doc Sync — sync never destroys content missing from the database", () => {
+  let dir: string;
+  const { check } = createRunHelpers(() => dir);
+
+  beforeAll(async () => {
+    dir = await setupWorkspace({ docs: true });
+    await check(["docs", "render"]);
+  });
+
+  afterAll(async () => {
+    await teardownWorkspace(dir);
+  });
+
+  const docPath = (relPath: string) => join(dir, "docs", relPath);
+  const readDoc = (relPath: string) => readFile(docPath(relPath), "utf-8");
+  const writeDoc = async (relPath: string, content: string) => {
+    await mkdir(join(docPath(relPath), ".."), { recursive: true });
+    await writeFile(docPath(relPath), content);
+  };
+  const removeDoc = (relPath: string) => rm(docPath(relPath), { force: true });
+  const recordExists = async (key: string) =>
+    (await run(["read", key], { cwd: dir })).exitCode === 0;
+
+  const checkNewFileRejected = async (relPath: string, content: string) => {
+    await writeDoc(relPath, content);
+    const result = await run(["docs", "sync"], { cwd: dir });
+    const after = await readDoc(relPath);
+    // Remove before asserting, so a failure does not break later syncs.
+    await removeDoc(relPath);
+
+    expect(result.exitCode).not.toBe(0);
+    // Dev mode also echoes log lines to stderr, and they contain the path.
+    const errorLine = result.stderr
+      .split("\n")
+      .find((line) => /^error: /i.test(line) && !line.includes("See log"));
+    expect(errorLine).toContain(relPath);
+    expect(after).toBe(content);
+  };
+
+  it("rejects a new markdown file that does not match the view", async () => {
+    await checkNewFileRejected(
+      "teams-md/team-notes.md",
+      "IMPORTANT freeform notes that do not follow the view\n",
+    );
+    expect(await recordExists("team-notes")).toBe(false);
+  });
+
+  it("rejects a new yaml file that does not parse", async () => {
+    await checkNewFileRejected(
+      "teams/team-broken.yaml",
+      "key: team-broken\nmembers: [unclosed\n",
+    );
+    expect(await recordExists("team-broken")).toBe(false);
+  });
+
+  it("creates a record from an empty markdown file", async () => {
+    await writeDoc("teams-md/team-empty-md.md", "");
+    await check(["docs", "sync"]);
+    expect(await recordExists("team-empty-md")).toBe(true);
+    expect(await readDoc("teams/team-empty-md.yaml")).toContain(
+      "key: team-empty-md",
+    );
+  });
+
+  it("keeps an untracked draft when another process creates its record", async () => {
+    const draft = "IMPORTANT draft that was never synced\n";
+    await writeDoc("teams-md/draft-team.md", draft);
+
+    await check(["create", "Team", "key=draft-team"]);
+    expect(await readDoc("teams-md/draft-team.md")).toBe(draft);
+    await removeDoc("teams-md/draft-team.md");
+  });
+
+  it("keeps an unsynced edit when another process updates the record", async () => {
+    const path = "tasks-yaml/task-implement-auth.yaml";
+    const edited = (await readDoc(path)).replace(
+      /title: .+/,
+      "title: IMPORTANT unsynced title",
+    );
+    await writeDoc(path, edited);
+
+    await check(["update", "task-implement-auth", "priority=high"]);
+    expect(await readDoc(path)).toBe(edited);
+
+    await check(["docs", "sync"]);
+    await check(["read", "task-implement-auth", "--format", "json"], (stdout) =>
+      expect(JSON.parse(stdout)).toMatchObject({
+        title: "IMPORTANT unsynced title",
+      }),
+    );
+    await check(["docs", "sync"], "No changes");
+  });
+
+  it("keeps an unsynced edit when another process moves the file", async () => {
+    const oldPath = "tasks-yaml/task-create-api.yaml";
+    const edited = (await readDoc(oldPath)).replace(
+      /title: .+/,
+      "title: IMPORTANT unsynced title",
+    );
+    await writeDoc(oldPath, edited);
+
+    await check(["update", "task-create-api", "key=task-renamed-api"]);
+    expect(await readDoc(oldPath)).toBe(edited);
+    expect(await readDoc("tasks-yaml/task-renamed-api.yaml")).toContain(
+      "key: task-renamed-api",
+    );
+
+    await check(["docs", "render", "--force"]);
+    expect(await Bun.file(docPath(oldPath)).exists()).toBe(false);
+  });
+});

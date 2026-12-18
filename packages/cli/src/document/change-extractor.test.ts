@@ -32,6 +32,7 @@ import type { RuntimeContextWithDb } from "../runtime.ts";
 import { mockDocumentTransactionInput } from "./document.mock.ts";
 import { mockNavigationConfigInput } from "./navigation.mock.ts";
 import {
+  createIsAccounted,
   extractFileChanges,
   extractModifiedFileChanges,
 } from "./change-extractor.ts";
@@ -586,6 +587,11 @@ ${mockTask2Record.description}
         where: { type: mockTeamTypeKey },
         includes: { key: true, members: true },
       },
+      {
+        path: "task-docs/{key}",
+        where: { type: mockTaskTypeKey },
+        view: "task-view",
+      },
     ];
 
     const checkCreate = async (
@@ -628,6 +634,47 @@ ${mockTask2Record.description}
       await checkCreate("teams/team-empty.yaml", "", [
         { type: mockTeamTypeKey, key: "team-empty" as EntityKey },
       ]);
+    });
+
+    it("creates entity from empty markdown file using where + path only", async () => {
+      await checkCreate("task-docs/task-empty.md", "\n", [
+        { type: mockTaskTypeKey, key: "task-empty" as EntityKey },
+      ]);
+    });
+
+    it("empty file leaves its existing record unchanged", async () => {
+      await checkCreate(`task-docs/${mockTask1Record.key}.md`, "", []);
+    });
+
+    const checkCreateError = async (filePath: string, content: string) => {
+      const fullPath = join(ctx.config.paths.docs, filePath);
+      throwIfError(await ctx.fs.mkdir(dirname(fullPath), { recursive: true }));
+      throwIfError(await ctx.fs.writeFile(fullPath, content));
+      const result = await extractFileChanges(
+        { ...ctx, kg },
+        navItemsWithWhere,
+        mockRecordSchema,
+        filePath,
+        "record",
+        mockViews,
+      );
+      expect(result).toMatchObject({
+        error: {
+          message: expect.stringContaining(`${filePath}: `),
+          data: { file: filePath },
+        },
+      });
+    };
+
+    it("fails for a new markdown file that does not match the view", async () => {
+      await checkCreateError(
+        "task-docs/task-freeform.md",
+        "Some notes that do not follow the task view.\n",
+      );
+    });
+
+    it("fails for a new yaml file that does not parse", async () => {
+      await checkCreateError("teams/team-broken.yaml", "key: [unclosed\n");
     });
 
     it("where and path fields override content fields", async () => {
@@ -685,6 +732,50 @@ ${mockTask2Record.description}
         }),
         [{ uid: mockTask1Uid, title: "Updated Title" }],
       );
+    });
+  });
+
+  describe("createIsAccounted", () => {
+    const isAccounted = (path: string, content: string) =>
+      createIsAccounted(
+        { ...ctx, kg },
+        navigationItems,
+        "record",
+        mockViews,
+      )({ path, content, entityUid: mockTask1Uid });
+
+    const task1Yaml = (title: string) =>
+      renderYamlEntity({
+        title,
+        status: mockTask1Record.status,
+        description: mockTask1Record.description,
+      });
+
+    it("accepts content that matches the record", async () => {
+      expect(
+        await isAccounted(
+          `tasks/${mockTask1Record.key}.yaml`,
+          task1Yaml(mockTask1Record.title),
+        ),
+      ).toBe(true);
+    });
+
+    it("rejects content with changes not in the record", async () => {
+      expect(
+        await isAccounted(
+          `tasks/${mockTask1Record.key}.yaml`,
+          task1Yaml("Local edit"),
+        ),
+      ).toBe(false);
+    });
+
+    it("rejects content that does not extract", async () => {
+      expect(
+        await isAccounted(
+          `tasks/${mockTask1Record.key}.yaml`,
+          "title: [unclosed\n",
+        ),
+      ).toBe(false);
     });
   });
 

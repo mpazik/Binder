@@ -16,7 +16,9 @@ import { createInMemoryFileSystem } from "./filesystem.mock.ts";
 import type { FileSystem } from "./filesystem.ts";
 import {
   calculateSnapshotHash,
+  cleanupOrphanSnapshots,
   getSnapshotMetadata,
+  type IsAccounted,
   isRenderInputUnchanged,
   modifiedSnapshots,
   refreshSnapshotMetadata,
@@ -25,6 +27,7 @@ import {
   saveSnapshotMetadata,
   type SnapshotChangeMetadata,
   type SnapshotMetadata,
+  type SnapshotMode,
 } from "./snapshot.ts";
 
 const paths = mockConfig.paths;
@@ -72,39 +75,32 @@ describe("snapshot", () => {
   });
 
   describe("saveSnapshot", () => {
+    const rejectAll: IsAccounted = async () => false;
+
+    const save = (
+      content: string,
+      options: {
+        mode?: SnapshotMode;
+        inputHash?: string;
+        isAccounted?: IsAccounted;
+      } = {},
+    ) =>
+      saveSnapshot(db, fs, paths, filePath, content, version, mockEntityUid, {
+        ...options,
+        isAccounted: options.isAccounted ?? rejectAll,
+      }).then(throwIfError);
+
+    const readFile = async () => throwIfError(await fs.readFile(filePath));
+
     const check = async (
       scenario: { existingContent?: string; newContent: string },
       expectedResult: "written" | "skipped",
     ) => {
-      if (scenario.existingContent !== undefined) {
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            scenario.existingContent,
-            version,
-            mockEntityUid,
-          ),
-        );
-      }
+      if (scenario.existingContent !== undefined)
+        await save(scenario.existingContent);
 
-      const result = throwIfError(
-        await saveSnapshot(
-          db,
-          fs,
-          paths,
-          filePath,
-          scenario.newContent,
-          version,
-          mockEntityUid,
-        ),
-      );
-      expect(result).toBe(expectedResult);
-
-      const fileContent = throwIfError(await fs.readFile(filePath));
-      expect(fileContent).toBe(scenario.newContent);
+      expect(await save(scenario.newContent)).toBe(expectedResult);
+      expect(await readFile()).toBe(scenario.newContent);
 
       const metadata = throwIfError(getSnapshotMetadata(db));
       expect(metadata).toEqual([
@@ -133,42 +129,29 @@ describe("snapshot", () => {
     });
 
     describe("input hash", () => {
-      const save = async (content: string, inputHash?: string) =>
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            content,
-            version,
-            mockEntityUid,
-            { inputHash },
-          ),
-        );
       const isUnchanged = (inputHash: string) =>
         isRenderInputUnchanged(db, fs, paths, filePath, inputHash);
 
       it("matches only the input hash of the last write", async () => {
-        await save("hello", "in-1");
+        await save("hello", { inputHash: "in-1" });
         expect(await isUnchanged("in-1")).toBe(true);
         expect(await isUnchanged("in-2")).toBe(false);
       });
 
       it("skips the write and stores the new input hash when the content is unchanged", async () => {
-        await save("hello", "in-1");
-        expect(await save("hello", "in-2")).toBe("skipped");
+        await save("hello", { inputHash: "in-1" });
+        expect(await save("hello", { inputHash: "in-2" })).toBe("skipped");
         expect(await isUnchanged("in-2")).toBe(true);
       });
 
       it("old input hash no longer matches after a write without one", async () => {
-        await save("hello", "in-1");
+        await save("hello", { inputHash: "in-1" });
         await save("world");
         expect(await isUnchanged("in-1")).toBe(false);
       });
 
       it("clears the input hash when metadata is refreshed", async () => {
-        await save("hello", "in-1");
+        await save("hello", { inputHash: "in-1" });
         throwIfError(await fs.writeFile(filePath, "edited"));
         throwIfError(
           refreshSnapshotMetadata(
@@ -185,7 +168,7 @@ describe("snapshot", () => {
       });
 
       it("input hash does not match when the file is missing", async () => {
-        await save("hello", "in-1");
+        await save("hello", { inputHash: "in-1" });
         throwIfError(await fs.rm(filePath));
         expect(await isUnchanged("in-1")).toBe(false);
       });
@@ -193,196 +176,170 @@ describe("snapshot", () => {
 
     describe("mode=fast (default)", () => {
       it("skips when hash matches without checking file content", async () => {
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-          ),
-        );
-
+        await save("hello");
         // Simulate a bad edit after failed sync
         await fs.writeFile(filePath, "bad edit");
 
-        const result = throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-            {
-              mode: "fast",
-            },
-          ),
-        );
-        expect(result).toBe("skipped");
-        expect(throwIfError(await fs.readFile(filePath))).toBe("bad edit");
+        expect(await save("hello", { mode: "fast" })).toBe("skipped");
+        expect(await readFile()).toBe("bad edit");
+      });
+
+      it("keeps a file edited since the last render", async () => {
+        await save("hello");
+        await fs.writeFile(filePath, "local edit");
+        const before = throwIfError(getSnapshotMetadata(db));
+
+        expect(await save("world")).toBe("skipped-diverged");
+        expect(await readFile()).toBe("local edit");
+        expect(throwIfError(getSnapshotMetadata(db))).toEqual(before);
+      });
+
+      it("replaces an edited file that the knowledge graph accounts for", async () => {
+        await save("hello");
+        await fs.writeFile(filePath, "synced edit");
+        const checked: Parameters<IsAccounted>[0][] = [];
+        const isAccounted: IsAccounted = async (file) => {
+          checked.push(file);
+          return true;
+        };
+
+        expect(await save("world", { isAccounted })).toBe("written");
+        expect(await readFile()).toBe("world");
+        expect(checked).toEqual([
+          { path: "test.md", content: "synced edit", entityUid: mockEntityUid },
+        ]);
+      });
+
+      it("keeps an untracked file", async () => {
+        await fs.writeFile(filePath, "draft");
+
+        expect(await save("hello")).toBe("skipped-diverged");
+        expect(await readFile()).toBe("draft");
+        expect(throwIfError(getSnapshotMetadata(db))).toEqual([]);
+      });
+
+      it("writes over an untracked file that already has the new content", async () => {
+        await fs.writeFile(filePath, "hello");
+
+        expect(await save("hello")).toBe("written");
+        expect(throwIfError(getSnapshotMetadata(db))).toHaveLength(1);
       });
     });
 
     describe("mode=verify", () => {
       it("skips when file content matches snapshot", async () => {
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-          ),
-        );
-
-        const result = throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-            {
-              mode: "verify",
-            },
-          ),
-        );
-        expect(result).toBe("skipped");
+        await save("hello");
+        expect(await save("hello", { mode: "verify" })).toBe("skipped");
       });
 
       it("returns skipped-diverged when file content differs from snapshot", async () => {
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-          ),
-        );
+        await save("hello");
         await fs.writeFile(filePath, "bad edit");
 
-        const result = throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-            {
-              mode: "verify",
-            },
-          ),
+        expect(await save("hello", { mode: "verify" })).toBe(
+          "skipped-diverged",
         );
-        expect(result).toBe("skipped-diverged");
-        expect(throwIfError(await fs.readFile(filePath))).toBe("bad edit");
+        expect(await readFile()).toBe("bad edit");
       });
 
-      it("skips when file stat matches snapshot metadata", async () => {
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-          ),
-        );
+      it("keeps an edited file when the new content differs", async () => {
+        await save("hello");
+        await fs.writeFile(filePath, "bad edit");
 
-        const result = throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-            {
-              mode: "verify",
-            },
-          ),
+        expect(await save("world", { mode: "verify" })).toBe(
+          "skipped-diverged",
         );
-        expect(result).toBe("skipped");
+        expect(await readFile()).toBe("bad edit");
       });
     });
 
     describe("mode=force", () => {
       it("overwrites when file content differs from snapshot", async () => {
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-          ),
-        );
+        await save("hello");
         await fs.writeFile(filePath, "bad edit");
 
-        const result = throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-            {
-              mode: "force",
-            },
-          ),
-        );
-        expect(result).toBe("written");
-        expect(throwIfError(await fs.readFile(filePath))).toBe("hello");
+        expect(await save("hello", { mode: "force" })).toBe("written");
+        expect(await readFile()).toBe("hello");
+      });
+
+      it("overwrites an edited file when the new content differs", async () => {
+        await save("hello");
+        await fs.writeFile(filePath, "bad edit");
+
+        expect(await save("world", { mode: "force" })).toBe("written");
+        expect(await readFile()).toBe("world");
       });
 
       it("skips when file content matches snapshot", async () => {
-        throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-          ),
-        );
-
-        const result = throwIfError(
-          await saveSnapshot(
-            db,
-            fs,
-            paths,
-            filePath,
-            "hello",
-            version,
-            mockEntityUid,
-            {
-              mode: "force",
-            },
-          ),
-        );
-        expect(result).toBe("skipped");
+        await save("hello");
+        expect(await save("hello", { mode: "force" })).toBe("skipped");
       });
+    });
+  });
+
+  describe("cleanupOrphanSnapshots", () => {
+    const cleanup = (
+      isAccounted: IsAccounted = async () => false,
+      mode?: SnapshotMode,
+    ) =>
+      cleanupOrphanSnapshots(db, fs, paths, [], "record", {
+        isAccounted,
+        mode,
+      }).then(throwIfError);
+
+    beforeEach(async () => {
+      throwIfError(
+        await saveSnapshot(
+          db,
+          fs,
+          paths,
+          filePath,
+          "hello",
+          version,
+          mockEntityUid,
+          { isAccounted: async () => false },
+        ),
+      );
+    });
+
+    const fileExists = () => fs.exists(filePath);
+    const metadataPaths = () =>
+      throwIfError(getSnapshotMetadata(db)).map((m) => m.path);
+
+    it("deletes an unchanged file and its metadata", async () => {
+      expect(await cleanup()).toEqual([]);
+      expect(await fileExists()).toBe(false);
+      expect(metadataPaths()).toEqual([]);
+    });
+
+    it("keeps an edited file and its metadata", async () => {
+      await fs.writeFile(filePath, "local edit");
+
+      expect(await cleanup()).toEqual(["test.md"]);
+      expect(throwIfError(await fs.readFile(filePath))).toBe("local edit");
+      expect(metadataPaths()).toEqual(["test.md"]);
+    });
+
+    it("deletes an edited file that the knowledge graph accounts for", async () => {
+      await fs.writeFile(filePath, "synced edit");
+
+      expect(await cleanup(async () => true)).toEqual([]);
+      expect(await fileExists()).toBe(false);
+    });
+
+    it("deletes an edited file in force mode", async () => {
+      await fs.writeFile(filePath, "local edit");
+
+      expect(await cleanup(undefined, "force")).toEqual([]);
+      expect(await fileExists()).toBe(false);
+      expect(metadataPaths()).toEqual([]);
+    });
+
+    it("removes metadata of a file that no longer exists", async () => {
+      throwIfError(await fs.rm(filePath));
+
+      expect(await cleanup()).toEqual([]);
+      expect(metadataPaths()).toEqual([]);
     });
   });
 

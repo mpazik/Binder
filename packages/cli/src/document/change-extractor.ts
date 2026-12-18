@@ -13,7 +13,7 @@ import type {
   QueryParams,
   TransactionInput,
 } from "@binder/repo";
-import { includesWithUid } from "@binder/repo";
+import { coerceFieldset, includesWithUid } from "@binder/repo";
 import {
   fail,
   isEqual,
@@ -30,6 +30,7 @@ import {
   modifiedSnapshots,
   namespaceFromSnapshotPath,
   resolveSnapshotPath,
+  type IsAccounted,
   type SnapshotChangeMetadata,
   snapshotRootForNamespace,
 } from "../lib/snapshot.ts";
@@ -168,7 +169,7 @@ const diffSingle = async (
 
   return diffEntities(
     schema,
-    normalizedResult.data,
+    coerceFieldset(normalizedResult.data, schema),
     lookupResult.data.kgEntity,
   );
 };
@@ -244,7 +245,7 @@ const diffDocument = async (
 
   const diffResult = diffEntities(
     schema,
-    normalizedResult.data,
+    coerceFieldset(normalizedResult.data, schema),
     lookupResult.data.kgEntity,
   );
   if (isErr(diffResult)) return diffResult;
@@ -352,9 +353,10 @@ export const extractFileChanges = async <N extends NamespaceEditable>(
 
   const absolutePath = resolveSnapshotPath(relativePath, config.paths);
 
-  const contentResult = sourceContent
-    ? ok(sourceContent)
-    : await fs.readFile(absolutePath);
+  const contentResult =
+    sourceContent !== undefined
+      ? ok(sourceContent)
+      : await fs.readFile(absolutePath);
   if (isErr(contentResult)) return contentResult;
 
   const includes =
@@ -368,7 +370,6 @@ export const extractFileChanges = async <N extends NamespaceEditable>(
     },
     namespace,
   );
-  const isNewEntity = isErr(baseResult) || baseResult.data.items.length === 0;
   const base =
     !isErr(baseResult) && baseResult.data.items.length === 1
       ? baseResult.data.items[0]!
@@ -383,15 +384,10 @@ export const extractFileChanges = async <N extends NamespaceEditable>(
     base,
   );
   if (isErr(extractResult)) {
-    // For new entities, extraction may fail (e.g. empty file doesn't match
-    // the view structure). Fall back to creating from where + pathFields.
-    if (isNewEntity && navItem.where) {
-      return ok(buildCreateChangeset(navItem.where, pathFields, {}));
-    }
-    extractResult.error.data = {
-      ...extractResult.error.data,
-      file: relativePath,
-    };
+    // The CLI and LSP print only the message, so it must name the file.
+    const { error } = extractResult;
+    error.message = `${relativePath}: ${error.message ?? error.key}`;
+    error.data = { ...error.data, file: relativePath };
     return extractResult;
   }
 
@@ -404,6 +400,34 @@ export const extractFileChanges = async <N extends NamespaceEditable>(
     includes,
     navItem.where,
   );
+};
+
+// Read-only, so render can run it outside the writer lock.
+export const createIsAccounted = (
+  ctx: ExtractFileChangesCtx,
+  navigationItems: NavigationItem[],
+  namespace: NamespaceEditable,
+  views: Views,
+): IsAccounted => {
+  let schema: EntitySchema | undefined;
+  return async ({ path, content, entityUid }) => {
+    if (!schema) {
+      const schemaResult = await ctx.kg.getSchema(namespace);
+      if (isErr(schemaResult)) return false;
+      schema = schemaResult.data;
+    }
+    const changesResult = await extractFileChanges(
+      ctx,
+      navigationItems,
+      schema,
+      path,
+      namespace,
+      views,
+      content,
+      entityUid ?? undefined,
+    );
+    return !isErr(changesResult) && changesResult.data.length === 0;
+  };
 };
 
 const extractNamespaceChanges = async <N extends NamespaceEditable>(

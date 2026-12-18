@@ -5,13 +5,16 @@ import {
   ok,
   type ResultAsync,
 } from "@binder/utils";
+import type { NamespaceEditable } from "@binder/repo";
 import type { RuntimeContextWithDb } from "../runtime.ts";
 import { cleanupOrphanSnapshots, type SnapshotMode } from "../lib/snapshot.ts";
 import {
   CONFIG_NAVIGATION_ITEMS,
   loadNavigation,
+  type NavigationItem,
   renderNavigation,
 } from "./navigation.ts";
+import { createIsAccounted } from "./change-extractor.ts";
 
 export type RenderDocsResult = {
   modifiedPaths: string[];
@@ -26,15 +29,8 @@ export type RenderDocsCtx = Pick<
 export const renderDocs = async (
   ctx: RenderDocsCtx,
 ): ResultAsync<RenderDocsResult> => {
-  const {
-    db,
-    kg,
-    fs,
-    log,
-    views: loadViews,
-    config: { paths },
-    force,
-  } = ctx;
+  const { db, kg, fs, log, views: loadViews, config, force } = ctx;
+  const { paths } = config;
 
   const mode: SnapshotMode =
     force === true ? "force" : force === false ? "verify" : "fast";
@@ -44,42 +40,54 @@ export const renderDocs = async (
   const viewsResult = await loadViews();
   if (isErr(viewsResult)) return viewsResult;
 
-  const baseCtx = { db, kg, fs, paths, log, views: viewsResult.data, mode };
+  const views = viewsResult.data;
 
-  const errors: ErrorObject[] = [];
+  const renderNamespace = async (
+    namespace: NamespaceEditable,
+    navigationItems: NavigationItem[],
+  ): ResultAsync<{
+    modifiedPaths: string[];
+    divergedPaths: string[];
+    errors: ErrorObject[];
+  }> => {
+    const isAccounted = createIsAccounted(
+      { fs, kg, config },
+      navigationItems,
+      namespace,
+      views,
+    );
+    const renderResult = await renderNavigation(
+      { db, kg, fs, paths, log, views, mode, namespace, isAccounted },
+      navigationItems,
+    );
+    if (isErr(renderResult)) return renderResult;
 
-  const renderRecordResult = await renderNavigation(
-    { ...baseCtx, namespace: "record" },
-    navigationResult.data,
-  );
-  if (isErr(renderRecordResult)) return renderRecordResult;
-  errors.push(...renderRecordResult.data.errors);
+    const cleanupResult = await cleanupOrphanSnapshots(
+      db,
+      fs,
+      paths,
+      renderResult.data.renderedPaths,
+      namespace,
+      { mode, isAccounted },
+    );
+    if (isErr(cleanupResult)) return cleanupResult;
 
-  const cleanupRecordResult = await cleanupOrphanSnapshots(
-    db,
-    fs,
-    paths,
-    renderRecordResult.data.renderedPaths,
-    "record",
-  );
-  if (isErr(cleanupRecordResult)) return cleanupRecordResult;
+    return ok({
+      modifiedPaths: renderResult.data.modifiedPaths,
+      divergedPaths: [
+        ...renderResult.data.divergedPaths,
+        ...cleanupResult.data,
+      ],
+      errors: renderResult.data.errors,
+    });
+  };
 
-  const renderConfigResult = await renderNavigation(
-    { ...baseCtx, namespace: "config" },
-    CONFIG_NAVIGATION_ITEMS,
-  );
-  if (isErr(renderConfigResult)) return renderConfigResult;
-  errors.push(...renderConfigResult.data.errors);
+  const recordResult = await renderNamespace("record", navigationResult.data);
+  if (isErr(recordResult)) return recordResult;
+  const configResult = await renderNamespace("config", CONFIG_NAVIGATION_ITEMS);
+  if (isErr(configResult)) return configResult;
 
-  const cleanupConfigResult = await cleanupOrphanSnapshots(
-    db,
-    fs,
-    paths,
-    renderConfigResult.data.renderedPaths,
-    "config",
-  );
-  if (isErr(cleanupConfigResult)) return cleanupConfigResult;
-
+  const errors = [...recordResult.data.errors, ...configResult.data.errors];
   if (errors.length > 0) {
     return fail(
       "render-partial",
@@ -91,12 +99,12 @@ export const renderDocs = async (
   log.debug("renderDocs: complete");
   return ok({
     modifiedPaths: [
-      ...renderRecordResult.data.modifiedPaths,
-      ...renderConfigResult.data.modifiedPaths,
+      ...recordResult.data.modifiedPaths,
+      ...configResult.data.modifiedPaths,
     ],
     divergedPaths: [
-      ...renderRecordResult.data.divergedPaths,
-      ...renderConfigResult.data.divergedPaths,
+      ...recordResult.data.divergedPaths,
+      ...configResult.data.divergedPaths,
     ],
   });
 };

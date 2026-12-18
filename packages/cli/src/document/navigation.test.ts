@@ -33,7 +33,7 @@ import {
   mockLog,
 } from "../runtime.mock.ts";
 import { BINDER_DIR } from "../config.ts";
-import type { SnapshotMode } from "../lib/snapshot.ts";
+import type { IsAccounted, SnapshotMode } from "../lib/snapshot.ts";
 import { cliConfigSchema, typeViewKey } from "../cli-config-schema.ts";
 import { parseView, renderViewAst } from "./view.ts";
 import { renderYamlEntity, renderYamlList } from "./yaml.ts";
@@ -51,6 +51,9 @@ import {
 import { mockNavigationConfigInput } from "./navigation.mock.ts";
 import { DOCUMENT_VIEW_KEY, loadViews, type Views } from "./view-entity.ts";
 import { mockViews } from "./view.mock.ts";
+
+// Rendering here never meets files edited outside the render.
+const isAccounted: IsAccounted = async () => false;
 
 /** Reorder fieldset so tags comes after key (matching dbModelToEntity order) */
 const reorderTagsField = (fieldset: Fieldset): Fieldset => {
@@ -214,7 +217,16 @@ describe("navigation", () => {
       const views = throwIfError(await loadViews(kg));
       throwIfError(
         await renderNavigation(
-          { db, kg, fs, paths, namespace: "record", views, log: mockLog },
+          {
+            db,
+            kg,
+            fs,
+            paths,
+            namespace: "record",
+            views,
+            log: mockLog,
+            isAccounted,
+          },
           navigationItems,
         ),
       );
@@ -255,6 +267,7 @@ describe("navigation", () => {
         namespace: "record" as const,
         views,
         log: mockLog,
+        isAccounted,
       };
     };
 
@@ -453,6 +466,7 @@ describe("navigation", () => {
             log,
             renderKey,
             mode,
+            isAccounted,
           },
           item,
           parentPath,

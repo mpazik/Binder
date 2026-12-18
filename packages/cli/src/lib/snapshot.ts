@@ -10,7 +10,6 @@ import type {
 import {
   isErr,
   ok,
-  okVoid,
   type Result,
   type ResultAsync,
   tryCatch,
@@ -277,12 +276,73 @@ export const modifiedSnapshots = async (
 
 /**
  * Controls how saveSnapshot handles files that already exist on disk:
- * - `fast`: skip write when the content hash matches the stored snapshot (default)
- * - `verify`: also check the actual file on disk; report `skipped-diverged` if it differs
+ * - `fast`: skip the file when the new content hash matches the stored
+ *   snapshot, without reading the file (default)
+ * - `verify`: also report `skipped-diverged` when the new content is unchanged
+ *   but the file on disk differs from the snapshot
  * - `force`: overwrite diverged files to restore database state
+ *
+ * `fast` and `verify` never replace or delete a file whose content the
+ * knowledge graph does not contain; see `canReplace`.
  */
 export type SnapshotMode = "fast" | "verify" | "force";
 export type SnapshotSaveResult = "written" | "skipped" | "skipped-diverged";
+
+/**
+ * Reports whether the knowledge graph already contains the file content, so
+ * replacing or deleting the file loses nothing. Injected because only the
+ * document layer can extract content, and `lib/` must not import it.
+ */
+export type IsAccounted = (file: {
+  path: string;
+  content: string;
+  entityUid: EntityUid | null;
+}) => Promise<boolean>;
+
+type SnapshotRow = Pick<SnapshotMetadata, "mtime" | "size" | "hash">;
+
+/**
+ * Sync never destroys field values that the knowledge graph does not contain.
+ * Before a file is replaced or deleted, it must be missing, unchanged since
+ * the last render, already equal to the new content, or accounted for by the
+ * knowledge graph. See the "Guarantees" section of the `bidirectional-sync`
+ * feature doc.
+ */
+const canReplace = async (
+  fs: FileSystem,
+  absolutePath: string,
+  file: {
+    path: string;
+    entityUid: EntityUid | null;
+    snapshot: SnapshotRow | undefined;
+    newHash?: string;
+  },
+  isAccounted: IsAccounted,
+): ResultAsync<boolean> => {
+  if (!(await fs.exists(absolutePath))) return ok(true);
+
+  const { snapshot } = file;
+  if (snapshot) {
+    const statResult = fs.stat(absolutePath);
+    if (isErr(statResult)) return statResult;
+    if (
+      statResult.data.mtime === snapshot.mtime &&
+      statResult.data.size === snapshot.size
+    )
+      return ok(true);
+  }
+
+  const contentResult = await fs.readFile(absolutePath);
+  if (isErr(contentResult)) return contentResult;
+  const content = contentResult.data;
+
+  const diskHash = calculateContentHash(content);
+  if (diskHash === snapshot?.hash || diskHash === file.newHash) return ok(true);
+
+  return ok(
+    await isAccounted({ path: file.path, content, entityUid: file.entityUid }),
+  );
+};
 
 const findSnapshotRow = (db: DatabaseCli, snapshotPath: string) =>
   db
@@ -324,10 +384,14 @@ export const saveSnapshot = async (
   content: string,
   version: GraphVersion,
   entityUid: EntityUid | null,
-  options?: { mode?: SnapshotMode; inputHash?: string },
+  options: {
+    isAccounted: IsAccounted;
+    mode?: SnapshotMode;
+    inputHash?: string;
+  },
 ): ResultAsync<SnapshotSaveResult> => {
-  const mode = options?.mode ?? "fast";
-  const inputHash = options?.inputHash;
+  const mode = options.mode ?? "fast";
+  const inputHash = options.inputHash;
   const absolutePath = resolveSnapshotPath(filePath, paths);
   const snapshotPath = getRelativeSnapshotPath(absolutePath, paths);
   const newHash = calculateContentHash(content);
@@ -368,6 +432,22 @@ export const saveSnapshot = async (
 
       // mode === "force": fall through to write
     }
+  }
+
+  if (mode !== "force") {
+    const replaceResult = await canReplace(
+      fs,
+      absolutePath,
+      {
+        path: snapshotPath,
+        entityUid,
+        snapshot: existingMetadata,
+        newHash,
+      },
+      options.isAccounted,
+    );
+    if (isErr(replaceResult)) return replaceResult;
+    if (!replaceResult.data) return ok("skipped-diverged");
   }
 
   const mkdirResult = await fs.mkdir(dirname(absolutePath), {
@@ -426,12 +506,14 @@ export const cleanupOrphanSnapshots = async (
   paths: ConfigPaths,
   renderedPaths: string[],
   namespace: NamespaceEditable,
-): ResultAsync<void> => {
+  options: { isAccounted: IsAccounted; mode?: SnapshotMode },
+): ResultAsync<string[]> => {
   const allMetadataResult = getSnapshotMetadata(db);
   if (isErr(allMetadataResult)) return allMetadataResult;
 
   const renderedSet = new Set(renderedPaths);
   const isConfigNamespace = namespace === "config";
+  const divergedPaths: string[] = [];
 
   for (const metadata of allMetadataResult.data) {
     const isConfigPath = metadata.path.startsWith(BINDER_DIR);
@@ -439,6 +521,26 @@ export const cleanupOrphanSnapshots = async (
     if (renderedSet.has(metadata.path)) continue;
 
     const absolutePath = resolveSnapshotPath(metadata.path, paths);
+    if (options.mode !== "force") {
+      const replaceResult = await canReplace(
+        fs,
+        absolutePath,
+        {
+          path: metadata.path,
+          entityUid: metadata.entityUid,
+          snapshot: metadata,
+        },
+        options.isAccounted,
+      );
+      if (isErr(replaceResult)) return replaceResult;
+      if (!replaceResult.data) {
+        divergedPaths.push(metadata.path);
+        // Keep the metadata: its entityUid lets a later sync update the moved
+        // record instead of creating a new one from the old path.
+        continue;
+      }
+    }
+
     const exists = await fs.exists(absolutePath);
     if (exists) {
       const rmResult = await fs.rm(absolutePath);
@@ -453,5 +555,5 @@ export const cleanupOrphanSnapshots = async (
     if (isErr(deleteResult)) return deleteResult;
   }
 
-  return okVoid;
+  return ok(divergedPaths);
 };
