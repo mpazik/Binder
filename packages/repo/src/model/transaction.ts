@@ -195,8 +195,9 @@ export const parseTransaction = (line: string): Result<Transaction> => {
     "Failed to parse transaction from log",
   );
   if (isErr(result)) return result;
-  const { records = {}, configs = {}, ...rest } = result.data;
-  return ok({ ...rest, records, configs });
+  // Lines written before tags existed have no tags key.
+  const { records = {}, configs = {}, tags = [], ...rest } = result.data;
+  return ok({ ...rest, records, configs, tags });
 };
 
 export const squashTransactions = async (

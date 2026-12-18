@@ -54,6 +54,18 @@ describe("serializeTransaction / parseTransaction", () => {
     expect(parsed.configs).toEqual({});
   });
 
+  it("parse defaults tags to [] for lines written before tags existed", () => {
+    const json = JSON.stringify({
+      id: 1,
+      hash: GENESIS_VERSION.hash,
+      previous: GENESIS_VERSION.hash,
+      author: "a",
+      createdAt: "2025-01-01T00:00:00.000Z",
+    });
+    const parsed = throwIfError(parseTransaction(json));
+    expect(parsed.tags).toEqual([]);
+  });
+
   it("parse returns Err on bad JSON", () => {
     const parsed = parseTransaction("not valid json");
     expect(parsed).toBeErr();
