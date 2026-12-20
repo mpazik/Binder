@@ -55,6 +55,12 @@ describe("Doc Sync", () => {
       expect(await docExists("projects/project-binder-system.md")).toBe(true);
     });
 
+    it("locate prints the file path on stdout with --quiet", async () => {
+      const result = await run(["locate", mockTask1Key, "-q"], { cwd: dir });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.trim()).toEndWith(`${mockTask1Key}.md`);
+    });
+
     it("file content matches DB data", async () => {
       const content = await readDoc("tasks/task-implement-user-auth.md");
       expect(content).toContain("Implement user authentication");
@@ -186,8 +192,10 @@ describe("Doc Sync", () => {
 
       const renderResult = await run(["docs", "render"], { cwd: dir });
       expect(renderResult.exitCode).toBe(0);
-      expect(renderResult.stdout).toContain("differ from the database");
-      expect(renderResult.stdout).toContain("--force");
+      expect(renderResult.stderr).toContain(
+        "Kept 1 file(s) with changes that are not in the database",
+      );
+      expect(renderResult.stderr).toContain("--force");
 
       const afterRender = await readDoc("tasks-yaml/task-create-api.yaml");
       expect(afterRender).toContain("status: INVALID_VALUE");
@@ -225,7 +233,9 @@ describe("Doc Sync", () => {
       // Render (default verify mode) detects divergence
       const renderResult = await run(["docs", "render"], { cwd: dir });
       expect(renderResult.exitCode).toBe(0);
-      expect(renderResult.stdout).toContain("differ from the database");
+      expect(renderResult.stderr).toContain(
+        "Kept 1 file(s) with changes that are not in the database",
+      );
 
       const afterRender = await readDoc("tasks/task-create-api.md");
       expect(afterRender).toBe("completely wrong content");
@@ -239,6 +249,34 @@ describe("Doc Sync", () => {
       expect(restored).toContain("Add relationship fields");
 
       await check(["docs", "sync", "tasks/task-create-api.md"], "No changes");
+    });
+  });
+
+  describe("update when a file has changes not in the database", () => {
+    const docPath = "tasks-yaml/task-create-api.yaml";
+
+    const checkWarns = async (args: string[]) => {
+      const result = await run([...args, "--format", "json"], { cwd: dir });
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject({ author: "test" });
+      expect(result.stderr).toContain(
+        "Kept 1 file(s) with changes that are not in the database",
+      );
+      expect(result.stderr).toContain(docPath);
+    };
+
+    it("keeps the file and warns on stderr", async () => {
+      const original = await readDoc(docPath);
+      const edited = original.replace("status: active", "status: pending");
+      await writeDoc(docPath, edited);
+
+      await checkWarns(["update", "task-create-api", "priority=high"]);
+      await checkWarns(["update", "task-create-api", "priority=low", "-q"]);
+      expect(await readDoc(docPath)).toBe(edited);
+
+      await check(["update", "task-create-api", "priority=medium"]);
+      await check(["docs", "render", "--force"]);
+      expect(await readDoc(docPath)).toBe(original);
     });
   });
 

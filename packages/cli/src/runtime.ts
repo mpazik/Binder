@@ -6,7 +6,6 @@ import {
   errorChain,
   type ErrorObject,
   fail,
-  includes,
   isErr,
   normalizeError,
   ok,
@@ -40,11 +39,11 @@ import {
   createNavigationCache,
   type NavigationLoader,
 } from "./document/navigation.ts";
-import { serializeFormats } from "./utils/serialize.ts";
 import { createViewCache, type ViewLoader } from "./document/view-entity.ts";
 import { journalPlugin } from "./plugins/journal/index.ts";
 import { undoRepoPlugin } from "./plugins/undo/register.ts";
-import { docsPlugin, warnDivergedFiles } from "./plugins/docs/index.ts";
+import { docsPlugin } from "./plugins/docs/index.ts";
+import { warnDivergedFiles } from "./plugins/docs/commands.ts";
 import { migrateLegacyDataLayout } from "./migration.ts";
 import {
   initializeTelemetry,
@@ -59,7 +58,7 @@ const SILENT_ERROR_KEYS = new Set(["entity-not-found", "workspace-not-found"]);
 type RuntimeOptions = {
   logLevel?: LogLevel;
   printLogs?: boolean;
-  silent?: boolean;
+  telemetryNotice?: boolean;
   telemetryInterface?: TelemetryInterface;
 };
 
@@ -159,15 +158,12 @@ const defaultUi = createUi();
 const fatalError = (
   error: ErrorObject | Err<ErrorObject>,
   log?: Logger,
-  silent = false,
 ): never => {
   const errorObj = normalizeError(error);
   log?.error(`${errorObj.key}: ${errorObj.message}`, errorObj.data);
-  if (!silent) {
-    defaultUi.printError(errorObj);
-    if (log) {
-      defaultUi.error(`See log: ${log.logPath}`);
-    }
+  defaultUi.printError(errorObj);
+  if (log) {
+    defaultUi.error(`See log: ${log.logPath}`);
   }
   process.exit(1);
 };
@@ -197,7 +193,7 @@ export const initializeMinimalRuntime = async (
   const { telemetry, globalConfig } = await initializeTelemetry(
     globalConfigResult.data,
     {
-      silent: options?.silent,
+      telemetryNotice: options?.telemetryNotice,
       interface: options?.telemetryInterface,
       log,
       showNotice: (msg) => defaultUi.info(msg),
@@ -208,7 +204,6 @@ export const initializeMinimalRuntime = async (
     runtime: {
       logLevel,
       printLogs: options?.printLogs || false,
-      silent: options?.silent || false,
       globalConfig,
       telemetry,
       log,
@@ -358,7 +353,7 @@ export const initializeFullRuntime = async (
 
 type CommandOptions = {
   logFile?: string;
-  silent?: boolean;
+  telemetryNotice?: boolean;
   telemetryInterface?: TelemetryInterface;
 };
 
@@ -370,7 +365,6 @@ export const bootstrapMinimal = <TArgs extends object = object>(
 ): ((args: TArgs & GlobalOptions) => Promise<void>) => {
   const opts = {
     logFile: "binder.log",
-    silent: false,
     ...options,
   };
 
@@ -389,15 +383,13 @@ export const bootstrapMinimal = <TArgs extends object = object>(
     const runtimeResult = await initializeMinimalRuntime({
       logLevel: args.logLevel,
       printLogs: isDevMode() || args.printLogs || false,
-      silent: opts.silent,
+      telemetryNotice: opts.telemetryNotice,
       telemetryInterface,
     });
 
     if (isErr(runtimeResult)) {
       return fatalError(
         wrapError(runtimeResult, "Failed to initialize runtime"),
-        undefined,
-        opts.silent,
       );
     }
 
@@ -424,7 +416,7 @@ export const bootstrapMinimal = <TArgs extends object = object>(
       }
 
       close();
-      return fatalError(error, error.logger ?? minimalRuntime.log, opts.silent);
+      return fatalError(error, error.logger ?? minimalRuntime.log);
     }
 
     const { output, telemetry: handlerExtras } = unpackCommandResult(
@@ -441,17 +433,9 @@ export const bootstrapMinimal = <TArgs extends object = object>(
       });
     }
 
-    if (output && !opts.silent) {
-      defaultUi.success(output);
-    }
+    if (output) defaultUi.success(output);
     close();
   };
-};
-
-const isQuiet = (args: GlobalOptions & { format?: string }): boolean => {
-  if (args.quiet) return true;
-  if (!args.format) return false;
-  return includes(serializeFormats, args.format);
 };
 
 export const runtime = <TArgs extends object = object>(
@@ -480,15 +464,11 @@ export const runtime = <TArgs extends object = object>(
       if (isErr(contextResult)) return contextResult;
 
       const { runtime: context, close } = contextResult.data;
-      const quiet = isQuiet(contextInit.args);
-      const quietContext = { ...context, ui: createUi({ quiet }) };
+      const ui = createUi({ quiet: contextInit.args.quiet });
 
       const result = flattenHandlerResult(
         await tryCatch(() =>
-          handler({
-            ...quietContext,
-            args: contextInit.args,
-          }),
+          handler({ ...context, ui, args: contextInit.args }),
         ),
       );
 
@@ -506,7 +486,6 @@ export const runtime = <TArgs extends object = object>(
     },
     {
       logFile: "cli.log",
-      silent: false,
       ...options,
     },
   );
@@ -515,6 +494,7 @@ export const runtime = <TArgs extends object = object>(
 export const runtimeWithDb = <TArgs extends object = object>(
   handler: CommandHandlerWithDb<TArgs>,
   options?: CommandOptions,
+  callbacks?: RuntimeDbCallbacks,
 ): ((args: TArgs & GlobalOptions) => Promise<void>) => {
   return runtime<TArgs>(async (context) => {
     const { fs, config, args } = context;
@@ -522,7 +502,7 @@ export const runtimeWithDb = <TArgs extends object = object>(
     const dirResult = await fs.mkdir(paths.binder, { recursive: true });
     if (isErr(dirResult)) return dirResult;
 
-    const dbResult = await initializeDbRuntime(context);
+    const dbResult = await initializeDbRuntime(context, callbacks);
     if (isErr(dbResult)) return dbResult;
     const { runtime: dbRuntime, close } = dbResult.data;
 

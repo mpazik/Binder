@@ -97,7 +97,7 @@ Call the 'schema' tool first to understand available types, fields, and data typ
     readOnly: false,
     idempotent: false,
   },
-  async execute(args, { kg, config }) {
+  async execute(args, { kg, config, takeDivergedPaths }) {
     const input = TransactionInputSchema.parse({
       author: config.author,
       records: args.records,
@@ -110,6 +110,14 @@ Call the 'schema' tool first to understand available types, fields, and data typ
     const transaction = updateResult.data;
     const recordCount = Object.keys(transaction.records).length;
     const configCount = Object.keys(transaction.configs).length;
+    const divergedPaths = takeDivergedPaths();
+
+    const summary = `Transaction ${transaction.id} applied: ${recordCount} record(s), ${configCount} config(s) affected`;
+    const divergedWarning = [
+      `warning: Kept ${divergedPaths.length} file(s) with changes that are not in the database:`,
+      ...divergedPaths.map((path) => `  ${path}`),
+      "These files do not show the database state. Run 'binder docs sync' to import their changes, or 'binder docs render --force' to replace them with the database state.",
+    ].join("\n");
 
     return ok({
       metadata: {
@@ -117,8 +125,10 @@ Call the 'schema' tool first to understand available types, fields, and data typ
         transactionHash: transaction.hash,
         recordCount,
         configCount,
+        divergedPaths,
       },
-      output: `Transaction ${transaction.id} applied: ${recordCount} record(s), ${configCount} config(s) affected`,
+      output:
+        divergedPaths.length > 0 ? `${summary}\n${divergedWarning}` : summary,
       structuredData: transaction,
     });
   },

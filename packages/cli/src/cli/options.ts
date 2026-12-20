@@ -24,15 +24,11 @@ export const namespaceOption = {
 
 // --- Format options ---
 
-/** Default to JSON when piped (non-TTY), otherwise let the UI decide. */
-const nonTtyDefault = process.stdout.isTTY ? undefined : "json";
-
 export const itemFormatOption = {
   format: {
     describe: "output format",
     type: "string",
     choices: serializeItemFormats,
-    default: nonTtyDefault,
   },
 } as const;
 
@@ -41,7 +37,6 @@ export const listFormatOption = {
     describe: "output format",
     type: "string",
     choices: serializeFormats,
-    default: nonTtyDefault,
   },
 } as const;
 

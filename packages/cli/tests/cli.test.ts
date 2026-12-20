@@ -26,6 +26,14 @@ describe("CLI", () => {
     expect(result.stdout).toContain("Commands:");
   });
 
+  it("invalid option value is a usage error reported on stderr only", async () => {
+    const result = await run(["read", "any-key", "--format", "bogus"]);
+    expect(result.exitCode).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("error: Invalid values");
+    expect(result.stderr).toContain("binder read <ref>");
+  });
+
   describe("schema", () => {
     it("supports --types", async () => {
       await check(["schema", "--types", "Task"], ["Task", "title", "status"]);
@@ -141,15 +149,14 @@ describe("CLI", () => {
   });
 
   describe("read", () => {
-    it("yaml format", async () => {
-      await check(
-        ["read", "task-implement-user-auth", "--format", "yaml"],
-        [
+    it("prints YAML when no format is given", async () => {
+      await check(["read", "task-implement-user-auth"], {
+        stdout: [
           "key: task-implement-user-auth",
           "title: Implement user authentication",
           "status: pending",
         ],
-      );
+      });
     });
 
     it("field selection and relation traversal", async () => {
@@ -180,7 +187,10 @@ describe("CLI", () => {
     it("update entity field", async () => {
       await check(
         ["update", "task-implement-user-auth", "title=Updated auth task"],
-        "Updated auth task",
+        {
+          stdout: (stdout) => expect(stdout).toBe(""),
+          stderr: "Updated auth task",
+        },
       );
     });
 
@@ -263,7 +273,10 @@ describe("CLI", () => {
 
   describe("delete and undo", () => {
     it("deletes entity and cleans up inverse relations", async () => {
-      await check(["delete", "task-create-api"], "deleted");
+      await check(["delete", "task-create-api", "--format", "json"], {
+        stdout: (stdout) =>
+          expect(JSON.parse(stdout)).toMatchObject({ author: "test" }),
+      });
       await checkError(["read", "task-create-api", "--format", "yaml"]);
       await check(["search", "type=Task", "--format", "json"], (stdout) => {
         const keys = JSON.parse(stdout).items.map((i: any) => i.key);
@@ -442,8 +455,8 @@ describe("CLI", () => {
       }
     });
 
-    it("log shows history", async () => {
-      await check(["tx", "log"], ["Transaction #", "test"]);
+    it("log prints the history on stdout", async () => {
+      await check(["tx", "log"], { stdout: ["Transaction #", "test"] });
     });
 
     it("verify confirms sync", async () => {

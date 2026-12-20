@@ -45,7 +45,7 @@ Please read documentation to setup Binder with your editor
   },
   handler: bootstrapMinimal(lspHandler, {
     logFile: "lsp.log",
-    silent: true,
+    telemetryNotice: false,
     telemetryInterface: "lsp",
   }),
 });

@@ -18,20 +18,15 @@ describe("schemaHandler", () => {
     throwIfError(await ctx.kg.update(mockTransactionInitInput));
   });
 
-  const createCapturingUi = (quiet: boolean): { ui: Ui; output: string[] } => {
+  const createCapturingUi = (): { ui: Ui; output: string[] } => {
     const output: string[] = [];
-    const realUi = createUi({ quiet });
 
     return {
       output,
       ui: {
-        ...realUi,
-        println: quiet
-          ? realUi.println
-          : (...msg: string[]) => output.push(msg.join(" ")),
-        print: quiet
-          ? realUi.print
-          : (...msg: string[]) => output.push(msg.join(" ")),
+        ...createUi(),
+        println: (...msg: string[]) => output.push(msg.join(" ")),
+        print: (...msg: string[]) => output.push(msg.join(" ")),
         printData: (data: unknown, format?: string) => {
           output.push(
             format === "json"
@@ -52,7 +47,7 @@ describe("schemaHandler", () => {
     fields?: EntityKey[];
     format?: SerializeItemFormat;
   }) => {
-    const { ui, output } = createCapturingUi(!!args.format);
+    const { ui, output } = createCapturingUi();
 
     const result = await schemaHandler({
       ...ctx,

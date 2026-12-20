@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import {
@@ -6,7 +9,12 @@ import {
   tryCatch,
   type JsonRpcResponse,
 } from "@binder/utils";
-import { setupWorkspace, teardownWorkspace, spawnBinder } from "./setup.ts";
+import {
+  run,
+  setupWorkspace,
+  teardownWorkspace,
+  spawnBinder,
+} from "./setup.ts";
 
 const PROTOCOL_VERSION = "2025-03-26";
 
@@ -58,7 +66,7 @@ describe("MCP", () => {
   let client: ReturnType<typeof createMcpClient>;
 
   beforeAll(async () => {
-    dir = await setupWorkspace();
+    dir = await setupWorkspace({ docs: true });
     client = createMcpClient(dir);
     await client.initialize();
   }, 15_000);
@@ -207,6 +215,29 @@ describe("MCP", () => {
       };
       expect(result.structuredContent.items[0].title).toBe("Updated via MCP");
     });
+
+    it("reports a file kept with changes not in the database", async () => {
+      const docPath = "tasks-yaml/task-create-api.yaml";
+      const fullPath = join(dir, "docs", docPath);
+      const original = await readFile(fullPath, "utf-8");
+      const edited = original.replace("status: active", "status: pending");
+      await writeFile(fullPath, edited);
+
+      const res = await client.send("tools/call", {
+        name: "transact",
+        arguments: {
+          records: [{ key: "task-create-api", priority: "high" }],
+        },
+      });
+      expect(res).not.toHaveProperty("error");
+      const result = (res as any).result as {
+        content: { text: string }[];
+      };
+      expect(result.content[0]!.text).toContain(
+        `Kept 1 file(s) with changes that are not in the database:\n  ${docPath}`,
+      );
+      expect(await readFile(fullPath, "utf-8")).toBe(edited);
+    });
   });
 
   describe("error handling", () => {
@@ -223,6 +254,19 @@ describe("MCP", () => {
       });
       expect(res).toHaveProperty("error");
       expect((res as any).error.message).toContain("not found");
+    });
+
+    it("reports a missing workspace on stderr only", async () => {
+      const outsideDir = await mkdtemp(join(tmpdir(), "binder-no-workspace-"));
+      const result = await run(["mcp"], { cwd: outsideDir });
+      await rm(outsideDir, { recursive: true, force: true });
+
+      expect(result).toMatchObject({
+        exitCode: 1,
+        stdout: "",
+        // "error:" prefix: the UI line, not the log line that dev mode echoes.
+        stderr: expect.stringContaining("error: Not in a binder workspace"),
+      });
     });
   });
 });

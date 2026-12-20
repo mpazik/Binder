@@ -1,16 +1,9 @@
 import { type ResultAsync } from "@binder/utils";
 import type { ZodSchema } from "zod";
-import type { KnowledgeGraph } from "@binder/repo";
-import type { Logger } from "../../log.ts";
-import type { FileSystem } from "../../lib/filesystem.ts";
-import type { AppConfig } from "../../config.ts";
+import type { McpContext } from "../types.ts";
 
-export type McpToolContext = {
+export type McpToolContext = McpContext & {
   abortSignal: AbortSignal;
-  kg: KnowledgeGraph;
-  fs: FileSystem;
-  log: Logger;
-  config: AppConfig;
 };
 
 type McpToolAnnotation = {

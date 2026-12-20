@@ -77,7 +77,7 @@ export const createWorkspaceManager = (
     log.info("Initializing workspace", { rootPath });
 
     const runtimeResult = await initializeFullRuntime(
-      { ...minimalContext, silent: true, logFile: "lsp.log" },
+      { ...minimalContext, logFile: "lsp.log" },
       rootPath,
       {
         onFilesUpdated: async (relativePaths: string[]) => {

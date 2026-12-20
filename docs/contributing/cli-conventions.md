@@ -41,7 +41,7 @@ Full-length versions for all flags. Single-letter aliases only for frequently us
 | `--fields`  | `-f`  | Field selection                             |
 | `--dry-run` | `-d`  | Preview without applying                    |
 | `--yes`     | `-y`  | Skip confirmation                           |
-| `--quiet`   | `-q`  | Suppress non-essential output               |
+| `--quiet`   | `-q`  | Suppress status output                      |
 | `--limit`   |       | Cap result count                            |
 | `--skip`    |       | Skip first N items                          |
 | `--orderBy` | `-o`  | Sort order (prefix with `!` for descending) |
@@ -52,13 +52,13 @@ Full-length versions for all flags. Single-letter aliases only for frequently us
 
 stdout is the command's answer. It's what arrives on the other end of a pipe. stderr is everything else.
 
-| Purpose                                                         | Stream                    |
-| --------------------------------------------------------------- | ------------------------- |
-| Data for piping (file paths, query results, serialized records) | stdout                    |
-| Status messages, summaries, decoration                          | stderr                    |
-| Errors                                                          | stderr (never suppressed) |
+- **Data:** file paths, query results, and serialized records for piping go to stdout. Most commands produce none.
+- **Status:** success messages, summaries, key-value displays, item lists, and decoration go to stderr. `--quiet` drops them.
+- **Warnings and errors:** these go to stderr and are never suppressed.
 
-Most commands produce no stdout at all. Success messages, key-value displays, and item lists are status output on stderr. stdout is only for raw data meant for another program.
+A warning reports a result that differs from what the user requested, or a consequence the user must know before they confirm. An example is a file that a render kept because it has changes that are not in the database. A message that reports the expected result is status.
+
+Only the user sets `--quiet`. Only `--format` changes how stdout is encoded. Neither `--format` nor a pipe changes stderr, so a caller that reads JSON from stdout still gets warnings on stderr.
 
 Mutating commands should output the created/modified entity reference to stdout (for piping) and a human-friendly status message to stderr:
 
@@ -70,23 +70,31 @@ binder create Task title="Redesign homepage" | xargs binder read
 
 ## Output Formats
 
-Use `--format` to select. One flag, not separate `--json`, `--yaml` flags.
+Each command has one default output. It is the same with or without a terminal. A terminal only adds color, the pager, and prompts. Use `--format` to select another format. One flag, not separate `--json`, `--yaml` flags.
+
+A default must be plain and complete on a pipe, so that `grep`, `head`, and a redirect get what the terminal shows. Every command that returns data must accept `--format json`, so that a program that parses the output names its format.
+
+The default output of each command:
+- **`read`, `search`, `create`, `tx read`:** YAML on stdout.
+- **`tx log`:** `concise` text on stdout. `--oneline` prints one transaction per line.
+- **`schema`:** schema preview text on stdout.
+- **`update`, `delete`:** nothing on stdout. The transaction display is status on stderr.
 
 | Format  | Items | Lists | Notes                                    |
 | ------- | ----- | ----- | ---------------------------------------- |
-| `json`  | yes   | yes   | Default for non-TTY                      |
+| `json`  | yes   | yes   |                                          |
 | `yaml`  | yes   | yes   |                                          |
 | `jsonl` | --    | yes   | One JSON object per line. Pipe-friendly. |
 | `csv`   | --    | yes   | Flat list. Headers by default.           |
 | `tsv`   | --    | yes   | Flat list. Headers by default.           |
 
-When no `--format` is specified, TTY gets pretty-printed output: colored YAML for single items, a table for lists. Non-TTY gets JSON. Explicit `--format` overrides both.
-
 Flat-list formats (`jsonl`, `csv`, `tsv`) serialize items without the pagination wrapper.
 
 ### Tables
 
-The default TTY display for list commands. Not a `--format` option -- it's what you see in a terminal when no format is specified.
+Planned, not implemented. List commands print YAML today.
+
+The table is a terminal display for list commands, not a `--format` option. A pipe gets the same rows and columns without truncation.
 - Show default summary columns, not every field. Each type should define which columns appear by default. Default columns should be flat, short values -- not nested objects or long descriptions. `--fields` to override.
 - Truncate cell values at a reasonable width. No line wrapping that breaks alignment.
 - Single relations show the related entity's key/name as a column value.
@@ -120,7 +128,7 @@ When results are truncated by a limit, tell the user. Show "More results availab
 
 ### Pager
 
-Pipe long output through a pager when stdout is a TTY. Respect `$PAGER`. Fall back to `less -R`. Skip the pager when output is piped or redirected.
+Pipe long output through a pager only when stdout is a TTY. Respect `$PAGER`. Fall back to `less -FRX`, which prints output that fits on one screen without waiting for a key.
 
 ## Errors
 
@@ -132,9 +140,11 @@ Every error has:
 - **Suggested fix** (when applicable): what to do about it
 
 ```
-Error: Unknown type 'Taks'. Did you mean 'Task'?
+error: Unknown type 'Taks'. Did you mean 'Task'?
 Run 'binder schema' to see available types.
 ```
+
+Messages start with a lowercase `error:` or `warning:` prefix, as git and cargo print them.
 
 For validation failures, list each field error individually. Group similar errors.
 
@@ -149,6 +159,8 @@ When the user provides an unknown type, field, or command name, suggest the clos
 | 0    | Success                                      |
 | 1    | Runtime error                                |
 | 2    | Usage error (bad arguments, unknown command) |
+
+A usage error prints the message and the command help on stderr. stdout stays empty, so a pipe never receives help text as data.
 
 ### No Stack Traces
 
@@ -176,10 +188,10 @@ Prefer idempotent operations. An agent may retry the same command. If the result
 
 ## TTY Detection
 
-| Context                    | Format default | Decoration | Prompts                   |
-| -------------------------- | -------------- | ---------- | ------------------------- |
-| TTY (interactive terminal) | pretty         | on         | available                 |
-| Non-TTY (piped, scripted)  | json           | off        | refused (require `--yes`) |
+| Context                    | Color and pager | Prompts                   |
+| -------------------------- | --------------- | ------------------------- |
+| TTY (interactive terminal) | on              | available                 |
+| Non-TTY (piped, scripted)  | off             | refused (require `--yes`) |
 
 ## Input Validation
 
@@ -210,7 +222,7 @@ Run 'binder docs render' to update markdown files.
 
 ### Unicode
 
-**TTY**: Unicode symbols are allowed but used with restraint. The goal is scannability, not decoration. Each symbol earns its place by conveying meaning faster than text would.
+Unicode symbols are allowed only from the list below.
 
 Allowed symbols:
 
@@ -219,12 +231,13 @@ Allowed symbols:
 | `→`    | Value transitions, mappings | Faster to scan than "changed to" in dense changesets |
 | `─`    | Dividers                    | Cleaner visual break than dashes                     |
 | `…`    | Truncation indicator        | Standard, universally understood                     |
+| `•`    | Schema preview entries      | Marks where each type and field starts               |
 
 That's the current set. Adding a new symbol requires a reason. "It looks nice" is not a reason. The test: would removing this symbol and using ASCII make the output harder to scan? If no, use ASCII.
 
 Not allowed: emoji (inconsistent width across terminals), box-drawing beyond `─` (fragile alignment), mathematical symbols, Nerd Font icons.
 
-**Non-TTY**: ASCII only. No Unicode symbols. This includes piped output, redirected output, and `--format json/yaml/csv/tsv/jsonl`. Non-TTY output must be safe to process with any tool.
+The same symbols print with or without a terminal, because the output is the same in both. Record data can contain any Unicode, so a consumer must read stdout as UTF-8.
 
 ### Color
 

@@ -63,7 +63,7 @@ $ binder update dark-mode status=complete
 Pipe to any tool:
 
 ```bash
-$ binder search type=Task status=active -q | jq '.items[] | .key + ": " + .title'
+$ binder search type=Task status=active --format json | jq '.items[] | .key + ": " + .title'
 "setup-auth: Set up authentication"
 "fix-layout-bug: Fix layout orientation bug"
 ```

@@ -17,17 +17,17 @@ const printChainError = (ui: Ui) => {
   ui.block(() => {
     ui.danger("Transaction chain broken");
     ui.info("The transaction log has a broken previous-hash link.");
-    ui.println("");
-    ui.info("This may be caused by:");
-    ui.list(
-      [
-        "Manual modification of the transaction log file",
-        "An external script or sync tool modified or overwrote the log",
-        "A bug in binder. Try updating to the latest version or report it.",
-      ],
-      2,
-    );
-    ui.println("");
+    ui.block(() => {
+      ui.info("This may be caused by:");
+      ui.list(
+        [
+          "Manual modification of the transaction log file",
+          "An external script or sync tool modified or overwrote the log",
+          "A bug in binder. Try updating to the latest version or report it.",
+        ],
+        2,
+      );
+    });
     ui.info(
       "Run 'binder journal repair --rehash' to rebuild the transaction chain",
     );
@@ -50,17 +50,17 @@ export const journalVerifyHandler: CommandHandlerWithDb = async ({
       ui.block(() => {
         ui.danger("Transaction hash integrity check failed");
         ui.info("One or more transactions have incorrect hashes");
-        ui.println("");
-        ui.info("This may be caused by:");
-        ui.list(
-          [
-            "Migration to a new hash algorithm",
-            "Data corruption",
-            "Manual modification of transaction log",
-          ],
-          2,
-        );
-        ui.println("");
+        ui.block(() => {
+          ui.info("This may be caused by:");
+          ui.list(
+            [
+              "Migration to a new hash algorithm",
+              "Data corruption",
+              "Manual modification of transaction log",
+            ],
+            2,
+          );
+        });
         ui.info("Run 'binder journal repair --rehash' to recompute all hashes");
       });
     } else if (logIntegrityResult.error.key === "chain-error") {
@@ -104,9 +104,10 @@ export const journalVerifyHandler: CommandHandlerWithDb = async ({
       ui.info("Run 'binder journal repair' to sync log from database");
     } else {
       ui.warning("Database and log have diverged");
-      ui.info(`Log has ${logOnlyTransactions.length} extra transaction(s)`);
-      ui.info(`Log is missing ${dbOnlyTransactions.length} transaction(s)`);
-      ui.println("");
+      ui.block(() => {
+        ui.info(`Log has ${logOnlyTransactions.length} extra transaction(s)`);
+        ui.info(`Log is missing ${dbOnlyTransactions.length} transaction(s)`);
+      });
       ui.info("Run 'binder journal repair' to sync log from database");
       ui.info(
         "Or 'binder journal repair --from-log' to sync database from log",
@@ -131,20 +132,21 @@ export const journalRepairHandler: CommandHandlerWithDb<{
     ui.heading("Rehash transactions");
 
     ui.warning("This will recompute all transaction hashes");
-    ui.println("");
-
-    ui.info("This operation:");
-    ui.list(
-      [
-        "Rewrites the entire transaction chain",
-        "Updates all transactions with new hashes",
-        "Syncs database with rehashed log",
-        "Creates backup in .binder/data/backups/",
-      ],
-      2,
-    );
-    ui.info("This should only be used for disaster recovery after corruption");
-    ui.println("");
+    ui.block(() => {
+      ui.info("This operation:");
+      ui.list(
+        [
+          "Rewrites the entire transaction chain",
+          "Updates all transactions with new hashes",
+          "Syncs database with rehashed log",
+          "Creates backup in .binder/data/backups/",
+        ],
+        2,
+      );
+      ui.info(
+        "This should only be used for disaster recovery after corruption",
+      );
+    });
 
     const confirmResult = await confirmProtected(
       ui,

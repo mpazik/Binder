@@ -25,7 +25,11 @@ import { createUi, logo } from "./cli/ui.ts";
 import { BINDER_VERSION, isDevMode } from "./environment.ts";
 import { LOG_LEVELS } from "./log.ts";
 import { checkForUpdate } from "./lib/update-check.ts";
-import { groupOptions, runWithFormattedHelp } from "./cli/help.ts";
+import {
+  formatHelpOutput,
+  groupOptions,
+  runWithFormattedHelp,
+} from "./cli/help.ts";
 import { journalPlugin } from "./plugins/journal/index.ts";
 import { undoPlugin } from "./plugins/undo/index.ts";
 import { docsPlugin } from "./plugins/docs/index.ts";
@@ -98,8 +102,7 @@ let cli = yargs()
     alias: "C",
   })
   .option("quiet", {
-    describe:
-      "suppress non-essential output (auto-enabled for non-pretty formats)",
+    describe: "suppress status output; warnings and errors still print",
     type: "boolean",
     alias: "q",
     default: false,
@@ -169,11 +172,11 @@ if (
 cli = cli
   .demandCommand(1, "You need to specify a command")
   .fail((msg) => {
-    if (msg) {
-      ui.error(msg);
-      cli.showHelp("log");
-    }
-    process.exit(1);
+    // yargs passes a message only when it rejects the arguments.
+    if (!msg) process.exit(1);
+    ui.error(msg);
+    cli.showHelp((help) => console.error(formatHelpOutput(help)));
+    process.exit(2);
   })
   .strict();
 

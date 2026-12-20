@@ -48,10 +48,7 @@ export const undoHandler: CommandHandlerWithDb<{
   ui.heading(`Undoing ${args.steps} transaction(s)`);
 
   const resolved = await resolveTransactionDisplayKeys(kg, transactionsToUndo);
-  for (const tx of resolved) {
-    ui.printRawTransaction(tx, "full");
-    ui.println("");
-  }
+  ui.printRawTransactions(resolved, "full");
 
   log.info("Undone successfully", { steps: args.steps });
   ui.block(() => {
@@ -115,10 +112,7 @@ export const redoHandler: CommandHandlerWithDb<{
     kg,
     originalTransactions,
   );
-  for (const tx of resolved) {
-    ui.printRawTransaction(tx, "full");
-    ui.println("");
-  }
+  ui.printRawTransactions(resolved, "full");
 
   log.info("Redone successfully", { steps: args.steps });
   ui.block(() => {

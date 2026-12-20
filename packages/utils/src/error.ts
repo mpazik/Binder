@@ -146,7 +146,7 @@ export const errorChain = (error: ErrorObject): string[] => {
  */
 export const formatError = (error: ErrorObject): string => {
   const lines: string[] = [];
-  lines.push(`Error: ${error.message}`);
+  lines.push(`error: ${error.message}`);
   if (error.suggestion) {
     lines.push(`  suggestion: ${error.suggestion}`);
   }

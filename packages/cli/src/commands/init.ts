@@ -25,7 +25,7 @@ import {
   listBlueprints,
   loadBlueprint,
 } from "../lib/blueprint.ts";
-import { createUi, textInfo } from "../cli/ui.ts";
+import { createUi } from "../cli/ui.ts";
 import { types } from "../cli/types.ts";
 
 const ui = createUi();
@@ -195,9 +195,7 @@ const initSchemaHandler: CommandHandlerWithDb<InitSchemaArgs> = async ({
     }
   });
 
-  ui.println(
-    "Install agent skills: " + textInfo("npx skills add mpazik/binder"),
-  );
+  ui.info("Install agent skills: npx skills add mpazik/binder");
 
   return okVoid;
 };

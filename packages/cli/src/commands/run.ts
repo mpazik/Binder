@@ -26,7 +26,7 @@ const makeRunHandler =
 
     if (!args.name) {
       if (scripts.length === 0 && conflicts.length === 0) {
-        ui.println("No scripts found");
+        ui.info("No scripts found");
         return okVoid;
       }
       const allNames = [
@@ -69,8 +69,8 @@ const makeRunHandler =
     // a script that doesn't import the library still runs without it.
     const linkResult = await ensureWorkspaceCliLink(config.paths.binder);
     if (isErr(linkResult)) {
-      ui.println(
-        `warning: could not link the binder library for scripts: ${linkResult.error.message}`,
+      ui.warning(
+        `could not link the binder library for scripts: ${linkResult.error.message}`,
       );
     }
 

@@ -1,7 +1,6 @@
 import { isErr, isObjectEmpty, okVoid, type ResultAsync } from "@binder/utils";
 import type { KnowledgeGraph, Transaction } from "@binder/repo";
 import type { BinderCliPlugin } from "../../cli-plugin.ts";
-import type { Ui } from "../../cli/ui.ts";
 import { renderDocs, type RenderDocsCtx } from "../../document/repository.ts";
 import { DocsCommand } from "./commands.ts";
 
@@ -21,16 +20,6 @@ export type DocsPluginContext = Omit<RenderDocsCtx, "kg" | "force"> & {
   onFilesDiverged?: (paths: string[]) => void;
   /** Invalidates nav/view caches; called before render when configs change. */
   invalidateCaches?: () => void;
-};
-
-export const warnDivergedFiles = (ui: Ui, paths: string[]): void => {
-  ui.warning(
-    [
-      `Kept ${paths.length} file(s) with changes that are not in the database:`,
-      ...paths.map((path) => `  ${path}`),
-      "Run 'binder docs sync' to import the changes, or 'binder docs render --force' to replace them with the database state.",
-    ].join("\n"),
-  );
 };
 
 // Writer-side render: re-renders docs after each committed transaction or

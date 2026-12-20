@@ -23,7 +23,17 @@ import { validateDocument } from "../../validation/index";
 import { getDocumentFileType, parseDocument } from "../../document/document";
 import { createPathMatcher } from "../../utils/file";
 import { types } from "../../cli/types";
-import { resolveTransactionDisplayKey } from "../../cli/ui";
+import { resolveTransactionDisplayKey, type Ui } from "../../cli/ui";
+
+export const warnDivergedFiles = (ui: Ui, paths: string[]): void => {
+  ui.warning(
+    [
+      `Kept ${paths.length} file(s) with changes that are not in the database:`,
+      ...paths.map((path) => `  ${path}`),
+      "Run 'binder docs sync' to import the changes, or 'binder docs render --force' to replace them with the database state.",
+    ].join("\n"),
+  );
+};
 
 export const docsRenderHandler: CommandHandlerWithDb<{
   force?: boolean;
@@ -33,17 +43,9 @@ export const docsRenderHandler: CommandHandlerWithDb<{
   if (isErr(result)) return result;
 
   if (result.data.divergedPaths.length > 0) {
-    ui.println(
-      `Warning: ${result.data.divergedPaths.length} file(s) have local changes that differ from the database:`,
-    );
-    for (const path of result.data.divergedPaths) {
-      ui.println(`  ${path}`);
-    }
-    ui.println(
-      "These files were not overwritten. Run 'docs render --force' to restore them from the database.",
-    );
+    warnDivergedFiles(ui, result.data.divergedPaths);
   } else {
-    ui.println("Documentation and configuration files rendered successfully");
+    ui.success("Documentation and configuration files rendered successfully");
   }
 
   return okVoid;
@@ -60,7 +62,7 @@ export const docsSyncHandler: CommandHandlerWithDb<{
   if (isErr(syncResult)) return syncResult;
 
   if (syncResult.data === null) {
-    ui.println("No changes detected");
+    ui.info("No changes detected");
     return ok({ telemetry: { record_count: 0, config_count: 0 } });
   }
 

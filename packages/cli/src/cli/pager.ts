@@ -6,7 +6,9 @@ const findPager = (): string[] | undefined => {
   const pager = process.env.PAGER;
   if (pager !== undefined)
     return pager.length > 0 ? pager.split(/\s+/) : undefined;
-  return ["less", "-R"];
+  // -F prints output that fits on one screen without waiting for a key, and
+  // -X leaves it on the screen. git uses the same flags.
+  return ["less", "-FRX"];
 };
 
 const captureOutput = (fn: () => void): string => {

@@ -9,16 +9,19 @@ import {
 import { type CommandHandlerWithDb, runtimeWithDb } from "../runtime.ts";
 
 import {
+  itemFormatOption,
   namespaceOption,
   type TxMetadataArgs,
   withTxMetadata,
 } from "../cli/options.ts";
 import { types } from "../cli/types.ts";
+import type { SerializeItemFormat } from "../utils/serialize.ts";
 
 const deleteHandler: CommandHandlerWithDb<
   {
     ref: EntityRef;
     namespace: NamespaceEditable;
+    format?: SerializeItemFormat;
   } & TxMetadataArgs
 > = async ({ kg, config, ui, args }) => {
   const { tags, message, source, channel } = args.txMeta;
@@ -35,7 +38,7 @@ const deleteHandler: CommandHandlerWithDb<
   );
   if (isErr(result)) return result;
 
-  await ui.printTransaction(kg, result.data);
+  await ui.printTransaction(kg, result.data, args.format ?? "concise");
   return okVoid;
 };
 
@@ -52,7 +55,7 @@ export const DeleteCommand = types({
           demandOption: true,
           coerce: (value: string) => normalizeEntityRef(value),
         })
-        .options({ ...namespaceOption }),
+        .options({ ...namespaceOption, ...itemFormatOption }),
     ),
   handler: runtimeWithDb(deleteHandler),
 });

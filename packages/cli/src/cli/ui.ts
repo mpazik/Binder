@@ -131,7 +131,7 @@ const success = (message: string) => {
 };
 
 const warning = (message: string) => {
-  eprintln(textWarn("WARNING:") + " " + message);
+  eprintln(textWarn("warning:") + " " + message);
 };
 
 const info = (message: string) => {
@@ -142,8 +142,10 @@ const danger = (message: string) => {
   eprintln(textErr(message));
 };
 
-const divider = (width = 60) => {
-  eprintln(textDim("─".repeat(width)));
+export const dividerLine = (width = 60): string => textDim("─".repeat(width));
+
+const divider = (width?: number) => {
+  eprintln(dividerLine(width));
 };
 
 const heading = (message: string) => {
@@ -157,19 +159,26 @@ const block = (fn: () => void) => {
   eprintln("");
 };
 
+const formatKeyValue = (key: string, value: string): string =>
+  `  ${textDim(key + ":")} ${value}`;
+
 const keyValue = (key: string, value: string) => {
-  eprintln(`  ${textDim(key + ":")} ${value}`);
+  eprintln(formatKeyValue(key, value));
 };
 
-const keyValuesInline = (...pairs: [string, string][]) => {
+const formatKeyValuesInline = (pairs: [string, string][]): string => {
   const formatted = pairs
     .map(([key, value]) => `${textDim(key + ":")} ${value}`)
     .join("  ");
-  eprintln(`  ${formatted}`);
+  return `  ${formatted}`;
+};
+
+const keyValuesInline = (...pairs: [string, string][]) => {
+  eprintln(formatKeyValuesInline(pairs));
 };
 
 const error = (message: string) => {
-  eprintln(textErrBold("Error:") + " " + message);
+  eprintln(textErrBold("error:") + " " + message);
 };
 
 const formatValidationErrors = (errors: ChangesetValidationError[]): string =>
@@ -241,8 +250,8 @@ const printData = (data: unknown, format?: SerializeFormat) => {
   println(highlighted);
 };
 
-export type TransactionFormat =
-  "oneline" | "concise" | "full" | SerializeItemFormat;
+export type TransactionDisplayFormat = "oneline" | "concise" | "full";
+export type TransactionFormat = TransactionDisplayFormat | SerializeItemFormat;
 
 const FIELD_VALUE_MAX = 80;
 
@@ -270,41 +279,36 @@ const formatFieldValue = (value: FieldValue | undefined): string => {
   return `${formatted.slice(0, FIELD_VALUE_MAX - 4)}...${formatted.startsWith('"') ? '"' : ""}`;
 };
 
-const printFieldChange = (
+const formatFieldChange = (
   fieldKey: string,
   change: ValueChange,
   indent: string,
-) => {
+): string[] => {
+  const label = `${indent}${textDim(fieldKey + ":")}`;
   if (isSetChange(change)) {
     const value = change[1];
     const previous = change.length === 3 ? change[2] : undefined;
-    if (previous === undefined && value !== undefined) {
-      eprintln(
-        `${indent}${textDim(fieldKey + ":")} ${formatFieldValue(value)}`,
-      );
-    } else {
-      eprintln(
-        `${indent}${textDim(fieldKey + ":")} ` +
-          `${formatFieldValue(previous)} → ${formatFieldValue(value)}`,
-      );
-    }
-  } else if (isClearChange(change)) {
-    eprintln(
-      `${indent}${textDim(fieldKey + ":")} ` +
-        textErr(`${formatFieldValue(change[1])} → (deleted)`),
-    );
-  } else if (isSeqChange(change)) {
-    eprintln(`${indent}${textDim(fieldKey + ":")} list mutations:`);
-    for (const mutation of change[1]) {
-      const [kind, mutValue, position] = mutation;
-      const posText =
-        position !== undefined ? ` at position ${position}` : " at end";
-      const kindColor = kind === "insert" ? textSuccess : textErr;
-      eprintln(
-        `${indent}  ${kindColor(`[${kind}]`)} ${formatFieldValue(mutValue)}${textDim(posText)}`,
-      );
-    }
-  } else if (isDiffChange(change)) {
+    if (previous === undefined && value !== undefined)
+      return [`${label} ${formatFieldValue(value)}`];
+    return [
+      `${label} ${formatFieldValue(previous)} → ${formatFieldValue(value)}`,
+    ];
+  }
+  if (isClearChange(change))
+    return [
+      `${label} ` + textErr(`${formatFieldValue(change[1])} → (deleted)`),
+    ];
+  if (isSeqChange(change))
+    return [
+      `${label} list mutations:`,
+      ...change[1].map(([kind, mutValue, position]) => {
+        const posText =
+          position !== undefined ? ` at position ${position}` : " at end";
+        const kindColor = kind === "insert" ? textSuccess : textErr;
+        return `${indent}  ${kindColor(`[${kind}]`)} ${formatFieldValue(mutValue)}${textDim(posText)}`;
+      }),
+    ];
+  if (isDiffChange(change)) {
     let inserts = 0;
     let deletes = 0;
     let retains = 0;
@@ -313,13 +317,14 @@ const printFieldChange = (
       else if (op[0] === "delete") deletes += op[1].length;
       else if (op[0] === "retain") retains += op[1];
     }
-    eprintln(
-      `${indent}${textDim(fieldKey + ":")} ` +
+    return [
+      `${label} ` +
         textDim(
           `(diff, ${change[1].length} ops: +${inserts} -${deletes} =${retains})`,
         ),
-    );
+    ];
   }
+  return [];
 };
 
 const getEntityOperation = (changeset: FieldChangeset): string => {
@@ -343,25 +348,26 @@ const getEntityLabel = (changeset: FieldChangeset): string => {
   return label ? ` (${label})` : "";
 };
 
-const printEntityChanges = (
+const formatEntityChanges = (
   label: string,
   changes: EntitiesChangeset,
-  format: "concise" | "full" = "concise",
-) => {
+  format: "concise" | "full",
+): string[] => {
   const entries = Object.entries(changes) as [string, FieldChangeset][];
-  if (entries.length === 0) return;
+  if (entries.length === 0) return [];
 
-  if (format === "full") eprintln("");
-  eprintln(`  ${textDim(`${label} (${entries.length})`)}`);
+  const lines: string[] = [];
+  if (format === "full") lines.push("");
+  lines.push(`  ${textDim(`${label} (${entries.length})`)}`);
 
   for (const [uid, changeset] of entries) {
     const operation = getEntityOperation(changeset);
     const entityLabel = getEntityLabel(changeset);
 
     if (format === "concise") {
-      eprintln(`    - ${uid}${entityLabel} ${operation}`);
+      lines.push(`    - ${uid}${entityLabel} ${operation}`);
     } else {
-      eprintln(`    ${textInfo(uid + entityLabel)} ${operation}`);
+      lines.push(`    ${textInfo(uid + entityLabel)} ${operation}`);
 
       const fields = Object.entries(changeset).filter(
         ([key]) =>
@@ -372,20 +378,23 @@ const printEntityChanges = (
           key !== "key",
       ) as [string, FieldValue | ValueChange][];
       for (const [fieldKey, change] of fields) {
-        printFieldChange(fieldKey, normalizeValueChange(change), "      ");
+        lines.push(
+          ...formatFieldChange(
+            fieldKey,
+            normalizeValueChange(change),
+            "      ",
+          ),
+        );
       }
     }
   }
+  return lines;
 };
 
-const printTransaction = (
+export const formatTransaction = (
   transaction: Transaction,
-  format: TransactionFormat = "concise",
-) => {
-  if (format === "json" || format === "yaml") {
-    printData(transaction, format);
-    return;
-  }
+  format: TransactionDisplayFormat = "concise",
+): string => {
   const hash = shortTransactionHash(transaction);
   const timestamp = new Date(transaction.createdAt).toISOString();
   const txMessage = transaction.message;
@@ -401,32 +410,40 @@ const printTransaction = (
     if (txMessage) metaParts.push(txMessage);
     const meta = metaParts.length > 0 ? ` | ${metaParts.join(" | ")}` : "";
 
-    eprintln(
+    return (
       `${textInfoBold(`#${transaction.id}`)} ` +
-        `${textDim(`${hash} (${transaction.author})`)} ` +
-        `${timestamp} - ${recordCount} ${recordText}, ${configCount} ${configText}${meta}`,
+      `${textDim(`${hash} (${transaction.author})`)} ` +
+      `${timestamp} - ${recordCount} ${recordText}, ${configCount} ${configText}${meta}`
     );
-    return;
   }
 
-  eprintln(textInfoBold(`Transaction #${transaction.id}`));
-  keyValuesInline(
-    ["Hash", hash],
-    ["Author", transaction.author],
-    ["Created", timestamp],
-  );
-  if (txMessage) {
-    keyValue("Message", txMessage);
-  }
-  if (transaction.tags.length > 0) {
-    keyValue("Tags", transaction.tags.join(", "));
-  }
-
-  printEntityChanges("Record changes", transaction.records, format);
-  printEntityChanges("Config changes", transaction.configs, format);
+  return [
+    textInfoBold(`Transaction #${transaction.id}`),
+    formatKeyValuesInline([
+      ["Hash", hash],
+      ["Author", transaction.author],
+      ["Created", timestamp],
+    ]),
+    ...(txMessage ? [formatKeyValue("Message", txMessage)] : []),
+    ...(transaction.tags.length > 0
+      ? [formatKeyValue("Tags", transaction.tags.join(", "))]
+      : []),
+    ...formatEntityChanges("Record changes", transaction.records, format),
+    ...formatEntityChanges("Config changes", transaction.configs, format),
+  ].join(EOL);
 };
 
-/** Builds a UID→key map from changesets and DB lookups. */
+const printTransaction = (
+  transaction: Transaction,
+  format: TransactionFormat = "concise",
+) => {
+  if (format === "json" || format === "yaml") {
+    printData(transaction, format);
+    return;
+  }
+  eprintln(formatTransaction(transaction, format));
+};
+
 const buildUidToKeyMap = async (
   kg: KnowledgeGraph,
   transactions: Transaction[],
@@ -537,16 +554,16 @@ export const createUi = (options: { quiet?: boolean } = {}): Ui => {
 
   if (quiet) {
     return {
-      println: noop,
-      print: noop,
+      println,
+      print,
       input,
       success: noop,
-      warning: noop,
+      warning,
       info: noop,
       danger: noop,
       divider: noop,
       heading: noop,
-      block: noop,
+      block: (fn) => fn(),
       keyValue: noop,
       keyValuesInline: noop,
       list: noop,

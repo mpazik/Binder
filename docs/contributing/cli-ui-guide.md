@@ -12,25 +12,23 @@ For design rationale and rules, see [cli-conventions](cli-conventions.md).
 
 ## UI Object
 
-Commands receive a `ui` object from the runtime. Created via `createUi()` in `cli/ui.ts`. When `--quiet` is active, chrome methods become no-ops but `error`, `printError`, and `printData` still work.
+Commands receive a `ui` object from the runtime. Created via `createUi()` in `cli/ui.ts`. With `--quiet`, the status methods become no-ops. The stdout methods, `warning`, `error`, and `printError` still work. Only the `--quiet` flag turns quiet mode on; `--format` does not.
 
 ### stdout (data output)
 
-These write to stdout. Use for data another program would consume.
+Use these for data another program would consume.
 
 ```typescript
 ui.println("some/path.md")        // line to stdout
 ui.print("partial")               // no newline
-ui.printData(data)                // pretty YAML to stdout (TTY) or JSON (non-TTY)
+ui.printData(data)                // YAML to stdout, colored in a terminal
 ui.printData(data, "json")        // explicit format
 ui.printData(data, "csv")         // flat formats for lists
 ```
 
-`printData` with no format argument pretty-prints as colored YAML in TTY, JSON otherwise. With an explicit `--format`, it serializes accordingly.
-
 ### stderr (chrome)
 
-These write to stderr. Suppressed by `--quiet`.
+These write to stderr. `--quiet` suppresses all of them except warnings and errors.
 
 ```typescript
 // Layout
@@ -52,12 +50,12 @@ ui.keyValuesInline(
 
 // Messages
 ui.success("Created successfully");   // green
-ui.warning("Database is behind");     // yellow, "WARNING:" prefix
 ui.info("Run 'binder tx repair'");    // blue
 ui.danger("This will delete data");   // red
 
-// Errors (never suppressed, even with --quiet)
-ui.error("Something went wrong");     // red, "Error:" prefix
+// Warnings and errors (never suppressed, even with --quiet)
+ui.warning("Database is behind");     // yellow, "warning:" prefix
+ui.error("Something went wrong");     // red, "error:" prefix
 ui.printError(errorObject);           // structured error with details
 ```
 
@@ -80,9 +78,14 @@ await ui.printTransactions(kg, transactions, "full");
 // Without DB lookup (raw UIDs)
 ui.printRawTransaction(transaction, "oneline");
 ui.printRawTransactions(transactions, "concise");
+
+// The transaction is the command's answer (tx log)
+ui.println(formatTransaction(transaction, "concise"));
 ```
 
 Transaction formats: `"oneline"`, `"concise"`, `"full"`, `"json"`, `"yaml"`.
+
+The `ui.print*Transaction*` methods write the display formats to stderr as status. `formatTransaction` from `cli/ui.ts` returns the same text for the three display formats.
 
 ## Text Styling
 
@@ -98,7 +101,7 @@ textInfoBold("heading")           // bright blue + bold
 textSuccess("done")               // bright green
 textWarn("careful")               // bright yellow
 textErr("failed")                 // bright red
-textErrBold("Error:")             // bright red + bold
+textErrBold("error:")             // bright red + bold
 textHighlight("match")            // bright magenta
 ```
 
@@ -130,7 +133,7 @@ import {
 - `itemFormatOption` -- for single-item commands. Choices: `json`, `yaml`.
 - `listFormatOption` -- for list commands. Choices: `json`, `jsonl`, `yaml`, `csv`, `tsv`.
 
-Both default to `json` when stdout is not a TTY, `undefined` (pretty) otherwise.
+Neither has a default value. Without `--format`, a command prints its default output, with or without a terminal.
 
 ### Confirmation Gate
 
@@ -220,4 +223,4 @@ await withPager(() => {
 });
 ```
 
-Uses `$PAGER` if set, falls back to `less -R`. Skips paging when not interactive. Falls back to direct output if the pager fails.
+Uses `$PAGER` if set, falls back to `less -FRX`. Skips paging when not interactive. Falls back to direct output if the pager fails.

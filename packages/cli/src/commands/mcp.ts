@@ -20,6 +20,13 @@ const respond = (response: JsonRpcResponse) => {
   process.stdout.write(JSON.stringify(response) + "\n");
 };
 
+// An MCP client does not read the server's stderr, so the paths of the files
+// that a render kept are collected here and `transact` reports them in its
+// result. Concurrent `transact` calls share the list: the first call to finish
+// reports all collected paths.
+const divergedPaths: string[] = [];
+const takeDivergedPaths = (): string[] => divergedPaths.splice(0);
+
 const mcpHandler: CommandHandlerWithDb = async ({
   kg,
   log,
@@ -77,7 +84,10 @@ const mcpHandler: CommandHandlerWithDb = async ({
       return;
     }
 
-    const response = await processMcpRequest({ kg, log, config, fs }, request);
+    const response = await processMcpRequest(
+      { kg, log, config, fs, takeDivergedPaths },
+      request,
+    );
 
     if (request.method === "tools/call") {
       const params = request.params as { name?: unknown } | null;
@@ -150,9 +160,9 @@ AVAILABLE TOOLS:
   - get-schema: Retrieve record schema definitions
     `);
   },
-  handler: runtimeWithDb(mcpHandler, {
-    logFile: "mcp.log",
-    silent: true,
-    telemetryInterface: "mcp",
-  }),
+  handler: runtimeWithDb(
+    mcpHandler,
+    { logFile: "mcp.log", telemetryNotice: false, telemetryInterface: "mcp" },
+    { onFilesDiverged: (paths) => divergedPaths.push(...paths) },
+  ),
 });

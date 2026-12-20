@@ -130,7 +130,7 @@ describe("errorChain", () => {
 describe("formatError", () => {
   it("formats simple error", () => {
     const error = createError("test", "Something broke");
-    expect(formatError(error)).toBe("Error: Something broke");
+    expect(formatError(error)).toBe("error: Something broke");
   });
 
   it("formats error with suggestion", () => {
@@ -138,7 +138,7 @@ describe("formatError", () => {
       suggestion: "Run binder init",
     });
     const output = formatError(error);
-    expect(output).toContain("Error: No config file");
+    expect(output).toContain("error: No config file");
     expect(output).toContain("suggestion: Run binder init");
   });
 
@@ -149,7 +149,7 @@ describe("formatError", () => {
       cause: inner,
     };
     const output = formatError(outer);
-    expect(output).toContain("Error: Failed to start");
+    expect(output).toContain("error: Failed to start");
     expect(output).toContain("cause: Connection refused");
   });
 });

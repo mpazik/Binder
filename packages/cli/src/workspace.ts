@@ -13,7 +13,6 @@ export { createTransactionInput } from "@binder/repo";
 
 export type OpenWorkspaceOptions = {
   cwd?: string;
-  silent?: boolean;
   logLevel?: LogLevel;
   /**
    * Identifies the client (script, agent, service) opening the workspace.
@@ -77,7 +76,7 @@ export const openWorkspace = async (
   const root = rootResult.data;
 
   const minResult = await initializeMinimalRuntime({
-    silent: options?.silent ?? true,
+    telemetryNotice: false,
     logLevel: options?.logLevel,
   });
   if (isErr(minResult)) return minResult;

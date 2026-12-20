@@ -95,15 +95,18 @@ const TELEMETRY_NOTICE =
 const hasTelemetryPreference = (config: GlobalConfig): boolean =>
   config.telemetry !== undefined && config.telemetry !== null;
 
-const shouldPersistDefault = (options?: { silent?: boolean }): boolean => {
-  if (options?.silent) return false;
+// Without the notice, the user is not told about the default, so do not save it.
+const shouldPersistDefault = (options?: {
+  telemetryNotice?: boolean;
+}): boolean => {
+  if (options?.telemetryNotice === false) return false;
   if (process.env.CI === "true") return false;
   if (process.env.NODE_ENV === "test") return false;
   return true;
 };
 
 type InitTelemetryOptions = {
-  silent?: boolean;
+  telemetryNotice?: boolean;
   interface?: TelemetryInterface;
   log?: { error: (msg: string, data?: Record<string, unknown>) => void };
   showNotice?: (msg: string) => void;
@@ -125,9 +128,7 @@ export const initializeTelemetry = async (
     const saveResult = await saveGlobalConfig(updated);
     if (!isErr(saveResult)) {
       config = updated;
-      if (!options?.silent) {
-        (options?.showNotice ?? defaultNotice)(TELEMETRY_NOTICE);
-      }
+      (options?.showNotice ?? defaultNotice)(TELEMETRY_NOTICE);
     }
   }
 

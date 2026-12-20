@@ -45,7 +45,8 @@ describe("workspace scripts", () => {
       try {
         const result = await run(["run"], { cwd: empty });
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain("No scripts found");
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("No scripts found");
       } finally {
         await teardownWorkspace(empty);
       }

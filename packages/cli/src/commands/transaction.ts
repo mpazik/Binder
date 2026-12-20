@@ -28,7 +28,11 @@ import {
   withTxMetadata,
   yesOption,
 } from "../cli/options.ts";
-import { resolveTransactionDisplayKeys } from "../cli/ui.ts";
+import {
+  dividerLine,
+  formatTransaction,
+  resolveTransactionDisplayKeys,
+} from "../cli/ui.ts";
 import {
   serialize,
   serializeFormats,
@@ -374,15 +378,15 @@ export const transactionLogHandler: CommandHandlerWithDb<
 
   transactions = applySelection(transactions, args);
 
-  if (includes(serializeFormats, args.format)) {
-    ui.printData(transactions, args.format);
+  const requestedFormat = args.oneline ? "oneline" : args.format;
+  if (includes(serializeFormats, requestedFormat)) {
+    ui.printData(transactions, requestedFormat);
     return okVoid;
   }
 
-  const format = args.oneline
-    ? "oneline"
-    : args.format === "full"
-      ? "full"
+  const format =
+    requestedFormat === "oneline" || requestedFormat === "full"
+      ? requestedFormat
       : "concise";
 
   const resolved = await resolveTransactionDisplayKeys(kg, transactions);
@@ -392,10 +396,8 @@ export const transactionLogHandler: CommandHandlerWithDb<
       : 0;
   await withPager(() => {
     for (const tx of resolved) {
-      ui.printRawTransaction(tx, format);
-      if (format !== "oneline") {
-        ui.divider(dividerWidth);
-      }
+      ui.println(formatTransaction(tx, format));
+      if (format !== "oneline") ui.println(dividerLine(dividerWidth));
     }
   });
   return okVoid;
