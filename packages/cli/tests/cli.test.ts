@@ -188,7 +188,7 @@ describe("CLI", () => {
       await check(
         ["update", "task-implement-user-auth", "title=Updated auth task"],
         {
-          stdout: (stdout) => expect(stdout).toBe(""),
+          stdout: (stdout) => expect(stdout).toBe("task-implement-user-auth\n"),
           stderr: "Updated auth task",
         },
       );
@@ -239,7 +239,10 @@ describe("CLI", () => {
           "status=pending",
           "key=task-new",
         ],
-        "task-new",
+        {
+          stdout: (stdout) => expect(stdout).toBe("task-new\n"),
+          stderr: "task-new (Task) created",
+        },
       );
     });
 

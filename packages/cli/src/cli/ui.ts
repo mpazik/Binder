@@ -327,7 +327,9 @@ const formatFieldChange = (
   return [];
 };
 
-const getEntityOperation = (changeset: FieldChangeset): string => {
+export const getEntityOperation = (
+  changeset: FieldChangeset,
+): "created" | "updated" | "deleted" => {
   if ("type" in changeset) {
     const change = normalizeValueChange(changeset.type);
     if (isSetChange(change)) {

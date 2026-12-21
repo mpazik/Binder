@@ -13,6 +13,7 @@ import {
   parseCreatePatches,
   parsePatches,
 } from "../lib/patch-parser.ts";
+import { mutationRefs } from "../lib/mutation-refs.ts";
 import { types } from "../cli/types.ts";
 import {
   itemFormatOption,
@@ -82,7 +83,14 @@ const createHandler: CommandHandlerWithDb<
   );
   if (isErr(result)) return result;
 
-  ui.printData(result.data, args.format);
+  if (args.format) {
+    ui.printData(result.data, args.format);
+    return ok(undefined);
+  }
+
+  await ui.printTransaction(kg, result.data, "concise");
+  for (const ref of mutationRefs(args.namespace, inputs, result.data))
+    ui.println(ref);
   return ok(undefined);
 };
 

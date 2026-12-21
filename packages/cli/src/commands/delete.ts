@@ -39,6 +39,7 @@ const deleteHandler: CommandHandlerWithDb<
   if (isErr(result)) return result;
 
   await ui.printTransaction(kg, result.data, args.format ?? "concise");
+  if (!args.format) ui.println(String(args.ref));
   return okVoid;
 };
 

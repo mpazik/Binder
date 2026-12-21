@@ -60,13 +60,15 @@ A warning reports a result that differs from what the user requested, or a conse
 
 Only the user sets `--quiet`. Only `--format` changes how stdout is encoded. Neither `--format` nor a pipe changes stderr, so a caller that reads JSON from stdout still gets warnings on stderr.
 
-Mutating commands should output the created/modified entity reference to stdout (for piping) and a human-friendly status message to stderr:
+A mutating command prints the reference of each record that its input names on stdout, one per line, and the transaction display on stderr. For a created record, the reference is its key, or its uid when it has no key. For an updated or deleted record, it is the reference from the input, or the new key when the update renames the record. Records that the transaction changes as a side effect, such as the other end of a relation, are not printed.
 
 ```bash
-# stdout: the ref, pipeable
-# stderr: "Created Task 'Redesign homepage'"
-binder create Task title="Redesign homepage" | xargs binder read
+# stdout: redesign-homepage
+# stderr: the transaction display
+binder create Task redesign-homepage title="Redesign homepage" | xargs binder read
 ```
+
+With `--format json` or `--format yaml`, the command prints the transaction on stdout instead.
 
 ## Output Formats
 
@@ -75,10 +77,10 @@ Each command has one default output. It is the same with or without a terminal. 
 A default must be plain and complete on a pipe, so that `grep`, `head`, and a redirect get what the terminal shows. Every command that returns data must accept `--format json`, so that a program that parses the output names its format.
 
 The default output of each command:
-- **`read`, `search`, `create`, `tx read`:** YAML on stdout.
+- **`read`, `search`, `tx read`:** YAML on stdout.
 - **`tx log`:** `concise` text on stdout. `--oneline` prints one transaction per line.
 - **`schema`:** schema preview text on stdout.
-- **`update`, `delete`:** nothing on stdout. The transaction display is status on stderr.
+- **`create`, `update`, `delete`:** record references on stdout, one per line.
 
 | Format  | Items | Lists | Notes                                    |
 | ------- | ----- | ----- | ---------------------------------------- |

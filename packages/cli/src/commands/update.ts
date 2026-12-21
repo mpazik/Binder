@@ -14,6 +14,7 @@ import {
   parsePatches,
   patchesDescription,
 } from "../lib/patch-parser.ts";
+import { mutationRefs } from "../lib/mutation-refs.ts";
 import { types } from "../cli/types.ts";
 
 import {
@@ -61,6 +62,9 @@ const updateHandler: CommandHandlerWithDb<
     if (isErr(result)) return result;
 
     await ui.printTransaction(kg, result.data, args.format ?? "full");
+    if (!args.format)
+      for (const ref of mutationRefs(args.namespace, inputs, result.data))
+        ui.println(ref);
     return okVoid;
   }
 
@@ -96,6 +100,9 @@ const updateHandler: CommandHandlerWithDb<
   if (isErr(result)) return result;
 
   await ui.printTransaction(kg, result.data, args.format ?? "full");
+  if (!args.format)
+    for (const ref of mutationRefs(args.namespace, [entityInput], result.data))
+      ui.println(ref);
   return okVoid;
 };
 
