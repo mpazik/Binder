@@ -26,11 +26,11 @@ describe("createUid", () => {
     check(4, 6, "x", /^x_[0-9A-Za-z_-]{6}$/);
   });
 
-  it("generates non-prefixed uid starting with non-letter", () => {
-    for (let i = 0; i < 100; i++) {
+  it("generates non-prefixed uid starting with a digit or underscore", () => {
+    for (let i = 0; i < 1000; i++) {
       const uid = createUid() as string;
       expect(uid).toHaveLength(11);
-      expect(uid).toMatch(/^[^A-Za-z]/);
+      expect(uid).toMatch(/^[0-9_]/);
     }
   });
 
@@ -91,6 +91,7 @@ describe("isValidUid", () => {
     expect(isValidUid(uid)).toBe(true);
     expect(isValidUid("_rand-Base6")).toBe(true);
     expect(isValidUid("0rand_Base6")).toBe(true);
+    expect(isValidUid("-rand_Base6")).toBe(true);
     expect(isValidUid("rand-_Base6")).toBe(false); // starts with letter
     expect(isValidUid("r@ndomB@se6")).toBe(false);
     expect(isValidUid("short")).toBe(false);

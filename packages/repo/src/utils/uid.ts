@@ -21,15 +21,18 @@ export type ByteLength = 4 | 6 | 8;
 
 const generateRandomBase64Uri = (
   byteLength: number,
-  nonLetterStart: boolean,
+  digitOrUnderscoreStart: boolean,
 ): string => {
   const buf = new Uint8Array(byteLength);
   crypto.getRandomValues(buf);
-  if (nonLetterStart) {
-    // Constrain byte[0] so the first base64url character is a non-letter ([0-9_-]).
-    // Base64url indices 52–63 map to non-letter chars. byte[0] >> 2 gives the index,
-    // so byte[0] in 208–255 (48 values) maps uniformly to those 12 chars (4 each).
-    buf[0] = 208 + (buf[0] % 48);
+  if (digitOrUnderscoreStart) {
+    // Constrain byte[0] so the first base64url character is a digit or "_".
+    // A letter is ambiguous with a key, and "-" makes a command line read the UID as an option.
+    // byte[0] >> 2 gives the base64url index: 208–247 map to the digits (52–61),
+    // 248–251 to "-" (62), and 252–255 to "_" (63). The 44 allowed values give each
+    // of the 11 characters 4 values.
+    const value = buf[0] % 44;
+    buf[0] = value < 40 ? 208 + value : 212 + value;
   }
   return binaryToBase64Uri(buf);
 };
@@ -92,7 +95,8 @@ export const isValidUid = (
 
   if (length !== undefined && value.length !== byteLengthToCharLength(length))
     return false;
-  // Non-prefixed UIDs must not start with a letter to avoid ambiguity with keys
+  // Non-prefixed UIDs must not start with a letter to avoid ambiguity with keys.
+  // A leading "-" stays valid, because createUid generated it in earlier versions.
   if (/^[A-Za-z]/.test(value)) return false;
   return isBase64UriString(value);
 };
