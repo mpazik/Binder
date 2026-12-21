@@ -130,6 +130,17 @@ export type SelectionArgs = {
 // --- Parsing helpers ---
 
 /**
+ * yargs parses a number argument that is not a number as NaN and accepts it.
+ * Returns the name of the first such argument. An argument appears under each of its aliases, so the longest name is used.
+ */
+export const findInvalidNumberArg = (
+  argv: Record<string, unknown>,
+): string | undefined =>
+  Object.keys(argv)
+    .filter((name) => Number.isNaN(argv[name]))
+    .sort((a, b) => b.length - a.length)[0];
+
+/**
  * Parse CLI values that may be passed either as repeated args
  * (`--x a --x b`) or as comma-delimited strings (`--x a,b`).
  */

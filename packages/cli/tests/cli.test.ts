@@ -27,11 +27,11 @@ describe("CLI", () => {
   });
 
   it("invalid option value is a usage error reported on stderr only", async () => {
-    const result = await run(["read", "any-key", "--format", "bogus"]);
+    const result = await run(["search", "--limit", "abc"]);
     expect(result.exitCode).toBe(2);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("error: Invalid values");
-    expect(result.stderr).toContain("binder read <ref>");
+    expect(result.stderr).toContain("error: Expected a number for 'limit'");
+    expect(result.stderr).toContain("binder search [query..]");
   });
 
   describe("schema", () => {

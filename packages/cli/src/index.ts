@@ -22,6 +22,7 @@ import { createRunCommand } from "./commands/run.ts";
 import { findBinderRoot, BINDER_DIR } from "./config.ts";
 import { findScript } from "./lib/scripts.ts";
 import { createUi, logo } from "./cli/ui.ts";
+import { findInvalidNumberArg } from "./cli/options.ts";
 import { BINDER_VERSION, isDevMode } from "./environment.ts";
 import { LOG_LEVELS } from "./log.ts";
 import { checkForUpdate } from "./lib/update-check.ts";
@@ -170,6 +171,10 @@ if (
 }
 
 cli = cli
+  .check((argv) => {
+    const name = findInvalidNumberArg(argv);
+    return name === undefined ? true : `Expected a number for '${name}'`;
+  })
   .demandCommand(1, "You need to specify a command")
   .fail((msg) => {
     // yargs passes a message only when it rejects the arguments.
