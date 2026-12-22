@@ -817,6 +817,75 @@ describe("knowledge graph", () => {
         expect(rolledBackRecord).toEqual(mockTask1Record);
       });
 
+      it("restores a list changed by positional inserts and value removes", async () => {
+        const before = ["a", "b", "c", "d", "e", "f"];
+        const after = ["a", "b2", "c", "d2", "e", "f2", "g"];
+        const fetchTags = async () =>
+          throwIfError(await kg.fetchEntity(mockTask1Uid)).tags;
+        throwIfError(
+          await kg.update({
+            author: mockAuthor,
+            records: [{ $ref: mockTask1Uid, tags: before }],
+          }),
+        );
+        const transaction = throwIfError(
+          await kg.update({
+            author: mockAuthor,
+            records: [
+              {
+                $ref: mockTask1Uid,
+                tags: [
+                  ["insert", "b2", 1],
+                  ["insert", "d2", 4],
+                  ["insert", "f2", 7],
+                  ["insert", "g"],
+                  ["remove", "b"],
+                  ["remove", "d"],
+                  ["remove", "f"],
+                ],
+              },
+            ],
+          }),
+        );
+        expect(await fetchTags()).toEqual(after);
+
+        throwIfError(await kg.rollback(1));
+        expect(await fetchTags()).toEqual(before);
+
+        throwIfError(await kg.apply(transaction));
+        expect(await fetchTags()).toEqual(after);
+      });
+
+      it("restores the order of a list after a value remove", async () => {
+        throwIfError(
+          await kg.update({
+            author: mockAuthor,
+            records: [{ $ref: mockTask1Uid, tags: [["remove", "urgent"]] }],
+          }),
+        );
+
+        throwIfError(await kg.rollback(1));
+
+        expect(throwIfError(await kg.fetchEntity(mockTask1Uid))).toEqual(
+          mockTask1Record,
+        );
+      });
+
+      it("restores the list order of a deleted entity", async () => {
+        throwIfError(
+          await kg.update({
+            author: mockAuthor,
+            records: [{ $ref: mockTask1Uid, $delete: true }],
+          }),
+        );
+
+        throwIfError(await kg.rollback(1));
+
+        expect(throwIfError(await kg.fetchEntity(mockTask1Uid))).toEqual(
+          mockTask1Record,
+        );
+      });
+
       it("returns error when version mismatches", async () => {
         throwIfError(await kg.update(mockTransactionInputUpdate));
 

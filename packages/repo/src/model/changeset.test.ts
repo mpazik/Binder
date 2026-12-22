@@ -20,6 +20,7 @@ import {
   mapChangesetValues,
   normalizeValueChange,
   rebaseChangeset,
+  resolveListPositions,
   squashChangesets,
   type ValueChange,
 } from "./changeset.ts";
@@ -225,13 +226,10 @@ describe("changeset", () => {
       ).toThrowError();
     });
 
-    // When a list item changes (e.g. trailing whitespace trimmed during doc
-    // sync), the diff emits [remove, insert] with no explicit positions.
-    // Transaction canonicalization reorders these to [insert, remove].
-    // The insert appends to the array, shifting the last index away from
-    // the original item. The remove must search by value rather than
-    // blindly targeting the last element.
-    it("removes correct item when insert-before-remove shifts the last index after canonicalization", () =>
+    // An append before a positionless remove shifts the last index away from
+    // the removed item. The remove must search by value rather than target
+    // the last element.
+    it("removes correct item when an append shifts the last index", () =>
       check(
         ["old value\n"],
         [
@@ -334,6 +332,117 @@ describe("changeset", () => {
         ["patch", { role: ["set", "admin", "viewer"] }],
         ["user-1", { role: "admin" }],
       ));
+  });
+
+  describe("resolveListPositions", () => {
+    const check = (
+      entity: Fieldset,
+      input: FieldChangeset,
+      expected: FieldChangeset,
+    ) => {
+      expect(resolveListPositions(entity, input)).toEqual(expected);
+    };
+
+    it("gives a value remove the position of the last equal value", () =>
+      check(
+        { tags: ["a", "b", "a"] },
+        { tags: ["seq", [["remove", "a"]]] },
+        { tags: ["seq", [["remove", "a", 2]]] },
+      ));
+
+    it("gives an append the list length", () =>
+      check(
+        { tags: ["a"] },
+        { tags: ["seq", [["insert", "b"]]] },
+        { tags: ["seq", [["insert", "b", 1]]] },
+      ));
+
+    it("resolves each mutation against the list after the earlier ones", () =>
+      check(
+        { tags: ["a", "b", "c"] },
+        {
+          tags: [
+            "seq",
+            [
+              ["insert", "x", 1],
+              ["insert", "y"],
+              ["remove", "c"],
+              ["remove", "a"],
+            ],
+          ],
+        },
+        {
+          tags: [
+            "seq",
+            [
+              ["insert", "x", 1],
+              ["insert", "y", 4],
+              ["remove", "c", 3],
+              ["remove", "a", 0],
+            ],
+          ],
+        },
+      ));
+
+    it("resolves against an empty list when the field has no value", () =>
+      check(
+        {},
+        {
+          tags: [
+            "seq",
+            [
+              ["insert", "a"],
+              ["insert", "b"],
+            ],
+          ],
+        },
+        {
+          tags: [
+            "seq",
+            [
+              ["insert", "a", 0],
+              ["insert", "b", 1],
+            ],
+          ],
+        },
+      ));
+
+    it("keeps changes that are not seq changes", () =>
+      check(
+        { title: "Old" },
+        { title: ["set", "New", "Old"] },
+        { title: ["set", "New", "Old"] },
+      ));
+
+    it("throws when a removed value is not in the list", () => {
+      expect(() =>
+        resolveListPositions(
+          { tags: ["a"] },
+          { tags: ["seq", [["remove", "b"]]] },
+        ),
+      ).toThrowError();
+    });
+
+    it("makes the inverse restore the list order", () => {
+      const entity = { tags: ["a", "b", "c", "d"] };
+      const changeset = resolveListPositions(entity, {
+        tags: [
+          "seq",
+          [
+            ["insert", "x", 1],
+            ["insert", "y"],
+            ["remove", "b"],
+            ["remove", "d"],
+          ],
+        ],
+      });
+
+      const changed = applyChangeset(entity, changeset);
+      expect(changed).toEqual({ tags: ["a", "x", "c", "y"] });
+      expect(applyChangeset(changed, inverseChangeset(changeset))).toEqual(
+        entity,
+      );
+    });
   });
 
   describe("applyChangeset", () => {
@@ -1007,6 +1116,20 @@ describe("changeset", () => {
     it("normalizes a diff change as-is", () => {
       const change = diff([["insert", "x"]]);
       expect(normalizeValueChange(change)).toEqual(change);
+    });
+
+    it("keeps the order of seq mutations", () => {
+      const raw: FieldChangeset = {
+        tags: [
+          "seq",
+          [
+            ["insert", "x", 3],
+            ["remove", "a", 0],
+            ["insert", "y", 1],
+          ],
+        ],
+      };
+      expect(canonicalizeFieldChangeset(mockRecordSchema, raw)).toEqual(raw);
     });
 
     it("canonicalizes diff ops inside a field changeset", () => {

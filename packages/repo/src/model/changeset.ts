@@ -302,13 +302,29 @@ export const getRelationRef = (value: FieldValue): string | undefined => {
   return undefined;
 };
 
+/**
+ * Returns the position an insert or remove takes in `arr`. Without an explicit
+ * position, an insert appends and a remove takes the last equal value.
+ */
+const getMutationPosition = (
+  arr: FieldValue[],
+  mutation: ListMutationInsert | ListMutationRemove,
+): number => {
+  const [kind, value, position] = mutation;
+  if (position != null) return position;
+  if (kind === "insert") return arr.length;
+  const idx = arr.findLastIndex((item) => isEqual(item, value));
+  assert(idx !== -1, "remove mutation value", `value not found in array`);
+  return idx;
+};
+
 const applyInsertMutation = (
   arr: FieldValue[],
   mutation: ListMutationInsert,
 ): FieldValue[] => {
-  const [, value, position] = mutation;
+  const value = mutation[1];
+  const pos = getMutationPosition(arr, mutation);
   const result = [...arr];
-  const pos = position ?? result.length;
   // Insert position can be 0..length (inserting at end is valid)
   assertInRange(pos, 0, result.length, "insert mutation position");
   if (isEqual(result[pos], value)) result.splice(pos, 1);
@@ -320,17 +336,12 @@ const applyRemoveMutation = (
   arr: FieldValue[],
   mutation: ListMutationRemove,
 ): FieldValue[] => {
-  const [, value, position] = mutation;
+  const value = mutation[1];
+  const position = getMutationPosition(arr, mutation);
   const result = [...arr];
-  if (position != null) {
-    assertInArrayRange(position, result, "remove mutation position");
-    assertEqual(result[position], value, "remove mutation value");
-    result.splice(position, 1);
-  } else {
-    const idx = result.findLastIndex((item) => isEqual(item, value));
-    assert(idx !== -1, "remove mutation value", `value not found in array`);
-    result.splice(idx, 1);
-  }
+  assertInArrayRange(position, result, "remove mutation position");
+  assertEqual(result[position], value, "remove mutation value");
+  result.splice(position, 1);
   return result;
 };
 
@@ -350,6 +361,46 @@ const applyPatchMutation = (
   result[idx] = [ref, newAttrs];
   return result;
 };
+
+const applyMutation = (
+  arr: FieldValue,
+  mutation: ListMutation,
+): FieldValue[] => {
+  assertType(arr, (it): it is FieldValue[] => Array.isArray(it), "field value");
+  if (isInsertMutation(mutation)) return applyInsertMutation(arr, mutation);
+  if (isRemoveMutation(mutation)) return applyRemoveMutation(arr, mutation);
+  return applyPatchMutation(arr, mutation);
+};
+
+/**
+ * Gives every insert and remove in the seq changes the position it takes when
+ * the changeset is applied to `fields`. A remove without a position finds its
+ * value by search, so without this step its inverse cannot put the value back
+ * at its original position.
+ */
+export const resolveListPositions = (
+  fields: Fieldset,
+  changeset: FieldChangeset,
+): FieldChangeset =>
+  mapObjectValues(changeset, (value, key) => {
+    const change = normalizeValueChange(value);
+    if (!isSeqChange(change)) return value;
+    const current = fields[key] ?? [];
+    assertType(
+      current,
+      (it): it is FieldValue[] => Array.isArray(it),
+      "field value",
+    );
+    let list = current;
+    const mutations = change[1].map((mutation): ListMutation => {
+      const resolved: ListMutation = isPatchMutation(mutation)
+        ? mutation
+        : [mutation[0], mutation[1], getMutationPosition(list, mutation)];
+      list = applyMutation(list, resolved);
+      return resolved;
+    });
+    return ["seq", mutations];
+  }) as FieldChangeset;
 
 export const applyChange = (
   current: FieldValue,
@@ -371,19 +422,7 @@ export const applyChange = (
   if (isSeqChange(change)) {
     let result = current ?? [];
     for (const mutation of change[1]) {
-      assertType(
-        result,
-        (it): it is FieldValue[] => Array.isArray(it),
-        "field value",
-      );
-
-      if (isInsertMutation(mutation)) {
-        result = applyInsertMutation(result, mutation);
-      } else if (isRemoveMutation(mutation)) {
-        result = applyRemoveMutation(result, mutation);
-      } else if (isPatchMutation(mutation)) {
-        result = applyPatchMutation(result, mutation);
-      }
+      result = applyMutation(result, mutation);
     }
     return Array.isArray(result) && result.length === 0 ? null : result;
   }
@@ -687,24 +726,9 @@ export const isPatchMutation = (
   mutation: ListMutation,
 ): mutation is ListMutationPatch => mutation[0] === "patch";
 
-const getMutationPosition = (m: ListMutation): number => {
-  if (isPatchMutation(m)) return Infinity;
-  return m[2] ?? Infinity;
-};
-
-const compareListMutations = (a: ListMutation, b: ListMutation): number => {
-  const posA = getMutationPosition(a);
-  const posB = getMutationPosition(b);
-  if (posA !== posB) return posA - posB;
-  if (a[0] === "insert" && b[0] === "remove") return -1;
-  if (a[0] === "remove" && b[0] === "insert") return 1;
-  return 0;
-};
-
+// Seq mutations keep their order: each position refers to the list after the
+// mutations before it, so a reorder changes the result.
 const canonicalizeValueChange = (change: ValueChange): ValueChange => {
-  if (isSeqChange(change)) {
-    return ["seq", [...change[1]].sort(compareListMutations)];
-  }
   if (isDiffChange(change)) {
     return ["diff", canonicalizeOps(change[1])];
   }

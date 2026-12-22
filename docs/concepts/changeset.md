@@ -44,9 +44,9 @@ Each field change is a typed tuple describing the operation:
 
 #### Seq (Sequence Mutations)
 
-`["seq", mutations[]]` is an ordered list of mutations for multi-value fields. Avoids replacing the entire array on every change. Three mutation types:
+`["seq", mutations[]]` is an ordered list of mutations for multi-value fields. Avoids replacing the entire array on every change. Mutations apply in order, and each position refers to the list after the earlier mutations. Three mutation types:
 - **insert** `["insert", value, position?]`: add a value at a position or append
-- **remove** `["remove", value, position?]`: remove a value at a position
+- **remove** `["remove", value, position?]`: remove a value at a position, or the last equal value when the position is omitted
 - **patch** `["patch", ref, attrChangeset]`: modify attributes on a relation value without removing/re-adding it, e.g. change the `role` attribute on an `assignedTo` relation
 
 #### Patch
@@ -66,6 +66,8 @@ Produces a new entity state from a previous state and a changeset:
 
 Creates a changeset that reverses the original. `set` becomes the reverse `set` or `clear`, `clear` becomes `set`, list mutations are reversed in order. Satisfies: `D + D⁻¹ = D₀` (zero changeset).
 
+An inverted remove inserts the value back at the position of the remove. When a transaction is created, every insert and remove without a position gets its resolved position, so that undo restores the exact list order.
+
 #### Squash
 
 Combines two changesets into one with the same net effect: `apply(E, squash(D₁, D₂)) = apply(apply(E, D₁), D₂)`. Cancels out complementary changes like insert then remove of the same value. Used for history compaction.
@@ -76,7 +78,7 @@ Resolves conflicts when two changesets are based on the same entity state. If D�
 
 ### Consistent Ordering
 
-Before hashing, changesets are put into a consistent order: field changes are sorted by field ID, seq mutations sorted by position. This ensures identical logical changes always produce the same hash regardless of input ordering.
+Before hashing, changesets are put into a consistent order: field changes are sorted by field ID. This ensures identical logical changes always produce the same hash regardless of field order. Seq mutations keep their order, because a different order gives a different result.
 
 ### Deletion as Full Field Retraction
 
