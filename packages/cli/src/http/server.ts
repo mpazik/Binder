@@ -1,5 +1,6 @@
 import { join, relative } from "path";
 import { Hono } from "hono";
+import { bearerAuth } from "hono/bearer-auth";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
   type ErrorObject,
@@ -35,6 +36,7 @@ export type HttpServerConfig = {
    * string    = serve from this path (warn if missing)
    */
   staticDir: string | null | undefined;
+  authToken?: string;
 };
 
 export type HttpServerDeps = {
@@ -84,6 +86,19 @@ export const createHttpApp = (
 ): Hono => {
   const { kg, log, config } = deps;
   const app = new Hono();
+
+  // Registered first so that it also covers server.ts routes and static files.
+  if (serverConfig.authToken !== undefined) {
+    const message = { error: "Missing or invalid bearer token" };
+    app.use(
+      bearerAuth({
+        token: serverConfig.authToken,
+        noAuthenticationHeader: { message },
+        invalidAuthenticationHeader: { message },
+        invalidToken: { message },
+      }),
+    );
+  }
 
   app.get("/api/schema", async (c) => {
     const namespace = c.req.query("namespace") ?? "record";
@@ -224,7 +239,7 @@ export const startHttpServer = async (
   deps: HttpServerDeps,
 ): ResultAsync<HttpListener> => {
   const { log, fs, config } = deps;
-  const { port, host, staticDir } = serverConfig;
+  const { port, host, staticDir, authToken } = serverConfig;
 
   // Resolve effective static dir.
   //   null              → static serving disabled
@@ -291,7 +306,7 @@ export const startHttpServer = async (
   }
 
   const app = createHttpApp(
-    { port, host, staticDir: effectiveStaticDir },
+    { port, host, staticDir: effectiveStaticDir, authToken },
     deps,
     serverApp,
   );
@@ -303,6 +318,7 @@ export const startHttpServer = async (
     host,
     staticDir: effectiveStaticDir ?? "disabled",
     serverModule: serverModulePath ?? "none",
+    auth: authToken === undefined ? "none" : "token",
   });
 
   return listening;

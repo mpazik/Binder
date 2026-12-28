@@ -1,4 +1,17 @@
 import { type ChildProcess } from "node:child_process";
+import { mkdir, symlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const provisionHono = async (dir: string): Promise<void> => {
+  const modules = join(dir, "node_modules");
+  await mkdir(modules, { recursive: true });
+  await symlink(
+    dirname(fileURLToPath(import.meta.resolve("hono/package.json"))),
+    join(modules, "hono"),
+    "dir",
+  );
+};
 
 export const waitForServer = async (
   server: ChildProcess,

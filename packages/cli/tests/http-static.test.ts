@@ -1,10 +1,9 @@
 import { type ChildProcess } from "node:child_process";
-import { mkdir, symlink, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { setupWorkspace, spawnBinder, teardownWorkspace } from "./setup.ts";
-import { stopServer, waitForServer } from "./http-helpers.ts";
+import { provisionHono, stopServer, waitForServer } from "./http-helpers.ts";
 
 const SERVER_TS = `import { Hono } from "hono";
 import type { ServerModule } from "@binder.do/cli";
@@ -19,16 +18,6 @@ export default mod;
 `;
 
 const INDEX_HTML = `<!doctype html><title>custom</title>STATIC_MARKER`;
-
-const provisionHono = async (dir: string): Promise<void> => {
-  const modules = join(dir, "node_modules");
-  await mkdir(modules, { recursive: true });
-  await symlink(
-    dirname(fileURLToPath(import.meta.resolve("hono/package.json"))),
-    join(modules, "hono"),
-    "dir",
-  );
-};
 
 describe("HTTP server with --static dir and colocated server.ts", () => {
   const PORT = 17_008;

@@ -13,9 +13,7 @@ import {
 const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 export type HttpListener = {
-  /** The port in use, which the system selects when port 0 is requested. */
   port: number;
-  /** Waits for active requests, then closes the connections that remain. */
   stop: () => Promise<void>;
 };
 

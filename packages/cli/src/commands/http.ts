@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { resolve } from "path";
 import type { Argv } from "yargs";
 import { isErr, ok } from "@binder/utils";
@@ -13,6 +14,7 @@ type HttpArgs = {
   host?: string;
   // string = path, false = --no-static (yargs negation), undefined = not set
   static?: string | false;
+  auth?: boolean;
 };
 
 const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
@@ -46,8 +48,12 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
     staticDir = undefined; // fall back to built-in inside startHttpServer
   }
 
+  const authToken = args.auth
+    ? randomBytes(32).toString("base64url")
+    : undefined;
+
   const result = await startHttpServer(
-    { port, host, staticDir },
+    { port, host, staticDir, authToken },
     { kg, log, config, fs },
   );
 
@@ -58,6 +64,8 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
   const url = `http://${host}:${listeningPort}`;
   log.info(`HTTP server listening on ${url}`);
   ui.info(`Listening on ${url}`);
+  // The token goes to stdout only, never to the log.
+  if (authToken) ui.println(JSON.stringify({ url, token: authToken }));
 
   const { promise: stopRequested, resolve: requestStop } =
     Promise.withResolvers<void>();
@@ -95,6 +103,11 @@ export const HttpCommand = types({
         describe:
           "directory to serve static files from (default: built-in record browser)",
         type: "string",
+      })
+      .option("auth", {
+        describe:
+          "generate a token that every request must send, and print it with the URL as JSON",
+        type: "boolean",
       });
     // --no-static is the yargs auto-negation of --static (sets static: false)
   },

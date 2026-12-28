@@ -28,6 +28,7 @@ Flags:
 - `--host` — host to bind (default `127.0.0.1`)
 - `--static <dir>` — serve static files from `<dir>` instead of the built-in record browser
 - `--no-static` — disable static serving entirely (API-only mode)
+- `--auth` — generate a token that every request must send. See [Authentication](#authentication)
 
 If no `--static` is given and `.binder/web/` exists, it is used automatically. Otherwise the built-in record browser is served.
 
@@ -45,6 +46,32 @@ CLI flags override config values.
 `Listening on <url>` appears on stderr when the server accepts requests, and shows the port in use. If the port is not available, the command exits with an error.
 
 On `SIGINT` or `SIGTERM`, the server waits up to 5 seconds for active requests, then closes the remaining connections. A client that loses its connection during a transaction cannot know if the transaction was saved.
+
+## Authentication
+
+By default, the server accepts every request. With `--auth`, it generates a new token at each start and rejects requests that do not send it. The flag takes no value, so the token does not appear in the process list.
+
+Use it when another program starts the server:
+
+```bash
+binder http --auth --host 127.0.0.1 --port 0 --no-static
+```
+
+When the server accepts requests, it prints one JSON line to stdout:
+
+```json
+{"url":"http://127.0.0.1:53124","token":"<token>"}
+```
+
+Workspace plugins and hooks can also write to stdout, so look for the line that has `url` and `token`. The token is not written to the Binder log. Do not log the stdout of this command.
+
+Send the token in the `Authorization` header:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" "$URL/api/records"
+```
+
+The token is required for all routes: the JSON API, `server.ts` routes and static files. A request without a valid token gets HTTP `401`, or `400` when the header is malformed. The built-in record browser does not send a token, so it does not work with this flag.
 
 ## JSON API
 
@@ -174,7 +201,7 @@ See the [Hono documentation](https://hono.dev) for routing, middleware, validati
 
 ## Limits
 
-- **No authentication.** Bind to `127.0.0.1` (the default). Do not expose the server to the network without a reverse proxy that handles auth.
+- **No authentication by default.** Bind to `127.0.0.1` (the default). `--auth` does not encrypt traffic, so do not expose the server to the network without a reverse proxy that handles TLS and auth.
 - **No CORS by default.** If you need it, add Hono's `cors` middleware in `server.ts`.
 - **No streaming responses yet.** Endpoints buffer full results.
 - API surface may change before 1.0.
