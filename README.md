@@ -214,6 +214,15 @@ $ binder create Task dark-mode title="Add dark mode support" status=active prior
 $ binder update dark-mode status=complete
 ```
 
+Prepare several changes as one transaction, look at the result, then commit it:
+
+```bash
+$ binder create Task holiday title="Plan holiday" --stage travel
+$ binder update holiday status=active --stage travel
+$ binder read holiday --stage travel   # the workspace does not have this record yet
+$ binder stage apply travel
+```
+
 Embed Binder directly. Use it in a one-off script, a long-running service, a library, or any Node/Bun app:
 
 ```ts

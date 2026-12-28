@@ -15,11 +15,14 @@ import {
   patchesDescription,
 } from "../lib/patch-parser.ts";
 import { mutationRefs } from "../lib/mutation-refs.ts";
+import { stageEdits, withoutAuthor } from "../lib/stage-mutation.ts";
+import { createStages } from "../lib/stages.ts";
 import { types } from "../cli/types.ts";
 
 import {
   itemFormatOption,
   namespaceOption,
+  stageOption,
   type TxMetadataArgs,
   withTxMetadata,
 } from "../cli/options.ts";
@@ -32,8 +35,10 @@ const updateHandler: CommandHandlerWithDb<
     patches: string[];
     namespace: NamespaceEditable;
     format?: SerializeItemFormat;
+    stage?: string;
   } & TxMetadataArgs
-> = async ({ kg, config, ui, args }) => {
+> = async (ctx) => {
+  const { kg, config, ui, args } = ctx;
   const hasPositionalArgs = args.ref !== undefined || args.patches.length > 0;
 
   if (isStdinPiped()) {
@@ -48,17 +53,22 @@ const updateHandler: CommandHandlerWithDb<
 
     const inputs = inputsResult.data as EntityUpdate<typeof args.namespace>[];
     const { tags, message, source, channel } = args.txMeta;
-    const result = await kg.update(
-      createTransactionInput(
-        config.author,
-        args.namespace,
-        inputs,
-        tags,
-        message,
-        source,
-        channel,
-      ),
+    const input = createTransactionInput(
+      config.author,
+      args.namespace,
+      inputs,
+      tags,
+      message,
+      source,
+      channel,
     );
+    if (args.stage !== undefined)
+      return stageEdits(ctx, args.stage, [withoutAuthor(input)], {
+        format: args.format,
+        display: "full",
+      });
+
+    const result = await kg.update(input);
     if (isErr(result)) return result;
 
     await ui.printTransaction(kg, result.data, args.format ?? "full");
@@ -74,7 +84,10 @@ const updateHandler: CommandHandlerWithDb<
       "Provide a reference (e.g., binder update <ref>) or pipe data via stdin",
     );
 
-  const schemaResult = await kg.getSchema(args.namespace);
+  const schemaResult =
+    args.stage === undefined
+      ? await kg.getSchema(args.namespace)
+      : await createStages(ctx).getSchema(args.stage, args.namespace);
   if (isErr(schemaResult)) return schemaResult;
 
   const fieldsResult = parsePatches(args.patches, schemaResult.data);
@@ -86,17 +99,22 @@ const updateHandler: CommandHandlerWithDb<
   } as EntityUpdate<typeof args.namespace>;
 
   const { tags, message, source, channel } = args.txMeta;
-  const result = await kg.update(
-    createTransactionInput(
-      config.author,
-      args.namespace,
-      [entityInput],
-      tags,
-      message,
-      source,
-      channel,
-    ),
+  const input = createTransactionInput(
+    config.author,
+    args.namespace,
+    [entityInput],
+    tags,
+    message,
+    source,
+    channel,
   );
+  if (args.stage !== undefined)
+    return stageEdits(ctx, args.stage, [withoutAuthor(input)], {
+      format: args.format,
+      display: "full",
+    });
+
+  const result = await kg.update(input);
   if (isErr(result)) return result;
 
   await ui.printTransaction(kg, result.data, args.format ?? "full");
@@ -125,7 +143,7 @@ export const UpdateCommand = types({
           array: true,
           default: [],
         })
-        .options({ ...namespaceOption, ...itemFormatOption }),
+        .options({ ...namespaceOption, ...itemFormatOption, ...stageOption }),
     ).example(createPatchExamples("update <ref>")),
   handler: runtimeWithDb(updateHandler),
 });

@@ -33,6 +33,7 @@ export const UNDO_LOG_FILE = "undo.jsonl";
 export const LOCK_FILE = "lock";
 export const DATA_DIR = REPO_DATA_DIR;
 export const BACKUPS_DIR = "backups";
+export const STAGING_DIR = "staging";
 
 /** LLM provider/model selector. Both fields optional so per-operation overrides can leave the default in place. */
 const llmModelRefSchema = z

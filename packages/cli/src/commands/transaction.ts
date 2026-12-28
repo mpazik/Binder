@@ -24,6 +24,8 @@ import {
   dryRunOption,
   itemFormatOption,
   selectionOptions,
+  stageOption,
+  type TxMetadata,
   type TxMetadataArgs,
   withTxMetadata,
   yesOption,
@@ -40,6 +42,8 @@ import {
 } from "../utils/serialize.ts";
 import { applySelection, type SelectionArgs } from "../utils/selection.ts";
 import { withPager } from "../cli/pager.ts";
+import { stageEdits } from "../lib/stage-mutation.ts";
+import type { StageEdit } from "../lib/stages.ts";
 
 const transactionInputSummary = (input: TransactionInput): string =>
   [
@@ -49,13 +53,39 @@ const transactionInputSummary = (input: TransactionInput): string =>
     .filter(Boolean)
     .join(", ");
 
+const toStageEdit = (
+  input: TransactionInput,
+  cliMeta: TxMetadata,
+): StageEdit => ({
+  author: input.author,
+  records: input.records,
+  configs: input.configs,
+  tags: [...(cliMeta.tags ?? []), ...(input.tags ?? [])],
+  message: input.message ?? cliMeta.message,
+  source: input.source ?? cliMeta.source,
+  channel: input.channel ?? cliMeta.channel,
+});
+
 export const transactionImportHandler: CommandHandlerWithDb<
   {
     files?: string[];
     dryRun?: boolean;
+    stage?: string;
   } & TxMetadataArgs &
     SelectionArgs
-> = async ({ kg, config, ui, log, fs, args }) => {
+> = async (ctx) => {
+  const { kg, config, ui, log, fs, args } = ctx;
+  if (args.stage !== undefined && args.dryRun)
+    return fail(
+      "conflicting-options",
+      "Cannot combine --stage with --dry-run",
+      {
+        suggestion:
+          "A stage does not change the workspace. Import into it, then run 'binder stage show'",
+      },
+    );
+  // Without an author in the input, a stage keeps the author it has.
+  const defaultAuthor = args.stage === undefined ? config.author : "";
   let allInputs: (TransactionInput & { _source?: string })[] = [];
   const files = args.files ?? [];
 
@@ -71,7 +101,7 @@ export const transactionImportHandler: CommandHandlerWithDb<
       undefined,
       (raw) => ({
         ...(raw as object),
-        author: (raw as { author?: string }).author ?? config.author,
+        author: (raw as { author?: string }).author ?? defaultAuthor,
       }),
     );
     if (isErr(parseResult)) return parseResult;
@@ -88,7 +118,7 @@ export const transactionImportHandler: CommandHandlerWithDb<
       const parseResult = parseTransactionInputContent(
         contentResult.data,
         detectFileFormat(path),
-        config.author,
+        defaultAuthor,
       );
       if (isErr(parseResult)) return parseResult;
       allInputs.push(
@@ -112,6 +142,14 @@ export const transactionImportHandler: CommandHandlerWithDb<
     return fail(
       "no-transactions-after-selection",
       "No transactions remaining after applying selection",
+    );
+
+  if (args.stage !== undefined)
+    return stageEdits(
+      ctx,
+      args.stage,
+      allInputs.map((input) => toStageEdit(input, args.txMeta)),
+      { display: "concise" },
     );
 
   const action = args.dryRun ? "Previewing" : "Importing";
@@ -461,6 +499,7 @@ export const TransactionCommand = types({
                 .options({
                   ...dryRunOption,
                   ...selectionOptions,
+                  ...stageOption,
                 }),
             );
           },

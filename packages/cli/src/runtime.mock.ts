@@ -47,6 +47,7 @@ export const mockUi: Ui = {
   printRawTransactions: noop,
   printTransaction: async () => {},
   printTransactions: async () => {},
+  printStagedTransaction: noop,
   error: noop,
   printError: noop,
   printData: noop,

@@ -1,0 +1,262 @@
+import { join } from "node:path";
+import type {
+  Namespace,
+  NamespaceSchema,
+  Transaction,
+  TransactionInput,
+} from "@binder/repo";
+import {
+  fail,
+  isErr,
+  ok,
+  okVoid,
+  type ResultAsync,
+  wrapError,
+} from "@binder/utils";
+import { STAGING_DIR } from "../config.ts";
+import type { RuntimeContextWithDb } from "../runtime.ts";
+import {
+  checkDraft,
+  draftToTransactionInput,
+  editDraft,
+  type EditedDraft,
+  parseDraft,
+  previewDraft,
+  serializeDraft,
+  type StageDraft,
+  type StageEdit,
+} from "./stage-draft.ts";
+import {
+  type UpdateOutcome,
+  updateWithWarnings,
+} from "./update-with-warnings.ts";
+
+export type { EditedDraft, StageDraft, StageEdit } from "./stage-draft.ts";
+
+const STAGE_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const STAGE_FILE_SUFFIX = ".yaml";
+const MAX_APPLY_ATTEMPTS = 5;
+
+export const STAGE_WARNING_SOURCE = "stage";
+
+export type StageSummary = {
+  name: string;
+  author: string;
+  message?: string;
+  records: number;
+  configs: number;
+};
+
+/**
+ * Named transactions that are prepared but not committed. Each stage is one
+ * transaction input in one YAML file. A failed call leaves the file unchanged.
+ */
+export type Stages = {
+  list: () => ResultAsync<StageSummary[]>;
+  read: (name: string) => ResultAsync<StageDraft>;
+  edit: (name: string, edits: StageEdit[]) => ResultAsync<EditedDraft>;
+  /**
+   * Calls `read` while the workspace shows the staged transaction as applied.
+   * Do not commit inside `read`.
+   */
+  preview: <T>(
+    name: string,
+    read: (transaction: Transaction) => ResultAsync<T>,
+  ) => ResultAsync<T>;
+  /** Also accepts a stage that does not exist yet. */
+  getSchema: <N extends Namespace>(
+    name: string,
+    namespace: N,
+  ) => ResultAsync<NamespaceSchema<N>>;
+  validate: (name: string) => ResultAsync<Transaction>;
+  /**
+   * Commits the staged transaction and removes the stage. Fails with
+   * `stage-conflict` when someone changed a field that the stage also changes.
+   * `Err` means that nothing was committed.
+   */
+  apply: (name: string) => ResultAsync<UpdateOutcome>;
+  discard: (name: string) => ResultAsync<void>;
+};
+
+type StagesCtx = Pick<RuntimeContextWithDb, "fs" | "kg" | "config">;
+
+export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
+  const dir = join(config.paths.data, STAGING_DIR);
+
+  const getPath = (name: string) =>
+    STAGE_NAME_PATTERN.test(name)
+      ? ok(join(dir, `${name}${STAGE_FILE_SUFFIX}`))
+      : fail(
+          "invalid-stage-name",
+          `Stage name "${name}" must have only lowercase letters, digits, and single hyphens`,
+        );
+
+  /** SQLite's write lock also keeps other processes from changing the file. */
+  const withLock = <T>(run: () => ResultAsync<T>): ResultAsync<T> =>
+    kg.preview([], run);
+
+  const loadIfExists = async (
+    name: string,
+  ): ResultAsync<{
+    path: string;
+    content: string;
+    draft: StageDraft;
+  } | null> => {
+    const path = getPath(name);
+    if (isErr(path)) return path;
+    if (!(await fs.exists(path.data))) return ok(null);
+    const content = await fs.readFile(path.data);
+    if (isErr(content)) return content;
+    const draft = parseDraft(content.data, config.author);
+    if (isErr(draft))
+      return wrapError(draft, `Stage '${name}' is not valid: ${path.data}`);
+    return ok({ path: path.data, content: content.data, draft: draft.data });
+  };
+
+  const load = async (name: string) => {
+    const stage = await loadIfExists(name);
+    if (isErr(stage)) return stage;
+    return stage.data
+      ? ok(stage.data)
+      : fail("stage-not-found", `Stage '${name}' does not exist`, {
+          suggestion: "Run 'binder stage list' to see the stages",
+        });
+  };
+
+  const save = async (name: string, draft: StageDraft): ResultAsync<void> => {
+    const path = getPath(name);
+    if (isErr(path)) return path;
+    const made = await fs.mkdir(dir, { recursive: true });
+    if (isErr(made)) return made;
+    // Replacing the file in one step keeps the last good draft if the write fails.
+    const temporaryPath = `${path.data}.tmp`;
+    const written = await fs.writeFile(temporaryPath, serializeDraft(draft));
+    if (isErr(written)) return written;
+    return fs.renameFile(temporaryPath, path.data);
+  };
+
+  const preview: Stages["preview"] = async (name, read) => {
+    const stage = await load(name);
+    if (isErr(stage)) return stage;
+    return previewDraft(kg, stage.data.draft, read);
+  };
+
+  /** An edit that arrived after the commit must not be lost. */
+  const removeApplied = (name: string, content: string): ResultAsync<void> =>
+    withLock(async () => {
+      const stage = await loadIfExists(name);
+      if (isErr(stage)) return stage;
+      if (stage.data?.content !== content) return okVoid;
+      return fs.rm(stage.data.path);
+    });
+
+  return {
+    list: async () => {
+      if (!(await fs.exists(dir))) return ok([]);
+      const entries = await fs.readdir(dir);
+      if (isErr(entries)) return entries;
+      const names = entries.data
+        .filter(
+          ({ isFile, name }) => isFile && name.endsWith(STAGE_FILE_SUFFIX),
+        )
+        .map(({ name }) => name.slice(0, -STAGE_FILE_SUFFIX.length))
+        .filter((name) => STAGE_NAME_PATTERN.test(name))
+        .sort();
+      const summaries: StageSummary[] = [];
+      for (const name of names) {
+        const stage = await load(name);
+        if (isErr(stage)) return stage;
+        const { author, message, records, configs } = stage.data.draft;
+        summaries.push({
+          name,
+          author,
+          ...(message && { message }),
+          records: records?.length ?? 0,
+          configs: configs?.length ?? 0,
+        });
+      }
+      return ok(summaries);
+    },
+    read: async (name) => {
+      const stage = await load(name);
+      return isErr(stage) ? stage : ok(stage.data.draft);
+    },
+    edit: (name, edits) =>
+      withLock(async () => {
+        const stage = await loadIfExists(name);
+        if (isErr(stage)) return stage;
+        const edited = await editDraft(
+          kg,
+          stage.data?.draft ?? null,
+          edits,
+          config.author,
+        );
+        if (isErr(edited)) return edited;
+        const saved = await save(name, edited.data.draft);
+        return isErr(saved) ? saved : edited;
+      }),
+    preview,
+    getSchema: async (name, namespace) => {
+      const stage = await loadIfExists(name);
+      if (isErr(stage)) return stage;
+      return stage.data
+        ? previewDraft(kg, stage.data.draft, () => kg.getSchema(namespace))
+        : kg.getSchema(namespace);
+    },
+    validate: async (name) => {
+      const stage = await load(name);
+      return isErr(stage) ? stage : checkDraft(kg, stage.data.draft);
+    },
+    apply: async (name) => {
+      let outcome: Awaited<ResultAsync<UpdateOutcome>> | undefined;
+      for (let attempt = 0; attempt < MAX_APPLY_ATTEMPTS; attempt++) {
+        const checked = await withLock(async () => {
+          const stage = await load(name);
+          if (isErr(stage)) return stage;
+          const { draft, content } = stage.data;
+          const transaction = await checkDraft(kg, draft);
+          if (isErr(transaction)) return transaction;
+          const { records, configs } = transaction.data;
+          if (Object.keys({ ...records, ...configs }).length === 0)
+            return fail(
+              "stage-empty",
+              `Stage '${name}' has no changes to apply`,
+              { suggestion: `Run 'binder stage discard ${name}' to remove it` },
+            );
+          const version = await kg.version();
+          if (isErr(version)) return version;
+          const input: TransactionInput = draftToTransactionInput(draft);
+          return ok({ input, content, previous: version.data.hash });
+        });
+        if (isErr(checked)) return checked;
+        const { input, content, previous } = checked.data;
+
+        // The check is valid only for this version of the workspace.
+        outcome = await updateWithWarnings(kg, input, { previous });
+        if (isErr(outcome)) {
+          if (outcome.error.key === "version-mismatch") continue;
+          return outcome;
+        }
+        const removed = await removeApplied(name, content);
+        if (!isErr(removed)) return outcome;
+        return ok({
+          ...outcome.data,
+          warnings: [
+            ...outcome.data.warnings,
+            { subscriber: STAGE_WARNING_SOURCE, error: removed.error },
+          ],
+        });
+      }
+      return outcome!;
+    },
+    discard: (name) =>
+      withLock(async () => {
+        const path = getPath(name);
+        if (isErr(path)) return path;
+        // A stage with an invalid file can also be discarded.
+        if (await fs.exists(path.data)) return fs.rm(path.data);
+        const missing = await load(name);
+        return isErr(missing) ? missing : okVoid;
+      }),
+  };
+};

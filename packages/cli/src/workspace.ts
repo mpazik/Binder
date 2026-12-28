@@ -11,6 +11,7 @@ import {
 } from "./config.ts";
 import { initializeFullRuntime, initializeMinimalRuntime } from "./runtime.ts";
 import type { LogLevel } from "./log.ts";
+import { createStages, type Stages } from "./lib/stages.ts";
 import {
   type UpdateOutcome,
   updateWithWarnings,
@@ -20,6 +21,13 @@ import {
 // to resolve @binder/* themselves.
 export { isErr, ok } from "@binder/utils";
 export { createTransactionInput } from "@binder/repo";
+export type {
+  EditedDraft,
+  StageDraft,
+  StageEdit,
+  Stages,
+  StageSummary,
+} from "./lib/stages.ts";
 export type {
   UpdateOutcome,
   UpdateWarning,
@@ -57,6 +65,7 @@ export type WorkspaceHandle = {
   update: (input: TransactionInput) => ResultAsync<UpdateOutcome>;
   /** `kg.update()` commits in the same way but does not return the warnings. */
   kg: KnowledgeGraph;
+  stages: Stages;
   config: AppConfig;
   /** Safe to call more than once. */
   close: () => Promise<void>;
@@ -165,6 +174,7 @@ export const openWorkspace = async (
   return ok({
     update: (input) => updateWithWarnings(runtime.kg, input),
     kg: runtime.kg,
+    stages: createStages(runtime),
     config: runtime.config,
     close,
   });

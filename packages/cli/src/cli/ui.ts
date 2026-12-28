@@ -214,6 +214,8 @@ const printWithValidationErrors: ErrorPrinter = (error) => {
 
 const errorPrinters: Record<string, ErrorPrinter> = {
   "changeset-input-process-failed": printWithValidationErrors,
+  "stage-conflict": printWithValidationErrors,
+  "stage-edit-unsupported": printWithValidationErrors,
 };
 
 const printError = (errorObj: ErrorObject) => {
@@ -393,6 +395,32 @@ const formatEntityChanges = (
   return lines;
 };
 
+const formatTransactionBody = (
+  transaction: Transaction,
+  format: "concise" | "full",
+): string[] => [
+  ...(transaction.message
+    ? [formatKeyValue("Message", transaction.message)]
+    : []),
+  ...(transaction.tags.length > 0
+    ? [formatKeyValue("Tags", transaction.tags.join(", "))]
+    : []),
+  ...formatEntityChanges("Record changes", transaction.records, format),
+  ...formatEntityChanges("Config changes", transaction.configs, format),
+];
+
+/** Leaves out the id and hash, because the commit gives different ones. */
+export const formatStagedTransaction = (
+  stage: string,
+  transaction: Transaction,
+  format: "concise" | "full",
+): string =>
+  [
+    textInfoBold(`Stage ${stage}`),
+    formatKeyValue("Author", transaction.author),
+    ...formatTransactionBody(transaction, format),
+  ].join(EOL);
+
 export const formatTransaction = (
   transaction: Transaction,
   format: TransactionDisplayFormat = "concise",
@@ -426,12 +454,7 @@ export const formatTransaction = (
       ["Author", transaction.author],
       ["Created", timestamp],
     ]),
-    ...(txMessage ? [formatKeyValue("Message", txMessage)] : []),
-    ...(transaction.tags.length > 0
-      ? [formatKeyValue("Tags", transaction.tags.join(", "))]
-      : []),
-    ...formatEntityChanges("Record changes", transaction.records, format),
-    ...formatEntityChanges("Config changes", transaction.configs, format),
+    ...formatTransactionBody(transaction, format),
   ].join(EOL);
 };
 
@@ -546,6 +569,11 @@ export type Ui = {
     transactions: Transaction[],
     format?: TransactionFormat,
   ): Promise<void>;
+  printStagedTransaction(
+    stage: string,
+    transaction: Transaction,
+    format: "concise" | "full",
+  ): void;
   error(message: string): void;
   printError(error: ErrorObject): void;
   printData(data: unknown, format?: SerializeFormat): void;
@@ -590,6 +618,7 @@ export const createUi = (options: { quiet?: boolean } = {}): Ui => {
           for (const tx of resolved) printData(tx, format);
         }
       },
+      printStagedTransaction: noop,
       error,
       printError,
       printData,
@@ -640,6 +669,8 @@ export const createUi = (options: { quiet?: boolean } = {}): Ui => {
         if (format === "full") eprintln("");
       }
     },
+    printStagedTransaction: (stage, transaction, format) =>
+      eprintln(formatStagedTransaction(stage, transaction, format)),
     error,
     printError,
     printData,

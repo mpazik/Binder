@@ -11,6 +11,7 @@ import { UpdateCommand } from "./commands/update.ts";
 import { DeleteCommand } from "./commands/delete.ts";
 import { SchemaCommand } from "./commands/schema.ts";
 import { TransactionCommand } from "./commands/transaction.ts";
+import { StageCommand } from "./commands/stage.ts";
 import { SearchCommand } from "./commands/search.ts";
 import { DevCommand } from "./commands/dev.ts";
 
@@ -75,6 +76,7 @@ const coreCommands: CmdMeta[] = [
   DeleteCommand,
   SchemaCommand,
   TransactionCommand,
+  StageCommand,
   SearchCommand,
   McpCommand,
   HttpCommand,
@@ -127,6 +129,7 @@ let cli = yargs()
   .command(DeleteCommand)
   .command(SchemaCommand)
   .command(TransactionCommand)
+  .command(StageCommand)
   .command(SearchCommand)
   .command(McpCommand)
   .command(HttpCommand)

@@ -22,6 +22,16 @@ export const namespaceOption = {
   },
 } as const;
 
+// --- Stage option ---
+
+export const stageOption = {
+  stage: {
+    describe: "use the named stage instead of the workspace (see binder stage)",
+    type: "string",
+    requiresArg: true,
+  },
+} as const;
+
 // --- Format options ---
 
 export const itemFormatOption = {

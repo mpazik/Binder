@@ -135,6 +135,38 @@ await close();
     expect(await readFile(docFile, "utf-8")).toBe(edited);
   });
 
+  it("stage edited by a script is applied as one transaction with the client as source", async () => {
+    const stdout = await runWorkspaceScript(
+      dir,
+      `
+const result = await openWorkspace({ clientId: "stage-script" });
+if (isErr(result)) throw new Error(JSON.stringify(result.error));
+const { stages, kg, close } = result.data;
+const version = async () => (await kg.version()).data.id;
+const start = await version();
+await stages.edit("script", [{ records: [{ key: "staged-task", type: "Task", title: "Draft" }] }]);
+await stages.edit("script", [{ records: [{ $ref: "staged-task", title: "Final" }] }]);
+const commitsAfterEdits = (await version()) - start;
+const applied = await stages.apply("script");
+if (isErr(applied)) throw new Error(JSON.stringify(applied.error));
+console.log(JSON.stringify({
+  commitsAfterEdits,
+  commitsAfterApply: (await version()) - start,
+  source: applied.data.transaction.source,
+  title: (await kg.fetchEntity("staged-task")).data.title,
+}));
+await close();
+`,
+    );
+
+    expect(JSON.parse(stdout.trim())).toEqual({
+      commitsAfterEdits: 0,
+      commitsAfterApply: 1,
+      source: "stage-script",
+      title: "Final",
+    });
+  });
+
   it("opens root when BINDER_WORKSPACE and the process cwd select another workspace", async () => {
     const other = await mkdtemp(join(tmpdir(), "binder-e2e-other-"));
     const init = await run(

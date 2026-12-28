@@ -107,6 +107,16 @@ export type KnowledgeGraph<
    * the first error, or the transactions the inputs would produce.
    */
   process: (inputs: TransactionInput[]) => ResultAsync<Transaction[]>;
+  /**
+   * Applies the inputs like `process()` and calls `read` before they are rolled
+   * back. Inside `read`, this instance shows the state after the inputs, so its
+   * reads and nested `preview()` calls see them. Other connections cannot commit
+   * until `read` returns. Do not commit inside `read`: the rollback removes it.
+   */
+  preview: <T>(
+    inputs: TransactionInput[],
+    read: (transactions: Transaction[]) => ResultAsync<T>,
+  ) => ResultAsync<T>;
   apply: (transaction: Transaction) => ResultAsync<Transaction>;
   rollback: (count: number, version?: TransactionId) => ResultAsync<void>;
   getRecordSchema: () => ResultAsync<RecordSchema>;
@@ -529,6 +539,58 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
     return ok(transaction);
   };
 
+  const preview = async <T>(
+    inputs: TransactionInput[],
+    read: (transactions: Transaction[]) => ResultAsync<T>,
+  ): ResultAsync<T> => {
+    const processAndApply = async (
+      tx: DbTransaction,
+      input: TransactionInput,
+    ): ResultAsync<Transaction> => {
+      const recordSchemaResult = await loadRecordSchema(tx);
+      if (isErr(recordSchemaResult)) return recordSchemaResult;
+      const transactionResult = await processTransactionInput(
+        tx,
+        withDefaultSource(input),
+        recordSchemaResult.data,
+        configSchema,
+      );
+      if (isErr(transactionResult)) return transactionResult;
+      const applyResult = await applyAndSaveTransaction(
+        tx,
+        transactionResult.data,
+      );
+      if (isErr(applyResult)) return applyResult;
+      return transactionResult;
+    };
+
+    const state: { outcome: Result<T> | null } = { outcome: null };
+    const discarded = await tryCatch(
+      db.transaction(
+        async (tx) => {
+          const transactions: Transaction[] = [];
+          for (const [index, input] of inputs.entries()) {
+            const result = await processAndApply(tx, input);
+            if (isErr(result))
+              return wrapError(
+                result,
+                `Failed to process transaction ${index + 1}`,
+                { data: { transactionIndex: index + 1 } },
+              );
+            transactions.push(result.data);
+          }
+          state.outcome = await read(transactions);
+          // The database wrapper rolls back only when the callback returns an
+          // error. Return one so that nothing is committed.
+          return fail("preview-rollback", "Discard previewed transactions");
+        },
+        { behavior: "immediate" },
+      ),
+    );
+    if (state.outcome) return state.outcome;
+    return isErr(discarded) ? discarded : discarded.data;
+  };
+
   return {
     fetchEntity: async (
       ref: RecordRef,
@@ -706,47 +768,9 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
           configSchema,
         );
       }, updateOptions?.onSubscriberError),
-    process: async (inputs: TransactionInput[]) => {
-      const processAndApply = async (
-        tx: DbTransaction,
-        input: TransactionInput,
-      ): ResultAsync<Transaction> => {
-        const recordSchemaResult = await loadRecordSchema(tx);
-        if (isErr(recordSchemaResult)) return recordSchemaResult;
-        const transactionResult = await processTransactionInput(
-          tx,
-          withDefaultSource(input),
-          recordSchemaResult.data,
-          configSchema,
-        );
-        if (isErr(transactionResult)) return transactionResult;
-        const applyResult = await applyAndSaveTransaction(
-          tx,
-          transactionResult.data,
-        );
-        if (isErr(applyResult)) return applyResult;
-        return transactionResult;
-      };
-
-      const transactions: Transaction[] = [];
-      const outcome = await db.transaction(async (tx) => {
-        for (const [index, input] of inputs.entries()) {
-          const result = await processAndApply(tx, input);
-          if (isErr(result))
-            return wrapError(
-              result,
-              `Failed to process transaction ${index + 1}`,
-              { data: { transactionIndex: index + 1 } },
-            );
-          transactions.push(result.data);
-        }
-        // The database wrapper rolls back only when the callback returns an
-        // error. Return one so that nothing is committed.
-        return fail("process-rollback", "Discard processed transactions");
-      });
-      if (transactions.length === inputs.length) return ok(transactions);
-      return outcome;
-    },
+    process: (inputs: TransactionInput[]) =>
+      preview(inputs, async (transactions) => ok(transactions)),
+    preview,
     apply: (transaction: Transaction) =>
       prepareApplyAndNotify(() => ok(transaction)),
     rollback: async (count, version) => {
