@@ -5,6 +5,8 @@ import {
   changesetInputForNewEntity,
   type FieldsetNested,
   type KnowledgeGraph,
+  type RecordKey,
+  type RecordUid,
 } from "@binder/repo";
 import {
   mockAssignedToField,
@@ -16,6 +18,7 @@ import {
   mockRelatedToFieldKey,
   mockTask2Record,
   mockTask3Record,
+  mockTaskTypeKey,
   mockTasksField,
   mockTransactionInitInput,
   mockUserRecord,
@@ -29,6 +32,19 @@ import {
   normalizeReferences,
   normalizeReferencesList,
 } from "./reference";
+
+// More tasks than the default search limit of 50.
+const manyTasks = Array.from({ length: 60 }, (_, index) => {
+  const number = String(index + 1).padStart(2, "0");
+  return {
+    uid: `_taskMany${number}` as RecordUid,
+    key: `task-many-${number}` as RecordKey,
+    type: mockTaskTypeKey,
+    title: `Task ${number}`,
+  };
+});
+const manyUids = manyTasks.map((task) => task.uid);
+const manyKeys = manyTasks.map((task) => task.key);
 
 describe("reference", () => {
   let kg: KnowledgeGraph;
@@ -74,6 +90,15 @@ describe("reference", () => {
       await check(
         { title: "Test Task", [mockProjectField.key]: "nonexistent-key" },
         { title: "Test Task", [mockProjectField.key]: "nonexistent-key" },
+      );
+    });
+
+    it("converts every key when there are more than the default search limit", async () => {
+      throwIfError(await kg.update({ author: "test", records: manyTasks }));
+
+      await check(
+        { [mockRelatedToFieldKey]: manyKeys },
+        { [mockRelatedToFieldKey]: manyUids },
       );
     });
 
@@ -156,6 +181,21 @@ describe("reference", () => {
           [mockAssignedToField.key]: mockUserUid,
           [mockRelatedToFieldKey]: [mockUserUid],
         },
+      );
+    });
+
+    it("converts every uid when there are more than the default search limit", async () => {
+      const userRecord = changesetInputForNewEntity<"record">(mockUserRecord);
+      throwIfError(
+        await kg.update({
+          author: "test",
+          records: [...manyTasks, userRecord],
+        }),
+      );
+
+      await check(
+        { [mockRelatedToFieldKey]: [...manyUids, mockUserUid] },
+        { [mockRelatedToFieldKey]: [...manyKeys, mockUserUid] },
       );
     });
 

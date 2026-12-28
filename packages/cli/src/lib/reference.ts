@@ -66,6 +66,17 @@ const addToReferenceMap = (
   }
 };
 
+/** Sets the limit to the number of refs, because the default search limit would drop some. */
+const searchByRefs = (
+  kg: ReadonlyKnowledgeGraph,
+  field: "uid" | "key",
+  refs: string[],
+) =>
+  kg.search({
+    filters: { [field]: { op: "in", value: refs } },
+    pagination: { limit: refs.length },
+  });
+
 const buildReferenceMap = async (
   kg: ReadonlyKnowledgeGraph,
   refs: Set<string>,
@@ -75,15 +86,11 @@ const buildReferenceMap = async (
   const refArray = Array.from(refs);
   const map: ReferenceMap = new Map();
 
-  const uidSearchResult = await kg.search({
-    filters: { uid: { op: "in", value: refArray } },
-  });
+  const uidSearchResult = await searchByRefs(kg, "uid", refArray);
 
   // When the uid lookup fails, fall back to resolving every ref by key.
   if (isErr(uidSearchResult)) {
-    const keySearchResult = await kg.search({
-      filters: { key: { op: "in", value: refArray } },
-    });
+    const keySearchResult = await searchByRefs(kg, "key", refArray);
     if (isErr(keySearchResult)) return keySearchResult;
     addToReferenceMap(map, keySearchResult.data.items);
     return ok(map);
@@ -97,9 +104,7 @@ const buildReferenceMap = async (
   const remainingRefs = refArray.filter((r) => !foundUids.has(r));
 
   if (remainingRefs.length > 0) {
-    const keySearchResult = await kg.search({
-      filters: { key: { op: "in", value: remainingRefs } },
-    });
+    const keySearchResult = await searchByRefs(kg, "key", remainingRefs);
     if (isErr(keySearchResult)) return keySearchResult;
     addToReferenceMap(map, keySearchResult.data.items);
   }

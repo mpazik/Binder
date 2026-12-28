@@ -511,6 +511,97 @@ describe("Doc Sync — links to records without a key", () => {
   });
 });
 
+describe("Doc Sync — more links than the default search limit", () => {
+  let dir: string;
+  const { check } = createRunHelpers(() => dir);
+
+  // Each priority has fewer tasks than the default search limit of 50, so that
+  // one search returns all of them.
+  const createTasks = (priority: string) =>
+    Array.from({ length: 30 }, (_, index) => ({
+      key: `task-${priority}-${String(index + 1).padStart(2, "0")}`,
+      type: mockTaskTypeKey,
+      title: `Linked ${priority} task ${index + 1}`,
+      priority,
+    }));
+  const highTasks = createTasks("high");
+  const lowTasks = createTasks("low");
+  const linkedKeys = [...highTasks, ...lowTasks].map((task) => task.key);
+
+  beforeAll(async () => {
+    dir = await setupWorkspace({ docs: true });
+    const setup = stringify([
+      {
+        author: "test",
+        configs: [
+          {
+            key: "nav-task-links",
+            type: "Navigation",
+            path: "task-links/{key}",
+            where: { type: mockTaskTypeKey },
+            includes: { key: true, title: true, relatedTo: true },
+          },
+        ],
+        records: [...highTasks, ...lowTasks],
+      },
+      {
+        author: "test",
+        records: [{ key: mockTask1Key, relatedTo: linkedKeys }],
+      },
+    ]);
+    const file = join(dir, "many-links-setup.yaml");
+    await writeFile(file, setup);
+    await check(["tx", "import", file, "-q"]);
+    await check(["docs", "render"]);
+  });
+
+  afterAll(async () => {
+    await teardownWorkspace(dir);
+  });
+
+  const checkLinkedBack = (priority: string, expected: { key: string }[]) =>
+    check(
+      [
+        "search",
+        `relatedTo=${mockTask1Key}`,
+        `priority=${priority}`,
+        "--format",
+        "json",
+      ],
+      {
+        stdout: (stdout) =>
+          expect(
+            JSON.parse(stdout).items.map((item: { key: string }) => item.key),
+          ).toEqual(expected.map((task) => task.key)),
+      },
+    );
+
+  it("shows every link by key and keeps both sides after an edit", async () => {
+    const path = join(dir, "docs", "task-links", `${mockTask1Key}.yaml`);
+    const original = await readFile(path, "utf-8");
+    expect(parse(original).relatedTo.toSorted()).toEqual(linkedKeys);
+
+    await writeFile(
+      path,
+      original.replace(mockTask1Record.title, "Edited title"),
+    );
+    await check(["docs", "sync"], "Synchronized");
+
+    await check(["read", mockTask1Key, "--format", "json"], {
+      stdout: (stdout) => {
+        const { title, relatedTo } = JSON.parse(stdout);
+        expect({ title, relatedTo: relatedTo.toSorted() }).toEqual({
+          title: "Edited title",
+          relatedTo: linkedKeys,
+        });
+      },
+    });
+    await checkLinkedBack("high", highTasks);
+    await checkLinkedBack("low", lowTasks);
+    await check(["docs", "sync"], "No changes");
+  });
+});
+
 describe("Doc Sync — sync never destroys content missing from the database", () => {
   let dir: string;
   const { check } = createRunHelpers(() => dir);
