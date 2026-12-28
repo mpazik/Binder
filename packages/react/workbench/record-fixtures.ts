@@ -4,13 +4,18 @@ import {
   type EntityId,
   type EntityKey,
   type EntityType,
+  type FieldChangesetInput,
   type Fieldset,
   GENESIS_VERSION,
   type RecordFieldDef,
   type RecordSchema,
   type TypeDef,
 } from "@binder/repo/model";
-import type { DataSource, TransactionProposal } from "../src/index.ts";
+import type {
+  DataSource,
+  StageSource,
+  TransactionProposal,
+} from "../src/index.ts";
 import {
   createField,
   createSearch,
@@ -137,4 +142,39 @@ export const mockProposal: TransactionProposal = {
     { $ref: "write-copy", status: "complete", owner: "kim" },
     { $ref: "old-banner", $delete: true },
   ],
+};
+
+export const mockStage: StageSource = {
+  getRecordSchema: async () => ok(mockSchema),
+  read: async () =>
+    ok({
+      hash: "3f23a3b0b6f11d7d",
+      author: "agent",
+      message: mockProposal.message,
+      records: mockProposal.records,
+    }),
+  validate: async () => ok(undefined),
+  fetchConfig: async () =>
+    ok({ key: "due", type: "Field", name: "Due", dataType: "date" }),
+  edit: async () => ok(undefined),
+  apply: async () => ok({ warnings: [] }),
+  discard: async () => ok(undefined),
+};
+
+export const mockMixedStage: StageSource = {
+  ...mockStage,
+  read: async () =>
+    ok({
+      hash: "daec4bb3112aa9fd",
+      author: "agent",
+      records: [{ $ref: "write-copy", title: "Write and check the copy" }],
+      configs: [
+        { $ref: "due", name: "Due date" },
+        { type: "Field", key: "budget", name: "Budget", dataType: "integer" },
+      ] as FieldChangesetInput[],
+    }),
+  validate: async () =>
+    fail("stage-conflict", "The workspace changed", {
+      data: { errors: [{ namespace: "record", index: 0, field: "title" }] },
+    }),
 };

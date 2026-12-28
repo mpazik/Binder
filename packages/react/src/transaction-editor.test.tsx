@@ -407,8 +407,7 @@ describe("transaction editor", () => {
         dataSource: createSource(kg),
         proposal: { records: [{ key: mockTask1Key }] },
       });
-      if (editor.status === "loading" || editor.status === "failed")
-        return null;
+      if (!("records" in editor)) return null;
       const { schema, records, change, save } = editor;
       const { draft } = records[0]!;
       const act = () => {

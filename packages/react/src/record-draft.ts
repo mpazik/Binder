@@ -86,7 +86,7 @@ const isFieldChanged = (draft: RecordDraft, key: FieldKey): boolean => {
   return !isSameValue(base, draft.values[key]);
 };
 
-const getChangedKeys = (draft: RecordDraft): FieldKey[] =>
+export const getChangedKeys = (draft: RecordDraft): FieldKey[] =>
   Object.keys(getDraftValues(draft)).filter((key) =>
     isFieldChanged(draft, key),
   );
@@ -476,7 +476,7 @@ export const validateDraft = (
   return errors;
 };
 
-const getInputValue = (
+export const getInputValue = (
   schema: RecordSchema,
   key: FieldKey,
   value: FieldValue | undefined,

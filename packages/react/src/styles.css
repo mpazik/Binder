@@ -863,3 +863,56 @@ textarea[data-slot="binder-text-input"] {
     display: none;
   }
 }
+
+[data-slot="binder-staged-configs"] {
+  padding: 10px 12px;
+  border: 1px solid var(--binder-warning);
+  border-radius: var(--binder-radius);
+}
+
+[data-slot="binder-config-value"] {
+  overflow-wrap: anywhere;
+}
+
+[data-slot="binder-transaction-footer"]:has(
+  [data-slot="binder-stage-actions"]
+) {
+  flex-wrap: wrap;
+
+  & > [data-slot="binder-transaction-message"] {
+    flex-basis: 100%;
+  }
+}
+
+[data-slot="binder-stage-actions"] {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+
+  & > span {
+    flex: 1 1 200px;
+  }
+}
+
+[data-slot="binder-stage-action"] {
+  height: var(--binder-control-height);
+  padding: 0 12px;
+  border: 1px solid var(--binder-line);
+  color: var(--binder-text);
+
+  &[data-kind="danger"] {
+    color: var(--binder-danger);
+  }
+
+  &:hover {
+    background: var(--binder-surface);
+  }
+
+  &[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+  }
+}

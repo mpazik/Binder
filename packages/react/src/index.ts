@@ -57,10 +57,14 @@ export type {
   DataSource,
   PostSaveWarning,
   SavedTransaction,
+  StagedTransaction,
+  StageEdit,
+  StageSource,
   TransactInput,
   TransactionProposal,
 } from "./data-source.ts";
-export { createHttpDataSource } from "./http-data-source.ts";
+export { createHttpDataSource, createHttpStage } from "./http-data-source.ts";
+export type { StagedConfig } from "./stage.ts";
 export {
   createRecordDraft,
   type DraftField,
@@ -77,6 +81,7 @@ export {
   type FieldsetEditorProps,
 } from "./fieldset-editor.tsx";
 export {
+  type StageState,
   TransactionEditor,
   type TransactionEditorOptions,
   type TransactionEditorProps,

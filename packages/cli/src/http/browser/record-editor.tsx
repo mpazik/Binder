@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import {
   createHttpDataSource,
+  createHttpStage,
   TransactionEditor,
   type UnsavedChanges,
 } from "@binder.do/react";
@@ -17,11 +18,12 @@ type RecordEditorOptions = {
     result: { hasWarnings: boolean; isClosed: boolean },
   ) => void;
   onUnsavedChange: (unsaved: UnsavedChanges | null) => void;
+  onStageChange: (change: "edited" | "applied" | "discarded") => void;
 };
 
 export const mountRecordEditor = (
   container: HTMLElement,
-  { onSaved, onUnsavedChange }: RecordEditorOptions,
+  { onSaved, onUnsavedChange, onStageChange }: RecordEditorOptions,
 ) => {
   const root = createRoot(container);
   let openedId = 0;
@@ -51,6 +53,21 @@ export const mountRecordEditor = (
     showNew: (type: string) => {
       const uid = createUid();
       show(uid, { type, uid });
+    },
+    showStage: (name: string) => {
+      openedId += 1;
+      root.render(
+        <TransactionEditor
+          key={openedId}
+          dataSource={dataSource}
+          stage={createHttpStage(name)}
+          getRecordHref={getRecordHref}
+          onStaged={() => onStageChange("edited")}
+          onSaved={() => onStageChange("applied")}
+          onDiscarded={() => onStageChange("discarded")}
+          onUnsavedChange={onUnsavedChange}
+        />,
+      );
     },
     clear: () => {
       openedId += 1;

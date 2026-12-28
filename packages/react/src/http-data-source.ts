@@ -1,9 +1,11 @@
 import {
   createError,
+  type Err,
   type ErrorObject,
   fail,
   isErr,
   ok,
+  type Result,
   type ResultAsync,
   tryCatch,
 } from "@binder/utils";
@@ -14,7 +16,12 @@ import {
   resolveEntityRefType,
   type TransactionHash,
 } from "@binder/repo/model";
-import type { DataSource } from "./data-source.ts";
+import type {
+  DataSource,
+  SavedTransaction,
+  StagedTransaction,
+  StageSource,
+} from "./data-source.ts";
 
 type ErrorBody = {
   error?: string;
@@ -23,16 +30,24 @@ type ErrorBody = {
   transaction?: object;
 };
 
+type SavedAnswer = { warnings: { error: ErrorObject }[] };
+
 const lostAnswerKeys = ["http-unreachable", "http-answer-incomplete"];
 
 const PAGE_ORIGIN = "";
+const NO_CONTENT = 204;
 
-export const createHttpDataSource = (baseUrl = PAGE_ORIGIN): DataSource => {
-  const request = async <T>(path: string, body?: object): ResultAsync<T> => {
+const createRequest =
+  (baseUrl: string) =>
+  async <T>(
+    path: string,
+    body?: object,
+    method = body ? "POST" : "GET",
+  ): ResultAsync<T> => {
     const response = await tryCatch(
       fetch(`${baseUrl}${path}`, {
+        method,
         ...(body && {
-          method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }),
@@ -42,6 +57,7 @@ export const createHttpDataSource = (baseUrl = PAGE_ORIGIN): DataSource => {
     if (isErr(response)) return response;
 
     const { status, ok: isSuccess } = response.data;
+    if (status === NO_CONTENT) return ok(undefined as T);
     const content = await tryCatch(response.data.json() as Promise<unknown>);
     if (isSuccess && !isErr(content)) return ok(content.data as T);
     // Binder answers its own failures with JSON. Anything else comes from a
@@ -60,6 +76,20 @@ export const createHttpDataSource = (baseUrl = PAGE_ORIGIN): DataSource => {
     );
   };
 
+const markLostAnswer = (failed: Err<ErrorObject>): Err<ErrorObject> =>
+  lostAnswerKeys.includes(failed.error.key)
+    ? fail("transaction-unconfirmed", failed.error.message)
+    : failed;
+
+const toSavedTransaction = (
+  result: Result<SavedAnswer>,
+): Result<SavedTransaction> =>
+  isErr(result)
+    ? markLostAnswer(result)
+    : ok({ warnings: result.data.warnings.map(({ error }) => error) });
+
+export const createHttpDataSource = (baseUrl = PAGE_ORIGIN): DataSource => {
+  const request = createRequest(baseUrl);
   const search = (query: QueryParams) =>
     request<{ items: Fieldset[] }>("/api/records/search", query);
 
@@ -83,17 +113,41 @@ export const createHttpDataSource = (baseUrl = PAGE_ORIGIN): DataSource => {
       const version = await request<{ hash: TransactionHash }>("/api/version");
       return isErr(version) ? version : ok(version.data.hash);
     },
-    transact: async (input) => {
-      const result = await request<{ warnings: { error: ErrorObject }[] }>(
-        "/api/transactions",
-        input,
+    transact: async (input) =>
+      toSavedTransaction(
+        await request<SavedAnswer>("/api/transactions", input),
+      ),
+  };
+};
+
+export const createHttpStage = (
+  name: string,
+  baseUrl = PAGE_ORIGIN,
+): StageSource => {
+  const request = createRequest(baseUrl);
+  const path = `/api/stages/${encodeURIComponent(name)}`;
+  return {
+    getRecordSchema: () => request<RecordSchema>(`${path}/schema`),
+    read: () => request<StagedTransaction>(path),
+    validate: async () => {
+      const result = await request<object>(`${path}/validate`, {});
+      return isErr(result) ? result : ok(undefined);
+    },
+    fetchConfig: (ref) =>
+      request<Fieldset>(`/api/config/${encodeURIComponent(ref)}`),
+    edit: async (edit) => {
+      const result = await request<object>(path, edit, "PATCH");
+      return isErr(result) ? markLostAnswer(result) : ok(undefined);
+    },
+    apply: async (hash) =>
+      toSavedTransaction(await request<SavedAnswer>(`${path}/apply`, { hash })),
+    discard: async (hash) => {
+      const result = await request<void>(
+        `${path}?hash=${encodeURIComponent(hash)}`,
+        undefined,
+        "DELETE",
       );
-      if (!isErr(result))
-        return ok({ warnings: result.data.warnings.map(({ error }) => error) });
-      const { key, message } = result.error;
-      return lostAnswerKeys.includes(key)
-        ? fail("transaction-unconfirmed", message)
-        : result;
+      return isErr(result) ? markLostAnswer(result) : result;
     },
   };
 };

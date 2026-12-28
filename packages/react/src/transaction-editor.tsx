@@ -5,24 +5,10 @@ import {
   useRef,
   useState,
 } from "react";
+import { type ErrorObject, isErr, ok } from "@binder/utils";
 import {
-  type ErrorObject,
-  fail,
-  isEqual,
-  isErr,
-  ok,
-  type ResultAsync,
-} from "@binder/utils";
-import {
-  createUid,
-  type EntityChangesetInput,
-  type EntityRef,
-  type FieldChangesetInput,
   type FieldKey,
   type Fieldset,
-  type FieldValue,
-  getEntityInputRef,
-  isEntityCreate,
   matchesFilters,
   type RecordSchema,
 } from "@binder/repo/model";
@@ -30,58 +16,71 @@ import type {
   DataSource,
   PostSaveWarning,
   SavedTransaction,
+  StageSource,
   TransactionProposal,
 } from "./data-source.ts";
 import type { RecordSearch } from "./editor.ts";
 import type { FieldsetEditorOptions } from "./fieldset-editor.tsx";
 import {
-  createRecordDraft,
+  isEdited,
+  isLoaded,
+  type LoadedTransaction,
+  loadTransaction,
+  type TransactionRecord,
+  type TransactionState,
+  type TransactionStatus,
+} from "./loaded-transaction.ts";
+import {
   draftToInput,
   type FieldErrors,
   findLinkingFields,
   getDraftValues,
   type RecordDraft,
-  replaceDraftRefs,
   validateDraft,
 } from "./record-draft.ts";
+import { describeError, saveTransaction } from "./save-transaction.ts";
 import {
-  describeError,
-  type SaveAttempt,
-  saveTransaction,
-} from "./save-transaction.ts";
+  canApplyStage,
+  canSaveStage,
+  describeConflicts,
+  hasConflicts,
+  loadStage,
+  type StagedConfig,
+} from "./stage.ts";
+import { createStageActions, type StageActions } from "./stage-actions.ts";
+import {
+  FailedStage,
+  StageActionBar,
+  StagedConfigs,
+} from "./transaction-stage-parts.tsx";
 import { TransactionRecordEditor } from "./transaction-record-editor.tsx";
 import { useLatest } from "./use-latest.ts";
 
-export type TransactionRecord = {
-  id: number;
-  draft: RecordDraft;
-  hasProposedValues: boolean;
-  errors: FieldErrors;
-  problems: string[];
+export type { TransactionRecord, TransactionStatus };
+
+/** The part of the editor that exists only for a stage. */
+export type StageState = Omit<StageActions, "save"> & {
+  author: string;
+  configs: StagedConfig[];
+  changeCount: number;
+  hasConflicts: boolean;
+  /** Changes with each load. Use it in the React key of the records. */
+  revision: number;
+  notice?: string;
+  isOutdated: boolean;
+  /** `false` while there are unsaved edits or conflicts. */
+  canApply: boolean;
 };
-
-export type TransactionStatus = "editing" | "saving" | "unconfirmed" | "saved";
-
-type LoadedTransaction = {
-  status: TransactionStatus;
-  schema: RecordSchema;
-  records: TransactionRecord[];
-  discardedUids: FieldValue[];
-  message: string;
-  hasTriedToSave: boolean;
-  unconfirmedAttempt?: SaveAttempt;
-  warnings: PostSaveWarning[];
-  error?: string;
-};
-
-type TransactionState =
-  | { status: "loading" }
-  | { status: "failed"; error: ErrorObject }
-  | LoadedTransaction;
 
 export type TransactionEditorState =
   | { status: "loading" }
-  | { status: "failed"; error: ErrorObject }
+  | {
+      status: "failed";
+      error: ErrorObject;
+      /** Exists for a stage that cannot be shown. */
+      discardStage?: () => Promise<void>;
+    }
+  | { status: "discarded" }
   | {
       status: LoadedTransaction["status"];
       schema: RecordSchema;
@@ -94,87 +93,10 @@ export type TransactionEditorState =
       change: (id: number, draft: RecordDraft) => void;
       discard: (id: number) => void;
       setMessage: (message: string) => void;
+      /** Saves to the workspace, or to the stage when there is one. */
       save: () => Promise<void>;
+      stage?: StageState;
     };
-
-const loadBase = async (
-  source: DataSource,
-  recordInput: FieldChangesetInput,
-): ResultAsync<Fieldset | undefined> => {
-  const input = recordInput as EntityChangesetInput<"record">;
-  if (!isEntityCreate(input))
-    return source.fetchEntity(getEntityInputRef(input));
-
-  const ref = recordInput.uid ?? recordInput.key;
-  if (ref === undefined || ref === null) return ok(undefined);
-  const stored = await source.fetchEntity(ref as EntityRef);
-  return isErr(stored) && stored.error.key === "entity-not-found"
-    ? ok(undefined)
-    : stored;
-};
-
-const loadTransaction = async (
-  source: DataSource,
-  proposal: TransactionProposal,
-): ResultAsync<LoadedTransaction> => {
-  const schema = await source.getRecordSchema();
-  if (isErr(schema)) return schema;
-
-  const bases = await Promise.all(
-    proposal.records.map((input) => loadBase(source, input)),
-  );
-  const drafts: RecordDraft[] = [];
-  const uids = new Set<unknown>();
-  const uidsByKey = new Map<unknown, string>();
-  for (const [index, proposed] of proposal.records.entries()) {
-    const base = bases[index]!;
-    if (isErr(base)) return base;
-    const uid = String(base.data?.uid ?? proposed.uid ?? createUid());
-    const input = base.data ? proposed : { ...proposed, uid };
-    // The repository would apply only the last change.
-    if (uids.has(uid))
-      return fail(
-        "duplicate-record",
-        `The proposal contains the record "${String(base.data?.key ?? uid)}" more than once`,
-      );
-    uids.add(uid);
-    const draft = createRecordDraft(schema.data, input, base.data);
-    if (isErr(draft)) return draft;
-    drafts.push(draft.data);
-    const key = base.data ? base.data.key : proposed.key;
-    if (key) uidsByKey.set(key, uid);
-  }
-  return ok({
-    status: "editing",
-    schema: schema.data,
-    records: drafts.map((draft, id) => ({
-      id,
-      draft: replaceDraftRefs(schema.data, draft, uidsByKey),
-      hasProposedValues: hasProposedValues(
-        schema.data,
-        draft,
-        proposal.records[id]!,
-      ),
-      errors: {},
-      problems: [],
-    })),
-    discardedUids: [],
-    message: proposal.message ?? "",
-    hasTriedToSave: false,
-    warnings: [],
-  });
-};
-
-const identityKeys = ["type", "uid", "key"];
-
-const hasProposedValues = (
-  schema: RecordSchema,
-  draft: RecordDraft,
-  proposed: FieldChangesetInput,
-): boolean =>
-  draft.kind === "create"
-    ? Object.keys(proposed).some((key) => !identityKeys.includes(key))
-    : draftToInput(schema, draft) !== null;
 
 const createSearch =
   (source: DataSource, { schema, records }: LoadedTransaction): RecordSearch =>
@@ -193,13 +115,13 @@ const createSearch =
 const isEmptyValue = (value: unknown) => value === null || value === undefined;
 
 const getInvalidFields = (
-  { schema, discardedUids }: LoadedTransaction,
+  { schema, discardedRefs }: LoadedTransaction,
   draft: RecordDraft,
 ): FieldErrors => {
   const errors = validateDraft(schema, draft);
   if (draft.kind === "delete") return errors;
   // The repository stores a link by UID without a check that it exists.
-  for (const key of findLinkingFields(schema, draft, discardedUids))
+  for (const key of findLinkingFields(schema, draft, discardedRefs))
     errors[key] = [...(errors[key] ?? []), "The linked record was discarded"];
   return errors;
 };
@@ -220,33 +142,54 @@ const withoutKeys = (errors: FieldErrors, keys: FieldKey[]): FieldErrors =>
     Object.entries(errors).filter(([key]) => !keys.includes(key)),
   );
 
-const getContent = ({ schema, records, message }: LoadedTransaction) => ({
-  inputs: records.map(({ draft }) => draftToInput(schema, draft)),
-  message,
-});
-
 /** After `unconfirmed`, only this editor can find out if the save arrived. */
 export type UnsavedChanges = "edited" | "unconfirmed";
 
-const getUnsavedChanges = (
-  state: TransactionState,
-  loadedContent: unknown,
-): UnsavedChanges | null => {
+const getUnsavedChanges = (state: TransactionState): UnsavedChanges | null => {
   if (state.status === "saving" || state.status === "unconfirmed")
     return "unconfirmed";
-  return state.status === "editing" &&
-    !isEqual(getContent(state), loadedContent)
-    ? "edited"
-    : null;
+  return state.status === "editing" && isEdited(state) ? "edited" : null;
 };
 
 export type TransactionEditorOptions = {
+  /** The workspace that the changes are compared with. */
   dataSource: DataSource;
-  /** The initial changes. To load another proposal, change the React key. */
-  proposal: TransactionProposal;
+  /** Called when the changes are in the workspace. */
   onSaved?: (saved: SavedTransaction) => void;
   /** Receives `null` when nothing is lost, also when the editor closes. */
   onUnsavedChange?: (unsaved: UnsavedChanges | null) => void;
+} & (
+  | {
+      /** The initial changes. To load other changes, change the React key. */
+      proposal: TransactionProposal;
+      stage?: undefined;
+      onStaged?: undefined;
+      onDiscarded?: undefined;
+    }
+  | {
+      /**
+       * Edits the changes of this stage. Save writes to the stage, and only
+       * Apply writes to the workspace. To load another stage, change the React
+       * key.
+       */
+      stage: StageSource;
+      proposal?: undefined;
+      /** Called when edits are saved to the stage. */
+      onStaged?: () => void;
+      onDiscarded?: () => void;
+    }
+);
+
+const load = async ({
+  dataSource,
+  stage,
+  proposal,
+}: TransactionEditorOptions): Promise<TransactionState> => {
+  if (stage) return loadStage(dataSource, stage, 0);
+  const loaded = await loadTransaction(dataSource, proposal);
+  return isErr(loaded)
+    ? { status: "failed", error: loaded.error }
+    : loaded.data;
 };
 
 const useReportUnsaved = (
@@ -272,47 +215,55 @@ const useReportUnsaved = (
   return report;
 };
 
-export const useTransactionEditor = ({
-  dataSource,
-  proposal,
-  onSaved,
-  onUnsavedChange,
-}: TransactionEditorOptions): TransactionEditorState => {
+export const useTransactionEditor = (
+  options: TransactionEditorOptions,
+): TransactionEditorState => {
+  const { dataSource, onSaved, onUnsavedChange } = options;
   const [state, setRenderedState] = useState<TransactionState>({
     status: "loading",
   });
-  const initial = useRef({ dataSource, proposal });
+  const initial = useRef(options);
+  const latestOptions = useLatest(options);
   // Several calls can come before the next render. Each one must see the
   // result of the previous call, or a save could run twice.
   const latest = useRef(state);
-  const loadedContent = useRef<unknown>(null);
   const reportUnsaved = useReportUnsaved(onUnsavedChange);
   const setState = (next: TransactionState) => {
     latest.current = next;
     setRenderedState(next);
-    reportUnsaved(getUnsavedChanges(next, loadedContent.current));
+    reportUnsaved(getUnsavedChanges(next));
   };
 
   // Loads once. A host that passes new objects on every render must not reset
   // the edits.
   useEffect(() => {
     let isCurrent = true;
-    void loadTransaction(
-      initial.current.dataSource,
-      initial.current.proposal,
-    ).then((result) => {
-      if (!isCurrent) return;
-      if (!isErr(result)) loadedContent.current = getContent(result.data);
-      setState(
-        isErr(result) ? { status: "failed", error: result.error } : result.data,
-      );
+    void load(initial.current).then((loaded) => {
+      if (isCurrent) setState(loaded);
     });
     return () => {
       isCurrent = false;
     };
   }, []);
 
-  if (state.status === "loading" || state.status === "failed") return state;
+  const { stage } = initial.current;
+  const stageActions =
+    stage &&
+    createStageActions({
+      source: initial.current.dataSource,
+      stage,
+      getState: () => latest.current,
+      setState,
+      getCallbacks: () => latestOptions.current,
+    });
+
+  if (state.status === "failed")
+    return {
+      status: "failed",
+      error: state.error,
+      discardStage: state.stageHash ? stageActions?.discard : undefined,
+    };
+  if (!isLoaded(state)) return state;
 
   const { schema } = state;
   const update = (changes: Partial<LoadedTransaction>) =>
@@ -326,22 +277,24 @@ export const useTransactionEditor = ({
   const save = async () => {
     const loaded = latest.current;
     if (loaded.status !== "editing" && loaded.status !== "unconfirmed") return;
-    const { records, message, unconfirmedAttempt } = loaded;
+    const { records, message, unconfirmedAttempt, unconfirmedOperation } =
+      loaded;
     const isInvalid = records.some(
       ({ draft }) => Object.keys(getInvalidFields(loaded, draft)).length > 0,
     );
-    if (isInvalid && !unconfirmedAttempt)
+    if (isInvalid && !unconfirmedAttempt && !unconfirmedOperation)
       return update({
         hasTriedToSave: true,
         error: "Nothing was saved. Correct the marked fields.",
       });
+    if (stageActions) return stageActions[unconfirmedOperation ?? "save"]();
 
     update({ status: "saving", hasTriedToSave: true, error: undefined });
     const result = await saveTransaction(dataSource, {
       schema,
       records,
       message,
-      tags: initial.current.proposal.tags,
+      tags: initial.current.proposal?.tags,
       unconfirmedAttempt,
     });
     if (result.status === "unconfirmed")
@@ -374,16 +327,22 @@ export const useTransactionEditor = ({
     records: state.records.map((record) => ({
       ...record,
       errors: getVisibleErrors(state, record),
+      problems: [
+        ...record.problems,
+        ...(state.stage ? describeConflicts(schema, state.stage, record) : []),
+      ],
     })),
     message: state.message,
     error: state.error,
     warnings: state.warnings,
     canSave:
       state.status === "unconfirmed" ||
-      (state.status === "editing" &&
-        state.records.some(
-          ({ draft }) => draftToInput(schema, draft) !== null,
-        )),
+      (state.stage
+        ? canSaveStage(state)
+        : state.status === "editing" &&
+          state.records.some(
+            ({ draft }) => draftToInput(schema, draft) !== null,
+          )),
     search: createSearch(dataSource, state),
     change: (id, draft) => {
       const rendered = state.records.find((record) => record.id === id);
@@ -411,19 +370,35 @@ export const useTransactionEditor = ({
       }));
     },
     discard: (id) =>
-      edit(({ records, discardedUids }) => ({
+      edit(({ records, discardedRefs }) => ({
         records: records.filter((record) => record.id !== id),
-        discardedUids: [
-          ...discardedUids,
+        discardedRefs: [
+          ...discardedRefs,
           ...records.flatMap(({ id: recordId, draft }) =>
             recordId === id && draft.kind === "create"
-              ? [draft.values.uid ?? null]
+              ? [draft.values.uid ?? draft.values.key ?? null]
               : [],
           ),
         ],
       })),
     setMessage: (message) => edit(() => ({ message })),
     save,
+    stage:
+      state.stage && stageActions
+        ? {
+            author: state.stage.author,
+            configs: state.stage.configs,
+            revision: state.stage.revision,
+            notice: state.stage.notice,
+            isOutdated: state.stage.isOutdated,
+            changeCount: state.records.length + state.stage.configs.length,
+            hasConflicts: hasConflicts(state),
+            canApply: canApplyStage(state),
+            apply: stageActions.apply,
+            discard: stageActions.discard,
+            reload: stageActions.reload,
+          }
+        : undefined,
   };
 };
 
@@ -482,16 +457,32 @@ export const TransactionEditor = ({
         Loading…
       </p>
     );
-  if (editor.status === "failed")
+  if (editor.status === "failed") {
+    const { error, discardStage } = editor;
+    if (discardStage)
+      return (
+        <FailedStage
+          message={describeError(error)}
+          onDiscard={() => void discardStage()}
+        />
+      );
     return (
       <p role="alert" data-slot="binder-transaction-error">
-        {describeError(editor.error)}
+        {describeError(error)}
+      </p>
+    );
+  }
+  if (editor.status === "discarded")
+    return (
+      <p role="status" data-slot="binder-transaction-status">
+        The stage was discarded. The workspace did not change.
       </p>
     );
 
-  const { schema, records, status, error } = editor;
+  const { schema, records, status, error, stage } = editor;
   const isSaved = status === "saved";
-  const hasFooter = editor.canSave || status !== "editing" || error;
+  const hasFooter = stage || editor.canSave || status !== "editing" || error;
+  const actions = countActions(schema, records);
   return (
     <form
       ref={form}
@@ -500,27 +491,36 @@ export const TransactionEditor = ({
       // Enter in a text field must not save the whole transaction.
       onSubmit={(event) => event.preventDefault()}
     >
-      {records.length > 1 && !isSaved && (
+      {stage && !isSaved && (
         <p data-slot="binder-transaction-summary">
-          Saved together: {countActions(schema, records)}
+          Staged by {stage.author}
+          {(status === "editing" || status === "saving") && ", not applied"}
+          {actions && `: ${actions}`}
         </p>
+      )}
+      {!stage && records.length > 1 && !isSaved && (
+        <p data-slot="binder-transaction-summary">Saved together: {actions}</p>
+      )}
+      {stage && stage.configs.length > 0 && (
+        <StagedConfigs configs={stage.configs} />
       )}
       <div data-slot="binder-transaction-records">
         {records.map((record, index) => (
           <TransactionRecordEditor
-            key={record.id}
+            key={`${stage?.revision ?? 0}-${record.id}`}
             record={record}
             status={status}
             schema={schema}
             onChange={(next) => editor.change(record.id, next)}
             onDiscard={
-              records.length > 1
+              stage || records.length > 1
                 ? () => {
                     focusIndexAfterDiscard.current = index;
                     editor.discard(record.id);
                   }
                 : undefined
             }
+            discardLabel={stage && "Remove from stage"}
             fields={fields?.[record.draft.type]}
             search={editor.search}
             editors={editors}
@@ -538,7 +538,7 @@ export const TransactionEditor = ({
       )}
       {editor.warnings.length > 0 && (
         <div role="alert" data-slot="binder-transaction-warnings">
-          <p>Saved, but a step after it failed:</p>
+          <p>{`${stage ? "Applied" : "Saved"}, but a step after it failed:`}</p>
           <ul>
             {editor.warnings.map((warning, index) => (
               <li key={index}>
@@ -551,7 +551,7 @@ export const TransactionEditor = ({
       )}
       {hasFooter && (
         <footer data-slot="binder-transaction-footer">
-          {!isSaved && (
+          {!isSaved && status !== "unknown" && (
             <>
               <input
                 data-slot="binder-transaction-message"
@@ -561,21 +561,30 @@ export const TransactionEditor = ({
                 value={editor.message}
                 onChange={(event) => editor.setMessage(event.target.value)}
               />
-              <button
-                type="button"
-                data-slot="binder-save"
-                // A disabled button would lose the focus during a save.
-                aria-disabled={!editor.canSave}
-                onClick={() => {
-                  if (editor.canSave) void editor.save();
-                }}
-              >
-                {getSaveLabel(status, records.length)}
-              </button>
+              {stage && status !== "unconfirmed" ? (
+                <StageActionBar
+                  stage={stage}
+                  isWorking={status === "saving"}
+                  canSave={editor.canSave}
+                  onSave={() => void editor.save()}
+                />
+              ) : (
+                <button
+                  type="button"
+                  data-slot="binder-save"
+                  // A disabled button would lose the focus during a save.
+                  aria-disabled={!editor.canSave}
+                  onClick={() => {
+                    if (editor.canSave) void editor.save();
+                  }}
+                >
+                  {getSaveLabel(status, records.length)}
+                </button>
+              )}
             </>
           )}
           <span role="status" data-slot="binder-transaction-status">
-            {isSaved && "Saved"}
+            {isSaved && (stage ? "Applied to the workspace" : "Saved")}
           </span>
         </footer>
       )}

@@ -42,6 +42,37 @@ import "@binder.do/react/styles.css";
 
 Use `useTransactionEditor` for your own layout.
 
+## Edit a stage
+
+A stage is a transaction that is prepared but not saved to the workspace. To review, correct and apply an existing one, pass `stage` instead of `proposal`:
+
+```tsx
+import {
+  createHttpDataSource,
+  createHttpStage,
+  TransactionEditor,
+} from "@binder.do/react";
+
+<TransactionEditor
+  dataSource={createHttpDataSource()}
+  stage={createHttpStage("travel")}
+  onSaved={close}
+/>;
+```
+
+- **Save to stage** stores the edits in the stage. The workspace does not change.
+- **Apply** saves the stage to the workspace as one transaction. It is blocked while there are unsaved edits, so it never saves an edit by accident.
+- **Remove from stage** takes one record out of the stage with the next save. When a removed delete had also removed links, the stage keeps the changes of the linked records. The editor then shows them for review.
+- **Discard stage** asks first, then removes the whole stage.
+- Configuration changes of the stage are always listed, but they cannot be edited here.
+- When the workspace changed a staged field, Apply is blocked and the field is named. Save to the stage again to keep the staged value, or undo the change to use the workspace value.
+- When someone else changed the stage, nothing is saved, applied or discarded. The user reviews the new version first.
+- When the answer to Apply is lost, the user can try again. The stage is applied at most once. If the stage is gone by then, the editor says that the result is not known.
+- `onSaved` is called after Apply, `onStaged` after a save to the stage, and `onDiscarded` after the stage was removed.
+- The message of a stage can be changed but not removed.
+
+`createHttpStage` takes the URL of another server as its second argument. For another backend, implement `StageSource`. `src/data-source.ts` describes the errors that the editor expects.
+
 ## Edit or show a fieldset
 
 A fieldset is the set of fields and values of one record. Two components work with it:

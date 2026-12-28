@@ -24,7 +24,7 @@ import {
   getDraftFields,
   rebaseDraft,
 } from "./record-draft.ts";
-import type { TransactionRecord } from "./transaction-editor.tsx";
+import type { TransactionRecord } from "./loaded-transaction.ts";
 
 const RETRY_DELAYS_MS = [300, 1200];
 const MAX_ATTEMPTS = 5;
@@ -115,12 +115,12 @@ const isSaveProblem = (value: unknown): value is SaveProblem =>
   typeof value.message === "string" &&
   !("namespace" in value && value.namespace === "config");
 
-const getSaveProblems = (error: ErrorObject): SaveProblem[] => {
+export const getSaveProblems = (error: ErrorObject): SaveProblem[] => {
   const problems = (error.data as { errors?: unknown } | undefined)?.errors;
   return Array.isArray(problems) ? problems.filter(isSaveProblem) : [];
 };
 
-const addSaveProblems = (
+export const addSaveProblems = (
   schema: RecordSchema,
   record: TransactionRecord,
   problems: SaveProblem[],

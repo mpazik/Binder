@@ -12,10 +12,13 @@ const api = {
     return apiFetch(`/api/records${qs ? "?" + qs : ""}`);
   },
   getRecord: (ref) => apiFetch(`/api/records/${encodeURIComponent(ref)}`),
+  getStages: () => apiFetch("/api/stages"),
 };
 
 let activeType = null;
 let activeUid = null;
+let activeStage = null;
+let stages = [];
 let records = [];
 let searchTimer = null;
 let schema = null;
@@ -71,6 +74,43 @@ const renderTypeList = (types) => {
       if (await canCloseEditor()) await selectType(item.dataset.type);
     }),
   );
+};
+
+const describeStageChanges = ({ records, configs }) =>
+  [
+    `${records} ${records === 1 ? "record" : "records"}`,
+    configs && `${configs} configuration`,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+const renderStageList = () => {
+  document.getElementById("stages").hidden = stages.length === 0;
+  document.getElementById("stage-list").innerHTML = stages
+    .map(
+      (stage) =>
+        `<a class="stage-item" href="${esc(getStagePath(stage.name))}"${stage.name === activeStage ? ' aria-current="page"' : ""}>
+  <div>${esc(stage.message ?? stage.name)}</div>
+  <div class="stage-changes">${esc(describeStageChanges(stage))}</div>
+</a>`,
+    )
+    .join("");
+};
+
+const loadStages = async () => {
+  try {
+    stages = await api.getStages();
+    renderStageList();
+  } catch (e) {
+    document.getElementById("stages").hidden = false;
+    document.getElementById("stage-list").innerHTML =
+      `<div class="error-msg">${esc(e.message)}</div>`;
+  }
+};
+
+const setActiveStage = (name) => {
+  activeStage = name;
+  renderStageList();
 };
 
 const fetchRecords = async (type) => {
@@ -279,6 +319,16 @@ const editor = mountRecordEditor(document.getElementById("detail-content"), {
     // The pressed save button disappears with the saved editor.
     document.getElementById("detail-status").focus();
   },
+  onStageChange: async (change) => {
+    await loadStages();
+    if (change !== "applied") return;
+    await loadSchema();
+    renderTypeList(getTypeKeys());
+    if (!activeType) return;
+    records = await fetchRecords(activeType);
+    renderFilterBar();
+    refreshList();
+  },
 });
 
 const leaveDialog = document.getElementById("leave-dialog");
@@ -300,8 +350,11 @@ const leaveDialogTexts = {
 const canCloseEditor = async () => {
   if (!unsaved) return true;
   const { title, text, stay, leave } = leaveDialogTexts[unsaved];
+  const isStageEdited = activeStage !== null && unsaved === "edited";
   document.getElementById("leave-title").textContent = title;
-  document.getElementById("leave-text").textContent = text;
+  document.getElementById("leave-text").textContent = isStageEdited
+    ? "Your edits are not saved to the stage. The stage itself stays."
+    : text;
   document.getElementById("stay").textContent = stay;
   document.getElementById("leave").textContent = leave;
   // Escape closes the dialog without a new value.
@@ -324,6 +377,7 @@ window.addEventListener("beforeunload", (event) => {
 
 const closeDetail = (message) => {
   activeUid = null;
+  setActiveStage(null);
   setHeader("");
   setStatus(message);
   editor.clear();
@@ -341,11 +395,32 @@ detailContent.addEventListener("click", async (event) => {
 document.getElementById("new-record").addEventListener("click", async () => {
   if (!(await canCloseEditor())) return;
   activeUid = null;
+  setActiveStage(null);
   refreshList();
   setHeader("");
   setStatus("");
   editor.showNew(activeType);
 });
+
+document
+  .getElementById("stage-list")
+  .addEventListener("click", async (event) => {
+    const link = event.target.closest("a");
+    const opensNewTab = event.metaKey || event.ctrlKey || event.shiftKey;
+    if (!link || opensNewTab) return;
+    event.preventDefault();
+    if (await canCloseEditor()) openStage(getStageFromPath(link.pathname));
+  });
+
+// Other programs add stages while this page is open.
+window.addEventListener("focus", () => loadStages());
+
+const getStagePath = (name) => "/stages/" + encodeURIComponent(name);
+
+const getStageFromPath = (path) => {
+  const m = path.match(/^\/stages\/(.+)$/);
+  return m ? decodeURIComponent(m[1]) : null;
+};
 
 const getRefFromPath = (path) => {
   const m = path.match(/^\/records\/(.+)$/);
@@ -355,11 +430,28 @@ const getRefFromPath = (path) => {
 let historyIndex = history.state?.index ?? 0;
 history.replaceState({ index: historyIndex }, "");
 
-const pushUrl = (ref) => {
-  const url = "/records/" + encodeURIComponent(ref);
+const pushUrl = (url) => {
   if (location.pathname === url) return;
   historyIndex += 1;
   history.pushState({ index: historyIndex }, "", url);
+};
+
+const openStage = (name) => {
+  pushUrl(getStagePath(name));
+  activeUid = null;
+  setActiveStage(name);
+  if (activeType) refreshList();
+  setHeader("");
+  setStatus("");
+  editor.showStage(name);
+};
+
+const openPath = async (path) => {
+  const stage = getStageFromPath(path);
+  const ref = getRefFromPath(path);
+  if (stage) openStage(stage);
+  else if (ref) await openByRef(ref);
+  return Boolean(stage || ref);
 };
 
 const openByRef = async (ref) => {
@@ -371,7 +463,8 @@ const openByRef = async (ref) => {
     refreshList();
     return;
   }
-  pushUrl(record.key ?? record.uid);
+  pushUrl("/records/" + encodeURIComponent(record.key ?? record.uid));
+  setActiveStage(null);
   if (record.type !== activeType) await loadType(record.type);
   activeUid = record.uid;
   refreshList();
@@ -395,10 +488,9 @@ window.addEventListener("popstate", async (event) => {
     return;
   }
   const index = event.state?.index ?? 0;
-  const ref = getRefFromPath(location.pathname);
-  if (!ref || !unsaved) {
+  if (!unsaved) {
     historyIndex = index;
-    if (ref) await openByRef(ref);
+    await openPath(location.pathname);
     return;
   }
   // The browser changes the address before it sends this event.
@@ -444,9 +536,9 @@ const esc = (s) =>
     await loadSchema();
     const types = getTypeKeys();
     renderTypeList(types);
-    const initRef = getRefFromPath(location.pathname);
-    if (initRef) await openByRef(initRef);
-    else if (types.length) await selectType(types[0]);
+    await loadStages();
+    const isOpened = await openPath(location.pathname);
+    if (!isOpened && types.length) await selectType(types[0]);
   } catch (e) {
     document.getElementById("type-list").innerHTML =
       `<div class="error-msg">${esc(e.message)}</div>`;

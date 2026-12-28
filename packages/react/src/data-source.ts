@@ -47,3 +47,46 @@ export type TransactionProposal = {
   message?: string;
   tags?: string[];
 };
+
+export type StagedTransaction = {
+  /** Identifies this content of the stage. */
+  hash: string;
+  author: string;
+  message?: string;
+  records?: FieldChangesetInput[];
+  configs?: FieldChangesetInput[];
+};
+
+export type StageEdit = {
+  hash: string;
+  message?: string;
+  records: FieldChangesetInput[];
+};
+
+/**
+ * One named stage: a transaction that is prepared but not saved to the
+ * workspace.
+ *
+ * `edit`, `apply` and `discard` take the hash of the content that the user has
+ * seen. Error keys with a meaning:
+ * - `stage-changed`: the stage has another hash, so nothing was done.
+ * - `stage-not-found`: someone applied or discarded the stage.
+ * - `stage-conflict`: the workspace changed fields that the stage also changes.
+ *   The error data has `errors` with the `namespace`, `index` and `field`.
+ * - `transaction-unconfirmed`: the answer was lost, so it is not known if the
+ *   request was carried out.
+ */
+export type StageSource = {
+  /** The schema as it is after the stage is applied. */
+  getRecordSchema: () => ResultAsync<RecordSchema>;
+  read: () => ResultAsync<StagedTransaction>;
+  /** Fails when the stage cannot be applied. */
+  validate: () => ResultAsync<void>;
+  /** Reads a config record of the workspace, without the stage. */
+  fetchConfig: (ref: EntityRef) => ResultAsync<Fieldset>;
+  /** Changes only the stage. The workspace stays as it is. */
+  edit: (edit: StageEdit) => ResultAsync<void>;
+  /** Saves the stage to the workspace as one transaction and removes it. */
+  apply: (hash: string) => ResultAsync<SavedTransaction>;
+  discard: (hash: string) => ResultAsync<void>;
+};

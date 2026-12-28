@@ -17,7 +17,7 @@ import {
 import type {
   TransactionRecord,
   TransactionStatus,
-} from "./transaction-editor.tsx";
+} from "./loaded-transaction.ts";
 
 const actionNames = { create: "New", update: "Change", delete: "Delete" };
 
@@ -33,19 +33,21 @@ export type TransactionRecordEditorProps = Omit<
   record: TransactionRecord;
   status: TransactionStatus;
   onDiscard?: () => void;
+  discardLabel?: string;
 };
 
 export const TransactionRecordEditor = ({
   record: { draft, errors, problems, hasProposedValues },
   status,
   onDiscard,
+  discardLabel = "Discard",
   ...props
 }: TransactionRecordEditorProps): ReactElement => {
   const { schema, fields: pickedKeys, onChange } = props;
   const { search, getRecordHref, recordItems, relationLayouts } = props;
   const links = { search, getRecordHref, recordItems, relationLayouts };
   const isDelete = draft.kind === "delete";
-  const isSaved = status === "saved";
+  const isFinished = status === "saved" || status === "unknown";
   const hasErrors = Object.keys(errors).length > 0;
 
   const [isOpen, setOpen] = useState(!isDelete && !hasProposedValues);
@@ -53,8 +55,9 @@ export const TransactionRecordEditor = ({
   // that it does not close while the user types.
   if (hasErrors && !isOpen && !isDelete) setOpen(true);
 
-  const isForm = isOpen && !isDelete && !isSaved;
-  const canToggle = !isSaved && (isDelete || hasProposedValues) && !hasErrors;
+  const isForm = isOpen && !isDelete && !isFinished;
+  const canToggle =
+    !isFinished && (isDelete || hasProposedValues) && !hasErrors;
   const toggleName = isDelete
     ? isOpen
       ? "Hide values"
@@ -96,7 +99,7 @@ export const TransactionRecordEditor = ({
                   field={nameField}
                   draft={draft}
                   value={values[nameKey]}
-                  onUndo={isSaved ? undefined : undo}
+                  onUndo={isFinished ? undefined : undo}
                 />
               ) : (
                 name
@@ -115,14 +118,14 @@ export const TransactionRecordEditor = ({
             {toggleName}
           </button>
         )}
-        {onDiscard && !isSaved && (
+        {onDiscard && !isFinished && (
           <button
             type="button"
             data-slot="binder-discard"
-            aria-label={`Discard: ${title}`}
+            aria-label={`${discardLabel}: ${title}`}
             onClick={onDiscard}
           >
-            Discard
+            {discardLabel}
           </button>
         )}
       </header>
@@ -149,7 +152,7 @@ export const TransactionRecordEditor = ({
           schema={schema}
           draft={draft}
           alwaysShownFields={pickedKeys}
-          onUndo={isSaved ? undefined : undo}
+          onUndo={isFinished ? undefined : undo}
           {...links}
         />
       )}

@@ -61,15 +61,19 @@ export type HttpServerDeps = {
   fs: FileSystem;
 };
 
+const PreviousSchema = z
+  .string()
+  .transform((val) => val as TransactionHash)
+  .optional();
+
 const TransactionBodySchema = TransactionInputSchema.extend({
-  previous: z
-    .string()
-    .transform((val) => val as TransactionHash)
-    .optional(),
+  previous: PreviousSchema,
 });
 
 /** Without an author, a stage keeps its own. */
-const StageEditBodySchema = TransactionInputSchema.partial({ author: true });
+const StageEditBodySchema = TransactionInputSchema.partial({
+  author: true,
+}).extend({ hash: z.string().optional(), previous: PreviousSchema });
 
 const StageApplyBodySchema = z.object({ hash: z.string() });
 
@@ -81,6 +85,7 @@ const ERROR_STATUS: Record<string, ContentfulStatusCode> = {
   "stage-changed": 409,
   "stage-conflict": 409,
   "stage-empty": 409,
+  "version-mismatch": 409,
 };
 
 const RESERVED_QUERY_PARAMS = new Set(["limit", "after", "before", "orderBy"]);
@@ -318,13 +323,19 @@ export const createHttpApp = (
     if (!edit.success)
       return jsonError(c, 400, "Invalid transaction: " + edit.error.message);
 
-    const edited = await stages.edit(c.req.param("name"), [edit.data]);
+    const { hash, previous, ...input } = edit.data;
+    const edited = await stages.edit(c.req.param("name"), [input], {
+      hash,
+      previous,
+    });
     if (isErr(edited)) return jsonFailureByKey(c, edited.error);
     return c.json(edited.data.stage);
   });
 
   app.delete("/api/stages/:name", async (c) => {
-    const discarded = await stages.discard(c.req.param("name"));
+    const discarded = await stages.discard(c.req.param("name"), {
+      hash: c.req.query("hash"),
+    });
     if (isErr(discarded)) return jsonFailureByKey(c, discarded.error);
     return c.body(null, 204);
   });

@@ -150,6 +150,78 @@ describe("stages over HTTP", () => {
     expect((await send("GET", "/stages/reviewed")).status).toBe(200);
   });
 
+  it("edit and discard with the hash of an older version leave the newer stage unchanged", async () => {
+    const first = await send("PATCH", "/stages/shared", {
+      records: [{ type: "Task", key: "shared", title: "First" }],
+    });
+    const second = await send("PATCH", "/stages/shared", {
+      hash: first.body.hash,
+      records: [{ $ref: "shared", title: "Second" }],
+    });
+    expect(second).toMatchObject({
+      status: 200,
+      body: { records: [{ title: "Second" }] },
+    });
+
+    const refused = { status: 409, body: { key: "stage-changed" } };
+    expect(
+      await send("PATCH", "/stages/shared", {
+        hash: first.body.hash,
+        records: [{ $ref: "shared", title: "Stale" }],
+      }),
+    ).toMatchObject(refused);
+    expect(
+      await send("DELETE", `/stages/shared?hash=${first.body.hash}`),
+    ).toMatchObject(refused);
+    expect(await send("GET", "/stages/shared")).toEqual(second);
+    expect(
+      await send("DELETE", `/stages/shared?hash=${second.body.hash}`),
+    ).toEqual({ status: 204, body: null });
+  });
+
+  it("edit with an older workspace version does not settle a value that the client has not seen", async () => {
+    const changed = "task-create-api";
+    const stage = await send("PATCH", "/stages/unseen", {
+      records: [{ $ref: changed, title: "Mine" }],
+    });
+    const seen = (await send("GET", "/version")).body.hash;
+    await send("POST", "/transactions", {
+      records: [{ $ref: changed, title: "Theirs" }],
+    });
+    const edit = { records: [{ $ref: changed, title: "Mine again" }] };
+
+    expect(
+      await send("PATCH", "/stages/unseen", { ...edit, previous: seen }),
+    ).toMatchObject({ status: 409, body: { key: "version-mismatch" } });
+    expect(await send("GET", "/stages/unseen")).toEqual(stage);
+    expect((await send("POST", "/stages/unseen/validate")).status).toBe(409);
+
+    const latest = (await send("GET", "/version")).body.hash;
+    expect(
+      await send("PATCH", "/stages/unseen", { ...edit, previous: latest }),
+    ).toMatchObject({
+      status: 200,
+      body: { records: [{ title: "Mine again" }] },
+    });
+    expect((await send("POST", "/stages/unseen/validate")).status).toBe(200);
+    await send("DELETE", "/stages/unseen");
+  });
+
+  it("edit with a hash does not bring back a stage that was applied", async () => {
+    const { body } = await send("PATCH", "/stages/finished", {
+      records: [{ type: "Task", key: "finished", title: "Finished" }],
+    });
+    await send("POST", "/stages/finished/apply", { hash: body.hash });
+
+    expect(
+      await send("PATCH", "/stages/finished", {
+        hash: body.hash,
+        records: [{ $ref: "finished", title: "Late" }],
+      }),
+    ).toMatchObject({ status: 404, body: { key: "stage-not-found" } });
+    expect((await send("GET", "/stages/finished")).status).toBe(404);
+  });
+
   it("field added in a stage is in the schema and config of that stage only", async () => {
     const edited = await send("PATCH", "/stages/fields", {
       configs: [{ type: "Field", key: "budget", dataType: "integer" }],

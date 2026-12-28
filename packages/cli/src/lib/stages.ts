@@ -3,6 +3,7 @@ import type {
   Namespace,
   NamespaceSchema,
   Transaction,
+  TransactionHash,
   TransactionInput,
 } from "@binder/repo";
 import {
@@ -10,6 +11,7 @@ import {
   isErr,
   ok,
   okVoid,
+  type Result,
   type ResultAsync,
   wrapError,
 } from "@binder/utils";
@@ -54,6 +56,18 @@ export type StageSummary = {
   configs: number;
 };
 
+/** With the `hash` that was read, a stage that changed since then is refused. */
+type ExpectedStage = { hash?: string };
+
+/**
+ * An edit settles the conflicts of its fields with the current workspace
+ * values. With the `previous` transaction that was read, a workspace that
+ * changed since then is refused, so no unseen value is settled.
+ */
+type ExpectedStageAndWorkspace = ExpectedStage & {
+  previous?: TransactionHash;
+};
+
 /**
  * Named transactions that are prepared but not committed. Each stage is one
  * transaction input in one YAML file. A failed call leaves the file unchanged.
@@ -61,7 +75,12 @@ export type StageSummary = {
 export type Stages = {
   list: () => ResultAsync<StageSummary[]>;
   read: (name: string) => ResultAsync<Stage>;
-  edit: (name: string, edits: StageEdit[]) => ResultAsync<EditedStage>;
+  /** Creates the stage if it does not exist, unless a `hash` is given. */
+  edit: (
+    name: string,
+    edits: StageEdit[],
+    options?: ExpectedStageAndWorkspace,
+  ) => ResultAsync<EditedStage>;
   /**
    * Calls `read` while the workspace shows the staged transaction as applied.
    * Do not commit inside `read`.
@@ -80,21 +99,28 @@ export type Stages = {
    * Commits the staged transaction and removes the stage. Fails with
    * `stage-conflict` when someone changed a field that the stage also changes.
    * `Err` means that nothing was committed.
-   *
-   * Pass the `hash` of the stage that was reviewed. Then a stage that changed
-   * after the review fails with `stage-changed`.
    */
-  apply: (
-    name: string,
-    options?: { hash?: string },
-  ) => ResultAsync<UpdateOutcome>;
-  discard: (name: string) => ResultAsync<void>;
+  apply: (name: string, options?: ExpectedStage) => ResultAsync<UpdateOutcome>;
+  discard: (name: string, options?: ExpectedStage) => ResultAsync<void>;
 };
 
 type StagesCtx = Pick<RuntimeContextWithDb, "fs" | "kg" | "config">;
 
 const hashStage = (content: string): string =>
   calculateContentHash(content).slice(0, STAGE_HASH_LENGTH);
+
+const checkHash = (
+  name: string,
+  hash: string,
+  expected: string | undefined,
+): Result<void> =>
+  expected === undefined || expected === hash
+    ? okVoid
+    : fail(
+        "stage-changed",
+        `Stage '${name}' changed: its hash is ${hash}, not ${expected}`,
+        { suggestion: `Run 'binder stage show ${name}' to review it again` },
+      );
 
 export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
   const dir = join(config.paths.data, STAGING_DIR);
@@ -207,10 +233,23 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
       const { hash, draft } = stage.data;
       return ok({ hash, ...draft });
     },
-    edit: (name, edits) =>
+    edit: (name, edits, { hash, previous } = {}) =>
       withLock(async () => {
-        const stage = await loadIfExists(name);
+        const stage = await (hash === undefined ? loadIfExists : load)(name);
         if (isErr(stage)) return stage;
+        if (stage.data) {
+          const unchanged = checkHash(name, stage.data.hash, hash);
+          if (isErr(unchanged)) return unchanged;
+        }
+        if (previous !== undefined) {
+          const version = await kg.version();
+          if (isErr(version)) return version;
+          if (version.data.hash !== previous)
+            return fail(
+              "version-mismatch",
+              `The workspace changed: its latest transaction is ${version.data.hash}, not ${previous}`,
+            );
+        }
         const edited = await editDraft(
           kg,
           stage.data?.draft ?? null,
@@ -243,14 +282,8 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
           const stage = await load(name);
           if (isErr(stage)) return stage;
           const { draft, hash } = stage.data;
-          if (options?.hash !== undefined && options.hash !== hash)
-            return fail(
-              "stage-changed",
-              `Stage '${name}' changed: its hash is ${hash}, not ${options.hash}`,
-              {
-                suggestion: `Run 'binder stage show ${name}' to review it again`,
-              },
-            );
+          const unchanged = checkHash(name, hash, options?.hash);
+          if (isErr(unchanged)) return unchanged;
           const transaction = await checkDraft(kg, draft);
           if (isErr(transaction)) return transaction;
           const { records, configs } = transaction.data;
@@ -286,14 +319,22 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
       }
       return outcome!;
     },
-    discard: (name) =>
+    discard: (name, { hash } = {}) =>
       withLock(async () => {
         const path = getPath(name);
         if (isErr(path)) return path;
+        if (!(await fs.exists(path.data))) {
+          const missing = await load(name);
+          return isErr(missing) ? missing : okVoid;
+        }
         // A stage with an invalid file can also be discarded.
-        if (await fs.exists(path.data)) return fs.rm(path.data);
-        const missing = await load(name);
-        return isErr(missing) ? missing : okVoid;
+        if (hash !== undefined) {
+          const content = await fs.readFile(path.data);
+          if (isErr(content)) return content;
+          const unchanged = checkHash(name, hashStage(content.data), hash);
+          if (isErr(unchanged)) return unchanged;
+        }
+        return fs.rm(path.data);
       }),
   };
 };

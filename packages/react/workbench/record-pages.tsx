@@ -21,9 +21,11 @@ import { mockSearch } from "./fixtures.ts";
 import {
   mockDataSource,
   mockLinkedSearch,
+  mockMixedStage,
   mockProject,
   mockProposal,
   mockSchema,
+  mockStage,
   mockTask,
 } from "./record-fixtures.ts";
 
@@ -215,6 +217,26 @@ export const TransactionPage = (): ReactElement => (
     </Case>
     <Case title="Saved with a warning">
       <SavedExample />
+    </Case>
+    <Case title="Stage" wide mobile dark>
+      <TransactionEditor dataSource={mockDataSource} stage={mockStage} />
+    </Case>
+    <Case title="Stage with a conflict and configuration" wide mobile dark>
+      <TransactionEditor dataSource={mockDataSource} stage={mockMixedStage} />
+    </Case>
+    <Case title="Stage that cannot open">
+      <TransactionEditor
+        dataSource={mockDataSource}
+        stage={{
+          ...mockStage,
+          read: async () =>
+            ok({
+              hash: "00f17dd78d71b549",
+              author: "agent",
+              records: [{ $ref: "missing", title: "New title" }],
+            }),
+        }}
+      />
     </Case>
     <Case title="Proposal that cannot open">
       <TransactionEditor

@@ -1,0 +1,234 @@
+import { type ReactElement, useState } from "react";
+import type { FieldValue } from "@binder/repo/model";
+import { ArrowIcon } from "./icons.tsx";
+import { isSameValue } from "./record-draft.ts";
+import type { StagedConfig } from "./stage.ts";
+import type { StageState } from "./transaction-editor.tsx";
+
+const actionNames = { create: "New", update: "Change", delete: "Delete" };
+
+const formatValue = (value: FieldValue | undefined): string =>
+  isSameValue(value, null)
+    ? "—"
+    : typeof value === "string"
+      ? value
+      : JSON.stringify(value);
+
+const StagedConfigRecord = ({
+  config: { kind, type, name, fields, problems },
+}: {
+  config: StagedConfig;
+}): ReactElement => {
+  const action = `${actionNames[kind]} ${type}`;
+  return (
+    <section
+      data-slot="binder-transaction-record"
+      data-kind={kind}
+      aria-label={`${action}: ${name}`}
+    >
+      <header data-slot="binder-transaction-record-header">
+        <h3>
+          <span data-slot="binder-record-action">{action}</span>
+          <span data-slot="binder-record-name">{name}</span>
+        </h3>
+      </header>
+      {problems.length > 0 && (
+        <ul data-slot="binder-field-errors">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+      {fields.length > 0 && (
+        <dl data-slot="binder-record-changes">
+          {fields.map(({ key, stored, value }) => (
+            <div key={key} data-slot="binder-record-change">
+              <dt data-slot="binder-field-label">{key}</dt>
+              <dd data-slot="binder-config-value">
+                {kind === "create" ? (
+                  formatValue(value)
+                ) : (
+                  <span data-slot="binder-change">
+                    <del>{formatValue(stored)}</del>
+                    <ArrowIcon />
+                    <ins>{formatValue(value)}</ins>
+                  </span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+};
+
+export const StagedConfigs = ({
+  configs,
+}: {
+  configs: StagedConfig[];
+}): ReactElement => (
+  <section data-slot="binder-staged-configs" aria-label="Configuration changes">
+    <p data-slot="binder-transaction-summary">
+      Configuration changes in this stage. They change the workspace for all
+      records and cannot be edited here.
+    </p>
+    {configs.map((config, index) => (
+      <StagedConfigRecord key={index} config={config} />
+    ))}
+  </section>
+);
+
+const getApplyLabel = ({ changeCount, configs }: StageState): string => {
+  const changes = `${changeCount} ${changeCount === 1 ? "change" : "changes"}`;
+  return configs.length > 0
+    ? `Apply ${changes} (${configs.length} configuration)`
+    : `Apply ${changes}`;
+};
+
+const getHint = (stage: StageState, canSave: boolean): string | undefined => {
+  if (stage.isOutdated) return undefined;
+  if (stage.hasConflicts)
+    return "The workspace changed. Check the marked records.";
+  if (canSave) return "Save your edits to the stage before you apply it.";
+  if (stage.changeCount === 0) return "This stage has no changes.";
+  return stage.notice;
+};
+
+const DiscardQuestion = ({
+  onKeep,
+  onDiscard,
+}: {
+  onKeep: () => void;
+  onDiscard: () => void;
+}): ReactElement => (
+  <div
+    role="group"
+    aria-label="Discard the stage"
+    data-slot="binder-stage-actions"
+  >
+    <span>Discard all changes of this stage? You cannot restore them.</span>
+    <button
+      type="button"
+      data-slot="binder-stage-action"
+      autoFocus
+      onClick={onKeep}
+    >
+      Keep stage
+    </button>
+    <button
+      type="button"
+      data-slot="binder-stage-action"
+      data-kind="danger"
+      onClick={() => {
+        onKeep();
+        onDiscard();
+      }}
+    >
+      Discard stage
+    </button>
+  </div>
+);
+
+export const FailedStage = ({
+  message,
+  onDiscard,
+}: {
+  message: string;
+  onDiscard: () => void;
+}): ReactElement => {
+  const [isAsking, setAsking] = useState(false);
+  return (
+    <div data-slot="binder-transaction">
+      <p role="alert" data-slot="binder-transaction-error">
+        This stage cannot be shown. {message}
+      </p>
+      {isAsking ? (
+        <DiscardQuestion
+          onKeep={() => setAsking(false)}
+          onDiscard={onDiscard}
+        />
+      ) : (
+        <div data-slot="binder-stage-actions">
+          <button
+            type="button"
+            data-slot="binder-stage-action"
+            data-kind="danger"
+            onClick={() => setAsking(true)}
+          >
+            Discard stage…
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const StageActionBar = ({
+  stage,
+  isWorking,
+  canSave,
+  onSave,
+}: {
+  stage: StageState;
+  isWorking: boolean;
+  canSave: boolean;
+  onSave: () => void;
+}): ReactElement => {
+  const [isAsking, setAsking] = useState(false);
+  if (isAsking)
+    return (
+      <DiscardQuestion
+        onKeep={() => setAsking(false)}
+        onDiscard={() => void stage.discard()}
+      />
+    );
+  return (
+    <div data-slot="binder-stage-actions">
+      <span role="status" data-slot="binder-transaction-status">
+        {isWorking ? "Working…" : getHint(stage, canSave)}
+      </span>
+      {stage.isOutdated && !isWorking && (
+        <button
+          type="button"
+          data-slot="binder-stage-action"
+          onClick={() => void stage.reload()}
+        >
+          Drop my edits and load the new version
+        </button>
+      )}
+      <button
+        type="button"
+        data-slot="binder-stage-action"
+        data-kind="danger"
+        aria-disabled={isWorking}
+        onClick={() => {
+          if (!isWorking) setAsking(true);
+        }}
+      >
+        Discard stage…
+      </button>
+      <button
+        type="button"
+        data-slot="binder-stage-action"
+        // A disabled button would lose the focus during a save.
+        aria-disabled={!canSave}
+        onClick={() => {
+          if (canSave) onSave();
+        }}
+      >
+        Save to stage
+      </button>
+      <button
+        type="button"
+        data-slot="binder-save"
+        aria-disabled={!stage.canApply}
+        onClick={() => {
+          if (stage.canApply) void stage.apply();
+        }}
+      >
+        {getApplyLabel(stage)}
+      </button>
+    </div>
+  );
+};
