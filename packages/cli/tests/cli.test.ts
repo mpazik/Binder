@@ -195,8 +195,7 @@ describe("CLI", () => {
       );
     };
 
-    it("rejects zero because it can never return an item", () =>
-      checkInvalidLimit("0"));
+    it("rejects a limit of zero", () => checkInvalidLimit("0"));
 
     it("rejects a negative limit", () => checkInvalidLimit("-1"));
 
