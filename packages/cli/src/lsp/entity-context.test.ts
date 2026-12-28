@@ -58,7 +58,7 @@ describe("entity-context", () => {
 
   describe("single entity (yaml)", () => {
     const navItem: NavigationItem = {
-      path: "tasks/{key}.yaml",
+      path: "tasks/{key}",
       includes: { title: true, status: true },
     };
 
@@ -110,7 +110,7 @@ describe("entity-context", () => {
 
   describe("list (yaml)", () => {
     const navItem: NavigationItem = {
-      path: "all-tasks.yaml",
+      path: "all-tasks",
       query: { filters: { type: mockTaskTypeKey } },
     };
 
@@ -176,7 +176,7 @@ describe("entity-context", () => {
 
     it("does not use content uid fallback for list context", async () => {
       const navItem: NavigationItem = {
-        path: "tasks/{key}.yaml",
+        path: "tasks/{key}",
         query: { filters: { type: mockTaskTypeKey } },
       };
       // Content has a uid, but list contexts should ignore it and query by type
@@ -199,7 +199,7 @@ describe("entity-context", () => {
 
   describe("document (markdown)", () => {
     const navItem: NavigationItem = {
-      path: "tasks/{key}.md",
+      path: "tasks/{key}",
       view: "task-view",
     };
 
@@ -265,7 +265,7 @@ ${task.description}
   describe("fetchEntityContext", () => {
     it("fetches existing entities for single nav item", async () => {
       const navItem: NavigationItem = {
-        path: "tasks/{key}.yaml",
+        path: "tasks/{key}",
         includes: { title: true },
       };
       const result = throwIfError(
@@ -285,7 +285,7 @@ ${task.description}
 
     it("fetches existing entities for list nav item", async () => {
       const navItem: NavigationItem = {
-        path: "all-tasks.yaml",
+        path: "all-tasks",
         query: { filters: { type: mockTaskTypeKey } },
       };
       const result = throwIfError(
@@ -300,9 +300,26 @@ ${task.description}
       });
     });
 
+    it("file outside the navigation folder matches no record, even when it is named after one", async () => {
+      const navItem: NavigationItem = {
+        path: "tasks/{key}",
+        includes: { title: true },
+      };
+      const result = throwIfError(
+        await fetchEntityContext(
+          kg,
+          ctx.db,
+          schema,
+          navItem,
+          `projects/parent/tasks/${mockTask1Record.key}.yaml`,
+        ),
+      );
+      expect(result).toEqual({ kind: "single", entities: [] });
+    });
+
     it("returns empty entities when no match found", async () => {
       const navItem: NavigationItem = {
-        path: "tasks/{key}.yaml",
+        path: "tasks/{key}",
         includes: { title: true },
       };
       const result = throwIfError(

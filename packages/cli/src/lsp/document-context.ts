@@ -324,7 +324,7 @@ export const getDocumentContext = async (
 
   const entityContextResult = await entityContextCache.get(
     schema,
-    uri,
+    relativePath,
     navigationItem,
     text,
   );

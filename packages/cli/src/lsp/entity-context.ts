@@ -7,10 +7,16 @@ import type {
   KnowledgeGraph,
   QueryParams,
 } from "@binder/repo";
-import { isErr, ok, resultFallback, type ResultAsync } from "@binder/utils";
+import {
+  isErr,
+  isObjectEmpty,
+  ok,
+  resultFallback,
+  type ResultAsync,
+} from "@binder/utils";
 import { extractFieldValues } from "../utils/interpolate-fields.ts";
 import { getTypeFromFilters, interpolateQueryParams } from "../utils/query.ts";
-import type { NavigationItem } from "../document/navigation.ts";
+import { getPathPattern, type NavigationItem } from "../document/navigation.ts";
 import type { DatabaseCli } from "../db";
 import { getSnapshotEntityUid } from "../lib/snapshot.ts";
 import { createVersionedCache } from "../lib/versioned-cache.ts";
@@ -46,13 +52,16 @@ export const fetchEntityContext = async (
   db: DatabaseCli,
   schema: EntitySchema,
   navItem: NavigationItem,
-  filePath: string,
+  relativePath: string,
   content?: string,
 ): ResultAsync<DocumentEntityContext> => {
-  const snapshotUid = getSnapshotEntityUid(db, filePath);
+  const snapshotUid = getSnapshotEntityUid(db, relativePath);
   const pathFields: Fieldset = snapshotUid
     ? { uid: snapshotUid }
-    : resultFallback(extractFieldValues(navItem.path, filePath), {});
+    : resultFallback(
+        extractFieldValues(getPathPattern(navItem), relativePath),
+        {},
+      );
 
   if (navItem.query) {
     const query = resultFallback(
@@ -73,9 +82,12 @@ export const fetchEntityContext = async (
     });
   }
 
-  let entities = await searchEntities(kg, {
-    filters: pathFields as unknown as Filters,
-  });
+  // Empty filters match every record, so a path without fields finds nothing.
+  let entities = isObjectEmpty(pathFields)
+    ? ok([])
+    : await searchEntities(kg, {
+        filters: pathFields as unknown as Filters,
+      });
   if (isErr(entities)) return entities;
 
   // Content uid fallback: when snapshot and path extraction didn't identify
@@ -99,7 +111,7 @@ export const fetchEntityContext = async (
 export type EntityContextCache = {
   get: (
     schema: EntitySchema,
-    uri: string,
+    relativePath: string,
     navigationItem: NavigationItem,
     content?: string,
   ) => ResultAsync<DocumentEntityContext>;
@@ -115,14 +127,14 @@ export const createEntityContextCache = (
   const cache = createVersionedCache<DocumentEntityContext>(kg);
 
   return {
-    get: (schema, uri, navigationItem, content) =>
-      cache.get(uri, () =>
+    get: (schema, relativePath, navigationItem, content) =>
+      cache.get(relativePath, () =>
         fetchEntityContext(
           kg,
           db,
           schema,
           navigationItem,
-          uri.replace(/^file:\/\//, ""),
+          relativePath,
           content,
         ),
       ),

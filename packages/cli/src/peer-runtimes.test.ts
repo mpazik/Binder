@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { throwIfError } from "@binder/utils";
 import "@binder/utils/tests";
@@ -140,12 +139,11 @@ describe("peer runtimes on one workspace", () => {
 
   it("entity context follows a record that a peer changed", async () => {
     const entityContextCache = createEntityContextCache(reader);
-    const uri = pathToFileURL(join(root, "docs", "task-list.yaml")).href;
     const loadTitles = async () => {
       const context = throwIfError(
         await entityContextCache.get(
           throwIfError(await reader.kg.getRecordSchema()),
-          uri,
+          "task-list.yaml",
           { path: "task-list", query: { filters: { key: mockTask1Key } } },
         ),
       );
