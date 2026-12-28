@@ -13,6 +13,10 @@
       "types": "./src/model/index.ts",
       "default": "./src/model/index.ts"
     },
+    "./validation": {
+      "types": "./src/data-type-validators.ts",
+      "default": "./src/data-type-validators.ts"
+    },
     "./mocks": {
       "types": "./src/mocks.ts",
       "default": "./src/mocks.ts"
