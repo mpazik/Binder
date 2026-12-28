@@ -47,6 +47,7 @@ import type { Database, DbTransaction } from "./db.ts";
 import { configTable, recordTable, transactionTable } from "./schema.ts";
 import { dbModelToEntity, fetchEntity } from "./entity-store.ts";
 import {
+  checkLatestHash,
   fetchTransaction,
   getVersion,
   unpackTxFields,
@@ -181,6 +182,12 @@ export type SubscriberErrorReporter = (
 ) => void;
 
 export type UpdateOptions = {
+  /**
+   * Commits only when this is the hash of the latest transaction. Otherwise the
+   * update fails with `version-mismatch`, and the error data has the
+   * `transaction` that was committed directly after this hash.
+   */
+  previous?: TransactionHash;
   /**
    * Receives failures of the work that follows this commit, in addition to the
    * instance-wide reporter. All calls happen before `update()` resolves.
@@ -679,6 +686,14 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
     version: () => db.transaction((tx) => getVersion(tx)),
     update: (input: TransactionInput, updateOptions?: UpdateOptions) =>
       prepareApplyAndNotify(async (tx) => {
+        if (updateOptions?.previous !== undefined) {
+          const latestResult = await checkLatestHash(
+            tx,
+            updateOptions.previous,
+          );
+          if (isErr(latestResult)) return latestResult;
+        }
+
         // Load inside the reserved write transaction, so that no other process
         // can change the schema before this commit.
         const recordSchemaResult = await loadRecordSchema(tx);

@@ -317,6 +317,22 @@ describe("knowledge graph", () => {
         );
         expect(throwIfError(await kg.version()).id).toBe(1 as TransactionId);
       });
+
+      it("repeated update with the same previous hash fails with the transaction that is already saved", async () => {
+        const previous = throwIfError(await kg.version()).hash;
+        const saved = throwIfError(
+          await kg.update(mockTransactionInputUpdate, { previous }),
+        );
+
+        const repeated = await kg.update(mockTransactionInputUpdate, {
+          previous,
+        });
+
+        expect(repeated).toBeErrWithKey("version-mismatch");
+        if (isErr(repeated))
+          expect(repeated.error.data).toEqual({ transaction: saved });
+        expect(throwIfError(await kg.version()).id).toBe(saved.id);
+      });
     });
 
     describe("lists that start with a change kind", () => {

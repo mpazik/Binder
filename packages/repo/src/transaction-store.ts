@@ -1,10 +1,18 @@
-import { assertNotEmpty, type ResultAsync, tryCatch } from "@binder/utils";
+import {
+  assertNotEmpty,
+  fail,
+  isErr,
+  okVoid,
+  type ResultAsync,
+  tryCatch,
+} from "@binder/utils";
 import { desc, eq } from "drizzle-orm";
 import {
   GENESIS_VERSION,
   type GraphVersion,
   isTransactionId,
   type Transaction,
+  type TransactionHash,
   type TransactionRef,
 } from "./model";
 import type { DbTransaction } from "./db.ts";
@@ -79,6 +87,35 @@ export const fetchTransaction = async (
         assertNotEmpty(result);
         return rowToTransaction(result[0]);
       }),
+  );
+};
+
+/**
+ * Fails unless `expected` is the hash of the latest transaction. The error data
+ * has the `transaction` that was committed directly after `expected`, if any.
+ */
+export const checkLatestHash = async (
+  tx: DbTransaction,
+  expected: TransactionHash,
+): ResultAsync<void> => {
+  const versionResult = await getVersion(tx);
+  if (isErr(versionResult)) return versionResult;
+  const { hash } = versionResult.data;
+  if (hash === expected) return okVoid;
+
+  const nextResult = await tryCatch(
+    tx
+      .select()
+      .from(transactionTable)
+      .where(eq(transactionTable.previous, expected))
+      .limit(1)
+      .then((rows) => rows.map(rowToTransaction)),
+  );
+  if (isErr(nextResult)) return nextResult;
+  return fail(
+    "version-mismatch",
+    `The latest transaction is ${hash}, not ${expected}`,
+    { data: { transaction: nextResult.data[0] } },
   );
 };
 

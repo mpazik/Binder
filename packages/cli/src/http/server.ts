@@ -14,7 +14,12 @@ import {
   QueryParamsSchema,
   TransactionInputSchema,
 } from "@binder/repo";
-import type { KnowledgeGraph } from "@binder/repo";
+import type {
+  KnowledgeGraph,
+  Transaction,
+  TransactionHash,
+} from "@binder/repo";
+import { z } from "zod";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { formatReferences } from "../lib/reference.ts";
 import { updateWithWarnings } from "../lib/update-with-warnings.ts";
@@ -47,6 +52,13 @@ export type HttpServerDeps = {
   config: AppConfig;
   fs: FileSystem;
 };
+
+const TransactionBodySchema = TransactionInputSchema.extend({
+  previous: z
+    .string()
+    .transform((val) => val as TransactionHash)
+    .optional(),
+});
 
 const RESERVED_QUERY_PARAMS = new Set(["limit", "after", "before", "orderBy"]);
 
@@ -115,6 +127,12 @@ export const createHttpApp = (
   app.get("/api/schema", async (c) => {
     const namespace = c.req.query("namespace") ?? "record";
     const result = await kg.getSchema(namespace as any);
+    if (isErr(result)) return jsonFailure(c, 500, result.error);
+    return c.json(result.data);
+  });
+
+  app.get("/api/version", async (c) => {
+    const result = await kg.version();
     if (isErr(result)) return jsonFailure(c, 500, result.error);
     return c.json(result.data);
   });
@@ -200,7 +218,7 @@ export const createHttpApp = (
       return jsonError(c, 400, "Request body must be a JSON object");
     }
 
-    const parseResult = TransactionInputSchema.safeParse({
+    const parseResult = TransactionBodySchema.safeParse({
       author: config.author,
       ...body,
     });
@@ -212,13 +230,19 @@ export const createHttpApp = (
       );
     }
 
+    const { previous, ...input } = parseResult.data;
     log.debug("HTTP transaction", {
-      records: parseResult.data.records?.length ?? 0,
-      configs: parseResult.data.configs?.length ?? 0,
+      records: input.records?.length ?? 0,
+      configs: input.configs?.length ?? 0,
     });
 
-    const result = await updateWithWarnings(kg, parseResult.data);
+    const result = await updateWithWarnings(kg, input, { previous });
     if (isErr(result)) {
+      const { key, message, data } = result.error;
+      if (key === "version-mismatch") {
+        const { transaction } = data as { transaction?: Transaction };
+        return c.json({ error: message, key, transaction }, 409);
+      }
       const status = getValidationErrors(result.error) ? 400 : 500;
       return jsonFailure(c, status, result.error);
     }

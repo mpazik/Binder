@@ -81,6 +81,10 @@ All endpoints return JSON. Errors are `{ "error": "<message>" }` with an HTTP er
 
 Returns the merged record schema (built-in fields plus user-defined types and fields).
 
+### `GET /api/version`
+
+Returns the `id`, `hash` and `updatedAt` of the latest transaction. Use the hash to [send a transaction again safely](#send-a-transaction-again-safely).
+
 ### `GET /api/config` / `GET /api/config/:ref`
 
 List config records (types, fields, …) or fetch one by key, uid, or id.
@@ -149,6 +153,31 @@ When a value is not valid, nothing is saved. The response has HTTP `400` and lis
   ]
 }
 ```
+
+#### Send a transaction again safely
+
+When a response is lost, the client does not know if the transaction was saved. To make a second attempt safe, add two fields to the body:
+- `previous` — the `hash` from `GET /api/version`, read immediately before the first attempt.
+- `createdAt` — the current time as an ISO timestamp. It identifies your transaction.
+
+```json
+{
+  "previous": "<hash>",
+  "createdAt": "2026-12-28T10:00:00.000Z",
+  "records": [{ "type": "Task", "title": "Add dark mode" }]
+}
+```
+
+The server saves the transaction only when `previous` is still the latest hash. Otherwise it saves nothing and returns HTTP `409` with the key `version-mismatch`. `transaction` is the one that was saved directly after `previous`. It is absent when there is none.
+
+If the response is lost, send the same body again:
+- `201` — the first attempt was not saved. This one is.
+- `409`, and `transaction.createdAt` is yours — the first attempt was saved.
+- `409` with another transaction — your transaction was not saved.
+
+When your transaction was not saved, read the hash again and send the transaction with the new `previous`. Any transaction in the workspace changes the hash, also one that changes other records.
+
+If the first attempt was saved and then undone, a second attempt saves it again.
 
 ## Serving static files
 

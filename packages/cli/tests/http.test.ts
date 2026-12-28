@@ -194,6 +194,53 @@ describe("HTTP server", () => {
     });
   });
 
+  describe("POST /api/transactions with previous", () => {
+    type Saved = { id: number; hash: string; createdAt: string };
+
+    const getVersion = async () =>
+      (await (await fetch(`${BASE}/api/version`)).json()) as Saved;
+
+    const createUntitled = (previous: string, createdAt: string) =>
+      post("/api/transactions", {
+        previous,
+        createdAt,
+        records: [{ type: "Task", title: "Saved once" }],
+      });
+
+    it("transaction sent again after it was saved is refused and the saved one is returned", async () => {
+      const { hash } = await getVersion();
+      const createdAt = "2026-01-02T03:04:05.678Z";
+      const first = await createUntitled(hash, createdAt);
+      expect(first.status).toBe(201);
+      const saved = (await first.json()) as Saved;
+
+      const second = await createUntitled(hash, createdAt);
+
+      expect(second.status).toBe(409);
+      expect(await second.json()).toMatchObject({
+        key: "version-mismatch",
+        transaction: { hash: saved.hash, createdAt },
+      });
+      expect((await getVersion()).hash).toBe(saved.hash);
+    });
+
+    it("second of two simultaneous transactions based on the same version is refused", async () => {
+      const { hash, id } = await getVersion();
+      const responses = await Promise.all([
+        createUntitled(hash, "2026-01-02T03:04:06.000Z"),
+        createUntitled(hash, "2026-01-02T03:04:07.000Z"),
+      ]);
+      expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+      expect((await getVersion()).id).toBe(id + 1);
+    });
+
+    it("hash that is not in the history is rejected without a transaction", async () => {
+      const res = await createUntitled("unknown", "2026-01-02T03:04:08.000Z");
+      expect(res.status).toBe(409);
+      expect(await res.json()).not.toHaveProperty("transaction");
+    });
+  });
+
   describe("writes from web pages", () => {
     const FOREIGN_ORIGIN = "https://other-site.example";
 
