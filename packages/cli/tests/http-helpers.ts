@@ -45,6 +45,19 @@ export const waitForServer = async (
   );
 };
 
+export const readListeningUrl = (server: ChildProcess): Promise<URL> =>
+  new Promise((resolve, reject) => {
+    let output = "";
+    server.stderr?.on("data", (chunk) => {
+      output += chunk.toString();
+      const url = output.match(/Listening on (http:\S+)\s/)?.[1];
+      if (url) resolve(new URL(url));
+    });
+    server.once("close", () =>
+      reject(new Error(`HTTP server did not start:\n${output}`)),
+    );
+  });
+
 export const stopServer = async (
   server: ChildProcess | undefined,
 ): Promise<void> => {

@@ -1,16 +1,14 @@
-import { existsSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { resolve } from "node:path";
 import process from "node:process";
 import { fail, isErr, noop, ok, type ResultAsync } from "@binder/utils";
 import type { KnowledgeGraph, TransactionInput } from "@binder/repo";
-import {
-  type AppConfig,
-  BINDER_DIR,
-  CONFIG_FILE,
-  findBinderRoot,
-} from "./config.ts";
+import { type AppConfig, findBinderRoot } from "./config.ts";
 import { initializeFullRuntime, initializeMinimalRuntime } from "./runtime.ts";
 import type { LogLevel } from "./log.ts";
+import {
+  parseWorkspaceRoot,
+  requireWorkspaceAt,
+} from "./lib/workspace-root.ts";
 import { createStages, type Stages } from "./lib/stages.ts";
 import {
   type UpdateOutcome,
@@ -78,19 +76,15 @@ const resolveRoot = async (
   // whichever workspace the environment selects.
   if ("root" in options) {
     const { root, cwd } = options;
-    if (typeof root !== "string" || !isAbsolute(root))
-      return fail(
-        "invalid-workspace-root",
-        `Workspace root must be an absolute path, got ${JSON.stringify(root)}`,
-        { data: { root } },
-      );
+    const parsed = parseWorkspaceRoot(root);
+    if (isErr(parsed)) return parsed;
     if (cwd !== undefined)
       return fail(
         "invalid-workspace-root",
         "Pass either `root` or `cwd`, not both",
         { data: { root, cwd } },
       );
-    return ok(resolve(root));
+    return parsed;
   }
 
   const { cwd } = options;
@@ -127,13 +121,8 @@ export const openWorkspace = async (
 
   // The runtime creates log and data directories before it opens the repo, so
   // a wrong root must fail here to leave no files behind.
-  const configPath = join(root, BINDER_DIR, CONFIG_FILE);
-  if (!existsSync(configPath))
-    return fail(
-      "workspace-not-found",
-      `No Binder workspace at ${root} (missing ${configPath})`,
-      { data: { root, configPath } },
-    );
+  const presentResult = requireWorkspaceAt(root);
+  if (isErr(presentResult)) return presentResult;
 
   const minResult = await initializeMinimalRuntime({
     telemetryNotice: false,

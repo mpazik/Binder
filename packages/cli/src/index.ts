@@ -16,16 +16,15 @@ import { SearchCommand } from "./commands/search.ts";
 import { DevCommand } from "./commands/dev.ts";
 
 import { McpCommand } from "./commands/mcp.ts";
-import { HttpCommand } from "./commands/http.ts";
+import { HttpCommand, selectHttpRoot } from "./commands/http.ts";
 import { LspCommand } from "./commands/lsp.ts";
 import { LocateCommand } from "./commands/locate.ts";
 import { createRunCommand } from "./commands/run.ts";
 import { findBinderRoot, BINDER_DIR } from "./config.ts";
 import { findScript } from "./lib/scripts.ts";
 import { createUi, logo } from "./cli/ui.ts";
-import { findInvalidNumberArg } from "./cli/options.ts";
+import { findInvalidNumberArg, globalOptions } from "./cli/options.ts";
 import { BINDER_VERSION, isDevMode } from "./environment.ts";
-import { LOG_LEVELS } from "./log.ts";
 import { checkForUpdate } from "./lib/update-check.ts";
 import {
   formatHelpOutput,
@@ -99,27 +98,7 @@ let cli = yargs()
   .alias("version", "v")
   .completion("completion", "generate bash/zsh completion script")
   .exitProcess(false)
-  .option("cwd", {
-    describe: "working directory to run command in",
-    type: "string",
-    alias: "C",
-  })
-  .option("quiet", {
-    describe: "suppress status output; warnings and errors still print",
-    type: "boolean",
-    alias: "q",
-    default: false,
-  })
-  .option("print-logs", {
-    describe: "print logs to stderr",
-    type: "boolean",
-    default: false,
-  })
-  .option("log-level", {
-    describe: "log level",
-    type: "string",
-    choices: LOG_LEVELS,
-  })
+  .options(globalOptions)
   .usage(logo())
   .wrap(null)
   .command(InitCommand)
@@ -149,6 +128,20 @@ for (const plugin of [docsPlugin(), journalPlugin(), undoPlugin()]) {
     allCommands.push(cmd);
   }
 }
+
+// Plugin loading imports code from the workspace that contains the process
+// directory, so `http --root` must move there first.
+const httpRoot = selectHttpRoot(rawArgv);
+if (isErr(httpRoot)) {
+  ui.printError(httpRoot.error);
+  process.exit(httpRoot.error.key === "invalid-workspace-root" ? 2 : 1);
+}
+if (httpRoot.data !== undefined) {
+  process.chdir(httpRoot.data);
+  // Hooks and `server.ts` can call `openWorkspace()`, which reads this variable.
+  process.env.BINDER_WORKSPACE = httpRoot.data;
+}
+
 for (const cmd of await loadWorkspacePluginCommands()) {
   cli = cli.command(cmd);
   allCommands.push(cmd);

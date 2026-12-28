@@ -7,9 +7,34 @@ import {
 } from "@binder/repo";
 import { fail, ok, throwIfError, type Result } from "@binder/utils";
 import type { Argv } from "yargs";
+import { LOG_LEVELS } from "../log.ts";
 import { serializeFormats, serializeItemFormats } from "../utils/serialize.ts";
 import { isInteractive } from "./stdin.ts";
 import type { Ui } from "./ui.ts";
+
+export const globalOptions = {
+  cwd: {
+    describe: "working directory to run command in",
+    type: "string",
+    alias: "C",
+  },
+  quiet: {
+    describe: "suppress status output; warnings and errors still print",
+    type: "boolean",
+    alias: "q",
+    default: false,
+  },
+  "print-logs": {
+    describe: "print logs to stderr",
+    type: "boolean",
+    default: false,
+  },
+  "log-level": {
+    describe: "log level",
+    type: "string",
+    choices: LOG_LEVELS,
+  },
+} as const;
 
 // --- Namespace option ---
 

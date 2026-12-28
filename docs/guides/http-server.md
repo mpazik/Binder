@@ -21,9 +21,11 @@ Use it when you want a browser UI on top of binder, when an integration speaks H
 binder http              # http://127.0.0.1:4000
 binder http --port 8080
 binder http --host 0.0.0.0 --port 4000
+binder http --root /home/me/notes
 ```
 
 Flags:
+- `--root <path>` — serve the workspace at exactly this path. See [Selecting the workspace](#selecting-the-workspace)
 - `--port, -p` — port to bind (default `4000`). With `0`, the system selects a free port
 - `--host` — host to bind (default `127.0.0.1`)
 - `--static <dir>` — serve static files from `<dir>` instead of the built-in record browser
@@ -50,6 +52,14 @@ On `SIGINT` or `SIGTERM`, the server waits up to 5 seconds for active requests, 
 
 With `--idle-timeout`, the server stops in the same way and exits with code `0`. The time starts again when a request completes, and an active request never counts as idle. All requests count, also those without a valid token.
 
+### Selecting the workspace
+
+Without `--root`, the server uses the workspace of the current directory, or of its nearest parent directory that has one.
+
+When another program starts the server, use `--root`. The command then serves the workspace at that path, or exits with an error. It does not search parent directories, and it ignores the current directory and `BINDER_WORKSPACE`. Plugins, hooks and relative `--static` paths belong to the selected workspace.
+
+The path must be absolute. You cannot use `--root` together with `--cwd`.
+
 ## Authentication
 
 By default, the server accepts every request. With `--auth`, it generates a new token at each start and rejects requests that do not send it. The flag takes no value, so the token does not appear in the process list.
@@ -57,7 +67,7 @@ By default, the server accepts every request. With `--auth`, it generates a new 
 Use it when another program starts the server:
 
 ```bash
-binder http --auth --host 127.0.0.1 --port 0 --no-static --idle-timeout 10m
+binder http --root /home/me/notes --auth --host 127.0.0.1 --port 0 --no-static --idle-timeout 10m
 ```
 
 With `--idle-timeout`, no server stays behind if the other program crashes. That program must start the server again when it has stopped, and use the new URL and token.

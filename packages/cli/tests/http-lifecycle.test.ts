@@ -8,20 +8,7 @@ import {
   spawnBinder,
   teardownWorkspace,
 } from "./setup.ts";
-import { stopServer } from "./http-helpers.ts";
-
-const readListeningUrl = (server: ChildProcess): Promise<URL> =>
-  new Promise((resolve, reject) => {
-    let output = "";
-    server.stderr?.on("data", (chunk) => {
-      output += chunk.toString();
-      const url = output.match(/Listening on (http:\S+)\s/)?.[1];
-      if (url) resolve(new URL(url));
-    });
-    server.once("close", () =>
-      reject(new Error(`HTTP server did not start:\n${output}`)),
-    );
-  });
+import { readListeningUrl, stopServer } from "./http-helpers.ts";
 
 describe("HTTP server lifecycle", () => {
   let dir: string;
