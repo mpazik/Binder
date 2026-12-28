@@ -11,8 +11,8 @@ import { BINDER_DIR } from "./config.ts";
 import type { AppConfig } from "./config.ts";
 import type { RuntimeContextWithDb, RuntimeContext } from "./runtime.ts";
 import type { TelemetryState } from "./telemetry.ts";
-import { createNavigationCache } from "./document/navigation.ts";
-import { createViewCache } from "./document/view-entity.ts";
+import { createNavigationLoader } from "./document/navigation.ts";
+import { createViewLoader } from "./document/view-entity.ts";
 import { journalPlugin } from "./plugins/journal/index.ts";
 import { undoRepoPlugin } from "./plugins/undo/register.ts";
 import { docsPlugin } from "./plugins/docs/index.ts";
@@ -97,8 +97,7 @@ export const createMockRuntimeContextWithDb =
       configSchema: cliConfigSchema,
     });
 
-    const navigationCache = createNavigationCache(kg);
-    const viewCache = createViewCache(kg);
+    const views = createViewLoader(kg);
 
     // Mirror runtime plugin ordering and the Repo fields used by plugins.
     const pluginRepo = new Proxy(kg, {
@@ -114,18 +113,14 @@ export const createMockRuntimeContextWithDb =
       context: () => ({
         ...context,
         db,
-        views: () => viewCache.load(),
-        invalidateCaches: () => {
-          navigationCache.invalidate();
-          viewCache.invalidate();
-        },
+        views,
       }),
     }).register?.({ repo: pluginRepo });
     return {
       ...context,
       db,
       kg,
-      nav: navigationCache.load,
-      views: viewCache.load,
+      nav: createNavigationLoader(kg),
+      views,
     };
   };

@@ -36,10 +36,10 @@ import { createRealFileSystem, type FileSystem } from "./lib/filesystem.ts";
 import { createLogger, type Logger, type LogLevel } from "./log.ts";
 import { isDevMode } from "./environment.ts";
 import {
-  createNavigationCache,
+  createNavigationLoader,
   type NavigationLoader,
 } from "./document/navigation.ts";
-import { createViewCache, type ViewLoader } from "./document/view-entity.ts";
+import { createViewLoader, type ViewLoader } from "./document/view-entity.ts";
 import { journalPlugin } from "./plugins/journal/index.ts";
 import { undoRepoPlugin } from "./plugins/undo/register.ts";
 import { docsPlugin } from "./plugins/docs/index.ts";
@@ -276,18 +276,14 @@ export const initializeDbRuntime = async (
       // Registered after journal and undo: onCommit/onRollback handlers fire
       // in registration order, so the log is reconciled before docs render.
       docsPlugin({
-        // Lazy — db and caches are assigned after openRepo returns; the
+        // Lazy — db and views are assigned after openRepo returns; the
         // handler only fires on commit/rollback, well after init.
         context: () => ({
           fs,
           log,
           config,
           db,
-          views: () => viewCache.load(),
-          invalidateCaches: () => {
-            navigationCache.invalidate();
-            viewCache.invalidate();
-          },
+          views,
           onFilesUpdated: callbacks?.onFilesUpdated,
           onFilesDiverged:
             callbacks?.onFilesDiverged ??
@@ -308,16 +304,15 @@ export const initializeDbRuntime = async (
   const db: DatabaseCli = repo.db as DatabaseCli;
   const kg: KnowledgeGraph = repo as KnowledgeGraph;
 
-  const navigationCache = createNavigationCache(kg);
-  const viewCache = createViewCache(kg);
+  const views = createViewLoader(kg);
 
   return ok({
     runtime: {
       ...context,
       kg,
       db,
-      nav: navigationCache.load,
-      views: viewCache.load,
+      nav: createNavigationLoader(kg),
+      views,
     },
     close: () => repo.close(),
   });

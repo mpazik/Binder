@@ -48,6 +48,7 @@ import {
   saveSnapshot,
   type SnapshotMode,
 } from "../lib/snapshot.ts";
+import { createVersionedCache } from "../lib/versioned-cache.ts";
 import { BINDER_VERSION } from "../environment.ts";
 import type { FileSystem } from "../lib/filesystem.ts";
 import { BINDER_DIR, type ConfigPaths } from "../config.ts";
@@ -829,33 +830,12 @@ export const findEntityLocation = async (
 export type NavigationLoader = (
   namespace?: NamespaceEditable,
 ) => ResultAsync<NavigationItem[]>;
-export type NavigationCache = {
-  load: NavigationLoader;
-  invalidate: () => void;
-};
 
-export const createNavigationCache = (
+export const createNavigationLoader = (
   kg: ReadonlyKnowledgeGraph,
-): NavigationCache => {
-  const cache: Record<NamespaceEditable, NavigationItem[] | null> = {
-    record: null,
-    config: null,
-  };
+): NavigationLoader => {
+  const cache = createVersionedCache<NavigationItem[]>(kg);
 
-  return {
-    load: async (namespace = "record") => {
-      const cached = cache[namespace];
-      if (cached) return ok(cached);
-
-      const result = await loadNavigation(kg, namespace);
-      if (isErr(result)) return result;
-
-      cache[namespace] = result.data;
-      return result;
-    },
-    invalidate: () => {
-      // config navigation items are hardcoded
-      cache.record = null;
-    },
-  };
+  return (namespace = "record") =>
+    cache.get(namespace, () => loadNavigation(kg, namespace));
 };

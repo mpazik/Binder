@@ -81,6 +81,8 @@ export const createWorkspaceManager = (
       rootPath,
       {
         onFilesUpdated: async (relativePaths: string[]) => {
+          // The contexts also depend on snapshot metadata, which the render
+          // writes after the commit that changed the graph version.
           entityContextCache.invalidateAll();
           const absolutePaths = relativePaths.map((path) =>
             resolveRelativePath(path, runtime.config.paths),

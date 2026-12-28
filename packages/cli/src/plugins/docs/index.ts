@@ -1,11 +1,5 @@
-import {
-  err,
-  isErr,
-  isObjectEmpty,
-  okVoid,
-  type ResultAsync,
-} from "@binder/utils";
-import type { KnowledgeGraph, Transaction } from "@binder/repo";
+import { err, isErr, okVoid, type ResultAsync } from "@binder/utils";
+import type { KnowledgeGraph } from "@binder/repo";
 import type { BinderCliPlugin } from "../../cli-plugin.ts";
 import {
   createDivergedError,
@@ -16,7 +10,7 @@ import { DocsCommand } from "./commands.ts";
 
 /**
  * Runtime context the docs plugin needs to render. Injected lazily by the
- * caller (runtime.ts) because views cache, db, and logger are constructed
+ * caller (runtime.ts) because the views loader, db, and logger are constructed
  * after `openRepo` returns, while plugins register during it. The getter is
  * only invoked when a transaction commits or rolls back, well after init.
  */
@@ -28,8 +22,6 @@ export type DocsPluginContext = Omit<RenderDocsCtx, "kg" | "force"> & {
    * deleted because their content is not in the knowledge graph.
    */
   onFilesDiverged?: (paths: string[]) => void;
-  /** Invalidates nav/view caches; called before render when configs change. */
-  invalidateCaches?: () => void;
 };
 
 // Writer-side render: re-renders docs after each committed transaction or
@@ -47,14 +39,8 @@ export const docsPlugin = (options?: {
     // for command listing) there is nothing to render with.
     if (!getContext) return;
 
-    const renderAndNotify = async (
-      configsChanged: boolean,
-    ): ResultAsync<void> => {
+    const renderAndNotify = async (): ResultAsync<void> => {
       const ctx = getContext();
-      // Render reads views through the cache; invalidate before rendering so
-      // config changes (views, navigation) take effect immediately.
-      if (configsChanged) ctx.invalidateCaches?.();
-
       const renderResult = await renderDocs({
         ...ctx,
         kg: repo as KnowledgeGraph,
@@ -72,17 +58,8 @@ export const docsPlugin = (options?: {
         : okVoid;
     };
 
-    repo.onCommit(
-      undefined,
-      (tx) => renderAndNotify(!isObjectEmpty(tx.configs)),
-      "docs",
-    );
-    repo.onRollback(
-      undefined,
-      (transactions: Transaction[]) =>
-        renderAndNotify(transactions.some((tx) => !isObjectEmpty(tx.configs))),
-      "docs",
-    );
+    repo.onCommit(undefined, renderAndNotify, "docs");
+    repo.onRollback(undefined, renderAndNotify, "docs");
   },
   commands: [DocsCommand],
   // dispose: no-op. Subscriptions cleaned up on repo close.

@@ -21,7 +21,7 @@ import {
 } from "../../lib/filesystem.mock.ts";
 import { mockConfig, mockLog } from "../../runtime.mock.ts";
 import { cliConfigSchema } from "../../cli-config-schema.ts";
-import { createViewCache } from "../../document/view-entity.ts";
+import { createViewLoader } from "../../document/view-entity.ts";
 import {
   mockStatusNavConfigInput,
   mockTaskStatusViewEntity,
@@ -66,7 +66,7 @@ describe("docsPlugin", () => {
       }),
     );
 
-    const viewCache = createViewCache(kg);
+    const views = createViewLoader(kg);
 
     // Mirrors runtime.ts wiring: journal subscribed first, docs second.
     kg.onCommit(
@@ -84,11 +84,7 @@ describe("docsPlugin", () => {
           fs,
           log: mockLog,
           config: mockConfig,
-          views: () => viewCache.load(),
-          invalidateCaches: () => {
-            events.push("docs:invalidate");
-            viewCache.invalidate();
-          },
+          views,
           onFilesUpdated: (paths) => {
             updatedPaths.push(paths);
           },
@@ -168,36 +164,26 @@ describe("docsPlugin", () => {
     });
   });
 
-  describe("cache invalidation", () => {
-    it("skips cache invalidation for record-only transactions", async () => {
-      throwIfError(await updateTaskTitle("No config change"));
-
-      expect(events).not.toContain("docs:invalidate");
-    });
-
-    it("invalidates view caches before render on config-changing transactions", async () => {
+  describe("view template changes", () => {
+    it("renders the new template in the commit that changes it", async () => {
       throwIfError(await updateTaskTitle("Warm cache"));
 
       // Change the view template; the same-process render must pick it up.
       throwIfError(await setViewTemplate("# {title}\n\nTEMPLATE CHANGED\n"));
 
-      expect(events).toContain("docs:invalidate");
       expect(await readTaskFile()).toContain("TEMPLATE CHANGED");
     });
 
-    it("invalidates caches on rollback of a config-changing transaction", async () => {
+    it("renders the original template after a rollback", async () => {
       throwIfError(await updateTaskTitle("Warm cache"));
       // Commit a view-template change, then roll it back.
       throwIfError(
         await setViewTemplate("# {title}\n\nROLLED BACK TEMPLATE\n"),
       );
       expect(await readTaskFile()).toContain("ROLLED BACK TEMPLATE");
-      events.length = 0;
 
       throwIfError(await kg.rollback(1));
 
-      expect(events).toContain("docs:invalidate");
-      // Render uses the original template again after invalidation.
       expect(await readTaskFile()).not.toContain("ROLLED BACK TEMPLATE");
     });
   });

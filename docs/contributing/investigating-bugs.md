@@ -131,11 +131,12 @@ If sync works from the CLI (`bun run dev docs sync`) but not from the LSP, the i
 
 ### Caches
 
-The LSP maintains two caches per workspace:
-- **Document cache**: parsed AST (YAML or Markdown) keyed by URI and version. Invalidated when a document changes.
-- **Entity context cache**: fetched entity data for each document. Invalidated when a document changes or after a transaction commits.
+The LSP uses these caches per workspace:
+- **Document cache**: parsed AST (YAML or Markdown) keyed by URI and document version. Cleared when the document closes.
+- **Entity context cache**: fetched entity data for each document. Also cleared when a commit re-renders files.
+- **Record schema, navigation, and views**: shared with every other long-lived process, such as the HTTP server.
 
-Stale cache entries can cause diagnostics, completions, or hovers to show outdated data. Cache invalidation is logged at debug level in `lsp.log`.
+All caches except the document cache store the hash of the graph version they were loaded at. Each read compares it with the current version in the database and reloads after any commit or rollback, including one from another process. Direct SQL edits do not change the version, so restart the process after them.
 
 ### Testing without an editor
 

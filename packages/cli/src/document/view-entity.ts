@@ -18,6 +18,7 @@ import {
 } from "@binder/utils";
 import { visit } from "unist-util-visit";
 import { type ViewFormat } from "../cli-config-schema.ts";
+import { createVersionedCache } from "../lib/versioned-cache.ts";
 import {
   extractFieldPathsFromAst,
   parseView,
@@ -249,26 +250,9 @@ export const loadViews = async (kg: KnowledgeGraph): ResultAsync<Views> => {
 };
 
 export type ViewLoader = () => ResultAsync<Views>;
-export type ViewCache = {
-  load: ViewLoader;
-  invalidate: () => void;
-};
 
-export const createViewCache = (kg: KnowledgeGraph): ViewCache => {
-  let cache: Views | null = null;
+export const createViewLoader = (kg: KnowledgeGraph): ViewLoader => {
+  const cache = createVersionedCache<Views>(kg);
 
-  return {
-    load: async () => {
-      if (cache) return ok(cache);
-
-      const result = await loadViews(kg);
-      if (isErr(result)) return result;
-
-      cache = result.data;
-      return result;
-    },
-    invalidate: () => {
-      cache = null;
-    },
-  };
+  return () => cache.get("views", () => loadViews(kg));
 };

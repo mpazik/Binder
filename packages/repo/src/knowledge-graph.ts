@@ -9,7 +9,6 @@ import {
   type Result,
   type ResultAsync,
   tryCatch,
-  isObjectNonEmpty,
   wrapError,
 } from "@binder/utils";
 import { and, asc, desc, inArray, sql } from "drizzle-orm";
@@ -35,6 +34,7 @@ import {
   type RecordRef,
   type RecordSchema,
   type Transaction,
+  type TransactionHash,
   type TransactionId,
   type TransactionInput,
   type TransactionRef,
@@ -274,11 +274,21 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
     options?.configSchema,
   ) as ConfigSchemaExtended<C>;
 
-  let recordSchemaCache: RecordSchema | null = null;
+  // Other processes can commit to the same database, so the cached schema is
+  // valid only while the graph head has the hash it was loaded at.
+  let recordSchemaCache: {
+    hash: TransactionHash;
+    schema: RecordSchema;
+  } | null = null;
 
   const loadRecordSchema = async (
     tx: DbTransaction,
   ): ResultAsync<RecordSchema> => {
+    const versionResult = await getVersion(tx);
+    if (isErr(versionResult)) return versionResult;
+    const { hash } = versionResult.data;
+    if (recordSchemaCache?.hash === hash) return ok(recordSchemaCache.schema);
+
     const configsResult = await tryCatch(
       tx
         .select()
@@ -305,14 +315,13 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
       },
     );
 
-    recordSchemaCache = schema;
+    recordSchemaCache = { hash, schema };
     return ok(schema);
   };
 
-  const getRecordSchema = async (): ResultAsync<RecordSchema> => {
-    if (recordSchemaCache !== null) return ok(recordSchemaCache);
-    return db.transaction(loadRecordSchema);
-  };
+  const getRecordSchema = async (): ResultAsync<RecordSchema> =>
+    db.transaction(loadRecordSchema);
+
   const getSchema = async <N extends Namespace>(
     namespace: N,
   ): ResultAsync<NamespaceSchema<N>> => {
@@ -470,10 +479,6 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
 
           const applyResult = await applyAndSaveTransaction(tx, transaction);
           if (isErr(applyResult)) return applyResult;
-
-          if (isObjectNonEmpty(transaction.configs)) {
-            recordSchemaCache = null;
-          }
 
           if (callbacks?.beforeCommit) {
             const commitResult = await callbacks.beforeCommit(transaction);
@@ -674,8 +679,8 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
     version: () => db.transaction((tx) => getVersion(tx)),
     update: (input: TransactionInput, updateOptions?: UpdateOptions) =>
       prepareApplyAndNotify(async (tx) => {
-        // Always reload inside the reserved write transaction. A cached schema
-        // may be stale after another process commits config changes.
+        // Load inside the reserved write transaction, so that no other process
+        // can change the schema before this commit.
         const recordSchemaResult = await loadRecordSchema(tx);
         if (isErr(recordSchemaResult)) return recordSchemaResult;
 
@@ -724,8 +729,6 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
         // error. Return one so that nothing is committed.
         return fail("process-rollback", "Discard processed transactions");
       });
-      // loadRecordSchema caches the uncommitted schema. Drop it.
-      recordSchemaCache = null;
       if (transactions.length === inputs.length) return ok(transactions);
       return outcome;
     },
@@ -737,8 +740,6 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
           const versionResult = await getVersion(dbTx);
           if (isErr(versionResult)) return versionResult;
           const txId = version ?? versionResult.data.id;
-
-          recordSchemaCache = null;
 
           return rollbackTransaction(dbTx, count, txId);
         },

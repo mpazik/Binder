@@ -13,6 +13,7 @@ import { getTypeFromFilters, interpolateQueryParams } from "../utils/query.ts";
 import type { NavigationItem } from "../document/navigation.ts";
 import type { DatabaseCli } from "../db";
 import { getSnapshotEntityUid } from "../lib/snapshot.ts";
+import { createVersionedCache } from "../lib/versioned-cache.ts";
 import type { RuntimeContextWithDb } from "../runtime.ts";
 
 export type DocumentEntityContext =
@@ -102,67 +103,29 @@ export type EntityContextCache = {
     navigationItem: NavigationItem,
     content?: string,
   ) => ResultAsync<DocumentEntityContext>;
-  invalidate: (uri: string) => void;
   invalidateAll: () => void;
-  getStats: () => { size: number; hits: number; misses: number };
 };
 
-export type EntityContextCacheCtx = Pick<
-  RuntimeContextWithDb,
-  "log" | "kg" | "db"
->;
+export type EntityContextCacheCtx = Pick<RuntimeContextWithDb, "kg" | "db">;
 
 export const createEntityContextCache = (
   ctx: EntityContextCacheCtx,
 ): EntityContextCache => {
-  const { log, kg, db } = ctx;
-  const cache = new Map<string, DocumentEntityContext>();
-  let hits = 0;
-  let misses = 0;
+  const { kg, db } = ctx;
+  const cache = createVersionedCache<DocumentEntityContext>(kg);
 
   return {
-    get: async (schema, uri, navigationItem, content) => {
-      const cached = cache.get(uri);
-      if (cached) {
-        hits++;
-        return ok(cached);
-      }
-
-      misses++;
-
-      const filePath = uri.replace(/^file:\/\//, "");
-      const contextResult = await fetchEntityContext(
-        kg,
-        db,
-        schema,
-        navigationItem,
-        filePath,
-        content,
-      );
-
-      if (isErr(contextResult)) return contextResult;
-
-      cache.set(uri, contextResult.data);
-      return ok(contextResult.data);
-    },
-    invalidate: (uri: string): void => {
-      if (cache.delete(uri)) {
-        log.debug("Entity context cache invalidated", { uri });
-      }
-    },
-    invalidateAll: (): void => {
-      const size = cache.size;
-      if (size > 0) {
-        cache.clear();
-        log.debug("Entity context cache invalidated all", {
-          entriesRemoved: size,
-        });
-      }
-    },
-    getStats: () => ({
-      size: cache.size,
-      hits,
-      misses,
-    }),
+    get: (schema, uri, navigationItem, content) =>
+      cache.get(uri, () =>
+        fetchEntityContext(
+          kg,
+          db,
+          schema,
+          navigationItem,
+          uri.replace(/^file:\/\//, ""),
+          content,
+        ),
+      ),
+    invalidateAll: cache.clear,
   };
 };
