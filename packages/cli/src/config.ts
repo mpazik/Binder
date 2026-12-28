@@ -54,6 +54,16 @@ export const llmConfigSchema = z
 export type LlmModelRef = z.infer<typeof llmModelRefSchema>;
 export type LlmConfig = z.infer<typeof llmConfigSchema>;
 
+const httpConfigSchema = z
+  .object({
+    port: z.number().int().min(0).max(65_535).optional(),
+    host: z.string().min(1).optional(),
+    static: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type HttpConfig = z.infer<typeof httpConfigSchema>;
+
 /** Complete schema for the CLI's global config file. Extends core. */
 export const cliGlobalConfigSchema = CoreConfigSchema.extend({
   logLevel: z.enum(LOG_LEVELS).optional(),
@@ -77,6 +87,7 @@ export const cliWorkspaceConfigSchema = CoreConfigSchema.extend({
     })
     .optional(),
   llm: llmConfigSchema.optional(),
+  http: httpConfigSchema.optional(),
 });
 
 export type UserConfig = z.infer<typeof cliWorkspaceConfigSchema>;
@@ -123,6 +134,7 @@ export type AppConfig = {
     rules?: Record<string, "error" | "warning" | "info" | "hint" | "off">;
   };
   llm?: LlmConfig;
+  http?: HttpConfig;
   // Passed through to `openRepo` so config-declared hooks/plugins actually run.
   hooks?: CoreConfig["hooks"];
   plugins?: CoreConfig["plugins"];
@@ -206,6 +218,7 @@ export const loadWorkspaceConfig = async (
     author,
     logLevel,
     llm,
+    http,
     hooks,
     plugins,
   } = loaded;
@@ -226,6 +239,7 @@ export const loadWorkspaceConfig = async (
     exclude: mergedExclude,
     validation,
     llm: mergedLlm,
+    http,
     hooks,
     plugins,
   });

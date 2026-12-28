@@ -1,7 +1,33 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "bun:test";
-import { mergeLlmConfig, resolveLlmConfig } from "./config.ts";
+import { throwIfError } from "@binder/utils";
+import {
+  BINDER_DIR,
+  CONFIG_FILE,
+  loadWorkspaceConfig,
+  mergeLlmConfig,
+  resolveLlmConfig,
+} from "./config.ts";
 
 describe("config", () => {
+  it("workspace with its own server address and static directory keeps them", async () => {
+    const root = await mkdtemp(join(tmpdir(), "binder-config-"));
+    await mkdir(join(root, BINDER_DIR));
+    await writeFile(
+      join(root, BINDER_DIR, CONFIG_FILE),
+      "http:\n  port: 0\n  host: localhost\n  static: ./public\n",
+    );
+    const result = await loadWorkspaceConfig(root, {});
+    await rm(root, { recursive: true });
+    expect(throwIfError(result).http).toEqual({
+      port: 0,
+      host: "localhost",
+      static: "./public",
+    });
+  });
+
   describe("mergeLlmConfig", () => {
     it("returns undefined when both inputs are undefined", () => {
       expect(mergeLlmConfig(undefined, undefined)).toBeUndefined();

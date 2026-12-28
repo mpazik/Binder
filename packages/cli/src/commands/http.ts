@@ -94,11 +94,8 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
       : parseIdleTimeout(args.idleTimeout);
   if (isErr(idleTimeout)) return idleTimeout;
 
-  const userConfig = (config as Record<string, unknown>).http as
-    { port?: number; host?: string; static?: string } | undefined;
-
-  const port = args.port ?? userConfig?.port ?? DEFAULT_PORT;
-  const host = args.host ?? userConfig?.host ?? DEFAULT_HOST;
+  const port = args.port ?? config.http?.port ?? DEFAULT_PORT;
+  const host = args.host ?? config.http?.host ?? DEFAULT_HOST;
 
   // Resolve static dir:
   //   --no-static  → null (disabled)
@@ -111,8 +108,8 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
     staticDir = null;
   } else if (args.static) {
     staticDir = resolve(config.paths.root, args.static);
-  } else if (userConfig?.static) {
-    staticDir = resolve(config.paths.root, userConfig.static);
+  } else if (config.http?.static) {
+    staticDir = resolve(config.paths.root, config.http.static);
   } else {
     staticDir = undefined; // fall back to built-in inside startHttpServer
   }
