@@ -2,7 +2,7 @@
 
 Headless React editors for Binder fields, records and transactions.
 
-Status: the package is private and has no build yet. Only this repository can import it. A data source for `binder http` is planned.
+Status: the package is private and has no build yet. Only this repository can import it. The record browser of `binder http` uses it.
 
 ## Edit a transaction
 
@@ -36,7 +36,11 @@ Use `useTransactionEditor` for your own layout. `RecordEditor` edits one draft t
 
 ### Data source
 
-A `DataSource` connects the editor to a backend with four functions: `getRecordSchema`, `fetchEntity`, `search` and `transact`. The backend sets the author. This one uses a `KnowledgeGraph` directly:
+A `DataSource` connects the editor to a backend with four functions: `getRecordSchema`, `fetchEntity`, `search` and `transact`. The backend sets the author.
+
+For `binder http`, use `createHttpDataSource()`. It calls the server that served the page. To call another server, pass its URL, such as `createHttpDataSource("http://127.0.0.1:4000")`. That server must allow requests from other origins.
+
+This one uses a `KnowledgeGraph` directly:
 
 ```ts
 const dataSource: DataSource = {
@@ -82,6 +86,7 @@ Each component has a hook with the same name, such as `useTextEditor` for `TextE
 - **`ChoiceEditor`:** `option` and `boolean`.
 - **`RelationEditor`:** `relation`.
 - **`MultiChoiceEditor`:** `option` with `allowMultiple` and up to seven options, as checkboxes.
+- **`TagEditor`:** `plaintext` with `allowMultiple` and the `identifier` format, as tags. The typed text is part of the value. Enter turns it into a tag.
 - **`ListEditor`:** any other field with `allowMultiple`, as rows that the user can reorder.
 
 Date and time fields show local time and store UTC.

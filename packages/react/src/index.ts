@@ -38,6 +38,7 @@ export {
 export { TagEditor, type TagEditorState, useTagEditor } from "./tag-editor.tsx";
 export { validateField } from "./validate-field.ts";
 export type { DataSource, TransactionProposal } from "./data-source.ts";
+export { createHttpDataSource } from "./http-data-source.ts";
 export {
   createRecordDraft,
   type DraftField,

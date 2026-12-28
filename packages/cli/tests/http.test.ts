@@ -1,5 +1,8 @@
 import { type ChildProcess } from "node:child_process";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
+import { createHttpDataSource } from "@binder.do/react";
+import type { EntityRef } from "@binder/repo";
+import { isErr, throwIfError } from "@binder/utils";
 import { setupWorkspace, spawnBinder, teardownWorkspace } from "./setup.ts";
 import { stopServer, waitForServer } from "./http-helpers.ts";
 const PORT = 17_007;
@@ -151,6 +154,90 @@ describe("HTTP server", () => {
       const res = await post("/api/transactions", "not an object");
       expect(res.status).toBe(400);
     });
+
+    it("unknown option is rejected with the name of its field", async () => {
+      const res = await post("/api/transactions", {
+        records: [{ key: "http-created", status: "unknown" }],
+      });
+      expect(res.status).toBe(400);
+      expect(await res.json()).toMatchObject({
+        key: "changeset-input-process-failed",
+        errors: [{ index: 0, field: "status" }],
+      });
+    });
+  });
+
+  describe("POST /api/records/search", () => {
+    it("query with an unknown filter operator is rejected", async () => {
+      const res = await post("/api/records/search", {
+        filters: { type: { op: "unknown", value: "Task" } },
+      });
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe("data source of @binder.do/react", () => {
+    const source = createHttpDataSource(BASE);
+    const fetchByKey = async (key: string) =>
+      throwIfError(await source.fetchEntity(key as EntityRef));
+
+    it("record schema contains a type defined in the workspace", async () => {
+      const schema = throwIfError(await source.getRecordSchema());
+      expect(Object.keys(schema.types)).toContain("Task");
+    });
+
+    it("text search limited to two record types finds a matching task", async () => {
+      const { items } = throwIfError(
+        await source.search({
+          filters: {
+            type: { op: "in", value: ["Task", "Project"] },
+            $text: "authentication",
+          },
+        }),
+      );
+      expect(items.map(({ key }) => key)).toContain("task-implement-user-auth");
+    });
+
+    it("task fetched by key or UID links to its project by UID", async () => {
+      const task = await fetchByKey("task-implement-auth");
+      const project = await fetchByKey("project-binder-system");
+      expect({
+        link: task.project,
+        byUid: throwIfError(await source.fetchEntity(task.uid as EntityRef)),
+      }).toEqual({ link: project.uid, byUid: task });
+    });
+
+    it("record that does not exist is not found", async () => {
+      const result = await source.fetchEntity("no-such-record" as EntityRef);
+      expect(isErr(result) && result.error.key).toBe("entity-not-found");
+    });
+
+    it("new record can be fetched after its transaction", async () => {
+      throwIfError(
+        await source.transact({
+          records: [{ type: "Task", key: "from-react", title: "From React" }],
+        }),
+      );
+      expect((await fetchByKey("from-react")).title).toBe("From React");
+    });
+
+    it("transaction with one invalid record is rejected with its position and field", async () => {
+      const result = await source.transact({
+        records: [
+          { key: "from-react", title: "Changed" },
+          { key: "http-created", status: "unknown" },
+        ],
+      });
+      expect(isErr(result) && result.error.data).toMatchObject({
+        errors: [{ index: 1, field: "status" }],
+      });
+    });
+
+    it("request to a server that is not running fails as unreachable", async () => {
+      const offline = createHttpDataSource("http://127.0.0.1:1");
+      const result = await offline.getRecordSchema();
+      expect(isErr(result) && result.error.key).toBe("http-unreachable");
+    });
   });
 
   describe("GET / (built-in record browser)", () => {
@@ -161,6 +248,12 @@ describe("HTTP server", () => {
       const html = await res.text();
       expect(html).toContain("<title>Binder</title>");
       expect(html).toContain('src="/app.js"');
+    });
+
+    it("script of the record browser includes the transaction editor", async () => {
+      const res = await fetch(`${BASE}/app.js`);
+      expect(res.headers.get("content-type")).toContain("javascript");
+      expect(await res.text()).toContain("transaction-record");
     });
   });
 });

@@ -70,6 +70,7 @@ export const RESERVED_PATHS = [
   "/api/config",
   "/api/config/:ref",
   "/api/records",
+  "/api/records/search",
   "/api/records/:ref",
   "/api/transactions",
 ];

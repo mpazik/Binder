@@ -20,16 +20,18 @@
       <div id="list-pane">
         <div id="search-wrap">
           <input id="search" type="search" placeholder="Search records…" />
+          <button id="new-record" type="button" disabled>New</button>
         </div>
         <div id="filter-wrap"></div>
         <div id="record-list"><div class="loading">Select a type</div></div>
       </div>
       <div id="detail-pane">
-        <div id="detail-empty">Select a record</div>
-        <div id="detail-content" style="display: none"></div>
+        <div id="detail-header"></div>
+        <div id="detail-status" role="status" tabindex="-1"></div>
+        <div id="detail-content"></div>
       </div>
     </div>
 
-    <script src="/app.js"></script>
+    <script type="module" src="/app.js"></script>
   </body>
 </html>

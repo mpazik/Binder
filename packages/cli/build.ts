@@ -99,10 +99,14 @@ cpSync(blueprintsSource, blueprintsTarget, { recursive: true });
 
 console.log(`✓ Copied blueprints to dist/blueprints`);
 
-const publicSource = join(import.meta.dir, "src/http/public");
-const publicTarget = join(import.meta.dir, "dist/public");
+const { buildRecordBrowser } = await import("./src/http/record-browser.bun.ts");
 
-mkdirSync(publicTarget, { recursive: true });
-cpSync(publicSource, publicTarget, { recursive: true });
+const browserResult = await buildRecordBrowser(
+  join(import.meta.dir, "dist/public"),
+);
+if (browserResult.error) {
+  console.error("Record browser build failed:", browserResult.error);
+  process.exit(1);
+}
 
-console.log(`✓ Copied public dir to dist/public`);
+console.log(`✓ Built record browser to dist/public`);

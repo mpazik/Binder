@@ -48,7 +48,7 @@ On `SIGINT` or `SIGTERM`, the server waits up to 5 seconds for active requests, 
 
 ## JSON API
 
-All endpoints return JSON. Errors are `{ "error": "<message>" }` with an appropriate HTTP status.
+All endpoints return JSON. Errors are `{ "error": "<message>" }` with an HTTP error status. An error from the knowledge graph also has a `key`, such as `entity-not-found`.
 
 ### `GET /api/schema`
 
@@ -66,6 +66,16 @@ Query records. Reserved query params: `limit`, `after`, `before`, `orderBy` (com
 curl 'http://127.0.0.1:4000/api/records?type=Task&status=active&limit=20'
 ```
 
+### `POST /api/records/search`
+
+Query records with the full query format: `filters` with operators, `includes`, `orderBy` and `pagination`. Relation values are UIDs, as they are stored.
+
+```bash
+curl -X POST http://127.0.0.1:4000/api/records/search \
+  -H 'Content-Type: application/json' \
+  -d '{"filters":{"type":{"op":"in","value":["Task","Project"]},"$text":"login"},"pagination":{"limit":20}}'
+```
+
 ### `GET /api/records/:ref`
 
 Fetch a record by key, uid, or id. Relation values are formatted as keys so the UI can render them as links.
@@ -81,6 +91,18 @@ curl -X POST http://127.0.0.1:4000/api/transactions \
 ```
 
 Returns the transaction result with changesets and HTTP `201`.
+
+When a value is not valid, nothing is saved. The response has HTTP `400` and lists the `errors`. `index` is the position of the record in the request:
+
+```json
+{
+  "error": "failed creating changeset",
+  "key": "changeset-input-process-failed",
+  "errors": [
+    { "index": 0, "namespace": "record", "field": "status", "message": "..." }
+  ]
+}
+```
 
 ## Serving static files
 

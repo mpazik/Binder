@@ -1,14 +1,24 @@
 import { join, relative } from "path";
 import { Hono } from "hono";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { isErr, tryCatch, type ResultAsync } from "@binder/utils";
-import { FiltersSchema, TransactionInputSchema } from "@binder/repo";
+import {
+  type ErrorObject,
+  isErr,
+  tryCatch,
+  type ResultAsync,
+} from "@binder/utils";
+import {
+  FiltersSchema,
+  QueryParamsSchema,
+  TransactionInputSchema,
+} from "@binder/repo";
 import type { KnowledgeGraph } from "@binder/repo";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { formatReferences } from "../lib/reference.ts";
 import type { Logger } from "../log.ts";
 import type { AppConfig } from "../config.ts";
 import type { FileSystem } from "../lib/filesystem.ts";
+import { getRecordBrowserDir } from "./record-browser.bun.ts";
 import { listen, type HttpListener } from "./listen.ts";
 import {
   DEFAULT_SERVER_FILES,
@@ -20,7 +30,7 @@ export type HttpServerConfig = {
   port: number;
   host: string;
   /**
-   * undefined = use built-in public dir
+   * undefined = use the built-in record browser
    * null      = disable static serving entirely
    * string    = serve from this path (warn if missing)
    */
@@ -34,15 +44,36 @@ export type HttpServerDeps = {
   fs: FileSystem;
 };
 
-const BUILTIN_PUBLIC_DIR = new URL("./public", import.meta.url).pathname;
-
 const RESERVED_QUERY_PARAMS = new Set(["limit", "after", "before", "orderBy"]);
 
+type JsonContext = {
+  json: (obj: unknown, status: ContentfulStatusCode) => Response;
+};
+
 const jsonError = (
-  c: { json: (obj: unknown, status: ContentfulStatusCode) => Response },
+  c: JsonContext,
   status: ContentfulStatusCode,
   message: string,
 ) => c.json({ error: message }, status);
+
+const getValidationErrors = (error: ErrorObject): unknown[] | undefined => {
+  const errors = (error.data as { errors?: unknown } | undefined)?.errors;
+  return Array.isArray(errors) ? errors : undefined;
+};
+
+const jsonFailure = (
+  c: JsonContext,
+  status: ContentfulStatusCode,
+  error: ErrorObject,
+) =>
+  c.json(
+    {
+      error: error.message ?? error.key,
+      key: error.key,
+      errors: getValidationErrors(error),
+    },
+    status,
+  );
 
 export const createHttpApp = (
   serverConfig: Omit<HttpServerConfig, "staticDir" | "serverModule"> & {
@@ -57,20 +88,20 @@ export const createHttpApp = (
   app.get("/api/schema", async (c) => {
     const namespace = c.req.query("namespace") ?? "record";
     const result = await kg.getSchema(namespace as any);
-    if (isErr(result)) return jsonError(c, 500, result.error.message);
+    if (isErr(result)) return jsonFailure(c, 500, result.error);
     return c.json(result.data);
   });
 
   app.get("/api/config", async (c) => {
     const result = await kg.search({}, "config");
-    if (isErr(result)) return jsonError(c, 500, result.error.message);
+    if (isErr(result)) return jsonFailure(c, 500, result.error);
     return c.json(result.data);
   });
 
   app.get("/api/config/:ref", async (c) => {
     const ref = c.req.param("ref");
     const result = await kg.fetchEntity(ref as any, undefined, "config");
-    if (isErr(result)) return jsonError(c, 404, result.error.message);
+    if (isErr(result)) return jsonFailure(c, 404, result.error);
     return c.json(result.data);
   });
 
@@ -100,7 +131,20 @@ export const createHttpApp = (
       orderBy,
     });
 
-    if (isErr(result)) return jsonError(c, 500, result.error.message);
+    if (isErr(result)) return jsonFailure(c, 500, result.error);
+    return c.json(result.data);
+  });
+
+  app.post("/api/records/search", async (c) => {
+    const body = await tryCatch(() => c.req.json());
+    if (isErr(body)) return jsonError(c, 400, "Invalid JSON body");
+
+    const query = QueryParamsSchema.safeParse(body.data);
+    if (!query.success)
+      return jsonError(c, 400, "Invalid query: " + query.error.message);
+
+    const result = await kg.search(query.data);
+    if (isErr(result)) return jsonFailure(c, 500, result.error);
     return c.json(result.data);
   });
 
@@ -108,16 +152,15 @@ export const createHttpApp = (
   app.get("/api/records/:ref", async (c) => {
     const ref = c.req.param("ref");
     const result = await kg.fetchEntity(ref as any);
-    if (isErr(result)) return jsonError(c, 404, result.error.message);
+    if (isErr(result)) return jsonFailure(c, 404, result.error);
     const schemaResult = await kg.getRecordSchema();
-    if (isErr(schemaResult))
-      return jsonError(c, 500, schemaResult.error.message);
+    if (isErr(schemaResult)) return jsonFailure(c, 500, schemaResult.error);
     const formatted = await formatReferences(
       result.data as any,
       schemaResult.data,
       kg,
     );
-    if (isErr(formatted)) return jsonError(c, 500, formatted.error.message);
+    if (isErr(formatted)) return jsonFailure(c, 500, formatted.error);
     return c.json(formatted.data);
   });
 
@@ -148,7 +191,10 @@ export const createHttpApp = (
     });
 
     const result = await kg.update(parseResult.data);
-    if (isErr(result)) return jsonError(c, 500, result.error.message);
+    if (isErr(result)) {
+      const status = getValidationErrors(result.error) ? 400 : 500;
+      return jsonFailure(c, status, result.error);
+    }
     return c.json(result.data, 201);
   });
 
@@ -196,7 +242,9 @@ export const startHttpServer = async (
       effectiveStaticDir = conventionDir;
       userStaticDir = conventionDir;
     } else {
-      effectiveStaticDir = BUILTIN_PUBLIC_DIR;
+      const browserDir = await getRecordBrowserDir();
+      if (isErr(browserDir)) return browserDir;
+      effectiveStaticDir = browserDir.data;
     }
   } else {
     const exists = await fs.exists(staticDir);
