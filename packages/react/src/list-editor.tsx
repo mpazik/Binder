@@ -81,7 +81,7 @@ export const ListEditor = ({
   });
 
   return (
-    <div {...getLabelProps(props)} role="group" data-slot="list">
+    <div {...getLabelProps(props)} role="group" data-slot="binder-list">
       {rows.map((row, index) => {
         const label = `${name} ${index + 1}`;
         const isAtFault =
@@ -89,7 +89,7 @@ export const ListEditor = ({
         const moveButton = (direction: "up" | "down", to: number) => (
           <button
             type="button"
-            data-slot="list-move"
+            data-slot="binder-list-move"
             aria-label={`Move ${direction}: ${label}`}
             // A disabled button would lose the focus at the end of the list.
             aria-disabled={!rows[to]}
@@ -103,7 +103,7 @@ export const ListEditor = ({
           </button>
         );
         return (
-          <div key={row.id} data-slot="list-row">
+          <div key={row.id} data-slot="binder-list-row">
             <Item
               field={itemField}
               attrs={itemAttrs}
@@ -116,12 +116,12 @@ export const ListEditor = ({
               aria-label={label}
               aria-describedby={props["aria-describedby"]}
             />
-            <div data-slot="list-actions">
+            <div data-slot="binder-list-actions">
               {moveButton("up", index - 1)}
               {moveButton("down", index + 1)}
               <button
                 type="button"
-                data-slot="list-remove"
+                data-slot="binder-list-remove"
                 aria-label={`Remove: ${label}`}
                 onClick={() => {
                   nextFocus.current = addButton.current;
@@ -138,7 +138,7 @@ export const ListEditor = ({
         ref={addButton}
         autoFocus={props.autoFocus && rows.length === 0}
         type="button"
-        data-slot="list-add"
+        data-slot="binder-list-add"
         aria-label={`Add: ${name}`}
         onClick={add}
       >

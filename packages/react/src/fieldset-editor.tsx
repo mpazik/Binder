@@ -72,14 +72,14 @@ const StoredValue = ({
   };
   return (
     <div
-      data-slot="stored-value"
+      data-slot="binder-stored-value"
       role="group"
       aria-label={`Before the change: ${props.field.name}`}
     >
       {onRestore && (
         <button
           type="button"
-          data-slot="restore"
+          data-slot="binder-restore"
           aria-label={`Undo change: ${props.field.name}`}
           aria-describedby={id}
           onClick={onRestore}
@@ -100,12 +100,12 @@ const StoredValue = ({
           </Tooltip.Trigger>
           <Tooltip.Portal>
             <Tooltip.Positioner
-              data-slot="popup-position"
+              data-slot="binder-popup-position"
               anchor={text}
               align="start"
               sideOffset={2}
             >
-              <Tooltip.Popup data-slot="field-description">
+              <Tooltip.Popup data-slot="binder-field-description">
                 <FieldDisplay {...props} />
               </Tooltip.Popup>
             </Tooltip.Positioner>
@@ -161,7 +161,7 @@ export const FieldsetEditor = ({
   if (newKeys.length > 0) setAddedKeys([...addedKeys, ...newKeys]);
 
   return (
-    <div data-slot="fieldset" data-kind={draft.kind}>
+    <div data-slot="binder-fieldset" data-kind={draft.kind}>
       {fields.map((draftField, index) => {
         const { field, attrs, value, isChanged, isReadOnly } = draftField;
         const { relatedTo } = draftField;
@@ -173,7 +173,7 @@ export const FieldsetEditor = ({
         return (
           <div
             key={field.key}
-            data-slot="fieldset-field"
+            data-slot="binder-fieldset-field"
             data-heading={isHeading || undefined}
             data-changed={isUpdated || undefined}
           >

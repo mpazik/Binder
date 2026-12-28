@@ -357,7 +357,8 @@ describe("field editors", () => {
   describe("description", () => {
     const described = { ...title, description: "Shown in lists" };
     const getTooltip = () =>
-      document.querySelector('[data-slot="field-description"]')?.textContent;
+      document.querySelector('[data-slot="binder-field-description"]')
+        ?.textContent;
 
     it("description opens when Tab reaches the field and closes on typing", async () => {
       const { user } = renderField({ field: described });

@@ -125,7 +125,7 @@ export const TextEditor = (props: FieldEditorProps): ReactElement => {
     useTextEditor(props);
   const controlProps = {
     ...getControlProps(props),
-    "data-slot": "text-input",
+    "data-slot": "binder-text-input",
     value: text,
     placeholder,
   };

@@ -108,12 +108,12 @@ export const ReviewedValue = ({
     onUndo?.(field.key, stored ?? null);
   };
   return (
-    <span data-slot="change">
+    <span data-slot="binder-change">
       <Change field={field} stored={stored} value={value} {...links} />
       {onUndo && (
         <button
           type="button"
-          data-slot="restore"
+          data-slot="binder-restore"
           aria-label={`Undo change: ${field.name}`}
           onClick={undo}
         >
@@ -150,13 +150,13 @@ export const RecordChanges = ({
   ).filter((it) => !isShownInRecordHeader(it));
   if (rows.length === 0) return null;
   return (
-    <dl data-slot="record-changes">
+    <dl data-slot="binder-record-changes">
       {rows.map(({ field, value, relatedTo }) => (
-        <div key={field.key} data-slot="record-change">
-          <dt data-slot="field-label">{field.name}</dt>
+        <div key={field.key} data-slot="binder-record-change">
+          <dt data-slot="binder-field-label">{field.name}</dt>
           <dd>
             {missing[field.key] && getItems(value).length === 0 ? (
-              <span data-slot="value-missing">Required</span>
+              <span data-slot="binder-value-missing">Required</span>
             ) : (
               <ReviewedValue
                 field={field}

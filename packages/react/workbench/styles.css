@@ -19,7 +19,7 @@ body {
 }
 
 /* A sticky footer would cover the records in a capture. */
-[data-slot="transaction-footer"] {
+[data-slot="binder-transaction-footer"] {
   position: static;
 }
 

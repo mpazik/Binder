@@ -47,16 +47,16 @@ const SingleValue = ({
   const time = formatTime(field, value);
   if (time !== undefined)
     return (
-      <time data-slot="value" dateTime={String(value)}>
+      <time data-slot="binder-value" dateTime={String(value)}>
         {time}
       </time>
     );
   const text = formatText(field, value);
   const isWebAddress = field.dataType === "uri" && /^https?:\/\//i.test(text);
   return (
-    <span data-slot="value">
+    <span data-slot="binder-value">
       {isWebAddress ? (
-        <a href={text} rel="noreferrer">
+        <a data-slot="binder-value-link" href={text} rel="noreferrer">
           {text}
         </a>
       ) : (
@@ -71,13 +71,16 @@ export const FieldDisplay = (props: FieldDisplayProps): ReactElement => {
   if (field.dataType === "relation") return <RelationDisplay {...props} />;
   const items = getItems(value);
   if (value === null || value === undefined || items.length === 0)
-    return <span data-slot="value-empty">Not set</span>;
+    return <span data-slot="binder-value-empty">Not set</span>;
   if (!field.allowMultiple) return <SingleValue field={field} value={value} />;
   const isTagList = isTagField(field) || field.dataType === "option";
   return (
-    <ul data-slot="value-list">
+    <ul data-slot="binder-value-list">
       {items.map((item, index) => (
-        <li key={index} data-slot={isTagList ? "tag" : "value-item"}>
+        <li
+          key={index}
+          data-slot={isTagList ? "binder-tag" : "binder-value-item"}
+        >
           <SingleValue field={field} value={item} />
         </li>
       ))}

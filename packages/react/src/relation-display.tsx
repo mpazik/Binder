@@ -35,9 +35,15 @@ const DefaultItem = ({
   const values = Object.entries(linkAttributes);
   return (
     <>
-      {href ? <a href={href}>{label}</a> : label}
+      {href ? (
+        <a data-slot="binder-value-link" href={href}>
+          {label}
+        </a>
+      ) : (
+        label
+      )}
       {values.length > 0 && (
-        <span data-slot="value-attributes">
+        <span data-slot="binder-value-attributes">
           {` (${values.map(([key, it]) => `${key}: ${String(it)}`).join(", ")})`}
         </span>
       )}
@@ -62,7 +68,7 @@ export const LinkedRecordItem = ({
   getRecordHref,
 }: LinkedRecordItemProps): ReactElement => {
   const ref = getRelationRef(link);
-  if (!ref) return <span data-slot="value">{JSON.stringify(link)}</span>;
+  if (!ref) return <span data-slot="binder-value">{JSON.stringify(link)}</span>;
   const props = {
     label: record ? toMatch(record).label : ref,
     href: getRecordHref?.(ref),
@@ -70,7 +76,7 @@ export const LinkedRecordItem = ({
   };
   const Item = item ?? recordItems?.[String(record?.type)];
   return (
-    <span data-slot="value">
+    <span data-slot="binder-value">
       {record && Item ? (
         <Item {...props} record={record} />
       ) : (
@@ -103,12 +109,12 @@ const RecordList = ({
     focusIndex.current = null;
   });
   return (
-    <ul ref={list} data-slot="value-list">
+    <ul ref={list} data-slot="binder-value-list">
       {items.map(({ link, record }, index) => (
         <li
           key={index}
           tabIndex={-1}
-          data-slot={layout === "block" ? "value-item" : "tag"}
+          data-slot={layout === "block" ? "binder-value-item" : "binder-tag"}
         >
           <LinkedRecordItem link={link} record={record} {...options} />
         </li>
@@ -117,7 +123,7 @@ const RecordList = ({
         <li>
           <button
             type="button"
-            data-slot="show-more"
+            data-slot="binder-show-more"
             aria-label={`Show more: ${name}`}
             onClick={() => {
               focusIndex.current = items.length;
@@ -179,13 +185,15 @@ const RelatedRecordList = ({
   const [limit, setLimit] = useState(PAGE_SIZE);
   const related = useRelatedRecords(field.inverseOf!, relatedTo, limit, search);
   if (related.status === "loading")
-    return <span data-slot="value-empty">Loading…</span>;
+    return <span data-slot="binder-value-empty">Loading…</span>;
   if (related.status === "failed")
     return (
-      <span data-slot="value-failed">Could not load: {related.message}</span>
+      <span data-slot="binder-value-failed">
+        Could not load: {related.message}
+      </span>
     );
   if (related.records.length === 0)
-    return <span data-slot="value-empty">None</span>;
+    return <span data-slot="binder-value-empty">None</span>;
   return (
     <RecordList
       {...options}
@@ -238,7 +246,7 @@ export const RelationDisplay = ({
       />
     );
   if (value === null || value === undefined || getItems(value).length === 0)
-    return <span data-slot="value-empty">Not set</span>;
+    return <span data-slot="binder-value-empty">Not set</span>;
   return (
     <LinkedRecordList
       {...props}

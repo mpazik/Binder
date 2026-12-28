@@ -223,7 +223,7 @@ const CountedText = (props: FieldEditorProps) => {
     <div className="flex items-center gap-3">
       <input
         id={props.id}
-        data-slot="text-input"
+        data-slot="binder-text-input"
         value={text}
         onChange={(event) => setText(event.target.value)}
       />

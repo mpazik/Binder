@@ -37,11 +37,11 @@ export const RelationListEditor = (
   return (
     <div
       ref={container}
-      data-slot="tags"
+      data-slot="binder-tags"
       data-layout={props.relationLayouts?.[field.key]}
     >
       {items.map((item, index) => (
-        <span key={getRelationRef(item) ?? index} data-slot="tag">
+        <span key={getRelationRef(item) ?? index} data-slot="binder-tag">
           <LinkedRecordItem
             link={item}
             record={records.get(getRelationRef(item) ?? "")}
@@ -50,7 +50,7 @@ export const RelationListEditor = (
           />
           <button
             type="button"
-            data-slot="tag-remove"
+            data-slot="binder-tag-remove"
             aria-label={`Remove: ${name} ${index + 1}`}
             onClick={() => remove(index)}
           >

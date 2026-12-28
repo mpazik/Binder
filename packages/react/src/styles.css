@@ -1,6 +1,7 @@
 /*
  * The default look of the editors. It is optional: a host can write its own
- * rules for the data-slot attributes.
+ * rules for the data-slot attributes. All of them start with "binder-", and
+ * the rules here do not style other elements of the page.
  *
  * To adapt it, set the variables on :root. Lists and descriptions open at the
  * end of the body, so a variable on another element does not reach them.
@@ -18,56 +19,65 @@
   --binder-warning: light-dark(#8a5a00, #e3b341);
   --binder-danger: light-dark(#b42318, #f27f74);
   --binder-radius: 6px;
-  --binder-control-height: 30px;
+
+  --binder-font-size: 14px;
+  --binder-line-height: 20px;
+  --binder-font-size-small: calc(var(--binder-font-size) * 13 / 14);
+  --binder-font-size-smaller: calc(var(--binder-font-size) * 12 / 14);
+  --binder-font-size-heading: calc(var(--binder-font-size) * 22 / 14);
+  --binder-line-height-heading: calc(var(--binder-line-height) * 1.4);
+  --binder-control-height: calc(var(--binder-line-height) + 10px);
 }
 
-[data-slot="transaction"],
-[data-slot="fieldset"],
-[data-slot="field"],
-[data-slot="fieldset-display"],
-[data-slot="popup-position"] {
+[data-slot="binder-transaction"],
+[data-slot="binder-fieldset"],
+[data-slot="binder-field"],
+[data-slot="binder-fieldset-display"],
+[data-slot="binder-popup-position"] {
   color: var(--binder-text);
-  font-size: 14px;
-  line-height: 20px;
-
-  &,
-  & * {
-    box-sizing: border-box;
-  }
-
-  & :where(h3, ul, dl, dd) {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  & :where(button) {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    flex-shrink: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
-    border-radius: var(--binder-radius);
-    background: none;
-    color: var(--binder-muted);
-    font: inherit;
-    cursor: pointer;
-  }
-
-  & :where(button, a):focus-visible {
-    outline: 2px solid var(--binder-accent);
-    outline-offset: 1px;
-  }
+  font-size: var(--binder-font-size);
+  line-height: var(--binder-line-height);
 }
 
-[data-slot="text-input"],
-[data-slot="choice-select"],
-[data-slot="relation-input"],
-[data-slot="tag-input"],
-[data-slot="transaction-message"] {
+:where([data-slot^="binder-"]) {
+  box-sizing: border-box;
+}
+
+:where(ul, dl)[data-slot^="binder-"],
+[data-slot="binder-transaction-warnings"] > ul,
+[data-slot^="binder-"] > dd,
+[data-slot="binder-transaction-record-header"] > h3 {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(button)[data-slot^="binder-"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--binder-radius);
+  background: none;
+  color: var(--binder-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+:where(button, a)[data-slot^="binder-"]:focus-visible {
+  outline: 2px solid var(--binder-accent);
+  outline-offset: 1px;
+}
+
+[data-slot="binder-text-input"],
+[data-slot="binder-choice-select"],
+[data-slot="binder-relation-input"],
+[data-slot="binder-tag-input"],
+[data-slot="binder-transaction-message"] {
   width: 100%;
   min-width: 0;
   min-height: var(--binder-control-height);
@@ -94,14 +104,14 @@
   }
 }
 
-textarea[data-slot="text-input"] {
+textarea[data-slot="binder-text-input"] {
   display: block;
   field-sizing: content;
   max-height: 320px;
   resize: none;
 }
 
-[data-slot="text-input"]:is([type="date"], [type="datetime-local"]) {
+[data-slot="binder-text-input"]:is([type="date"], [type="datetime-local"]) {
   width: auto;
 
   &[value=""]:not(:focus) {
@@ -113,7 +123,7 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="choice-select"] {
+[data-slot="binder-choice-select"] {
   width: auto;
   max-width: 100%;
   field-sizing: content;
@@ -133,29 +143,29 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="choice-list"] {
+[data-slot="binder-choice-list"] {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
   padding: 5px 0;
 }
 
-[data-slot="choice"] {
+[data-slot="binder-choice"] {
   display: flex;
   align-items: center;
   gap: 6px;
   cursor: pointer;
 }
 
-[data-slot="choice-checkbox"] {
+[data-slot="binder-choice-checkbox"] {
   width: 15px;
   height: 15px;
   margin: 0;
   accent-color: var(--binder-accent);
 }
 
-[data-slot="tags"],
-[data-slot="value-list"] {
+[data-slot="binder-tags"],
+[data-slot="binder-value-list"] {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -163,7 +173,7 @@ textarea[data-slot="text-input"] {
   min-width: 0;
 }
 
-[data-slot="tag"] {
+[data-slot="binder-tag"] {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -173,14 +183,14 @@ textarea[data-slot="text-input"] {
   border: 1px solid transparent;
   border-radius: var(--binder-radius);
   background: var(--binder-surface);
-  font-size: 13px;
+  font-size: var(--binder-font-size-small);
 
   &[data-invalid] {
     border-color: var(--binder-danger);
   }
 }
 
-[data-slot="tag-remove"] {
+[data-slot="binder-tag-remove"] {
   width: 18px;
   height: 18px;
   margin-right: -5px;
@@ -190,11 +200,11 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="tags"][data-layout="block"] {
+[data-slot="binder-tags"][data-layout="block"] {
   flex-direction: column;
   align-items: stretch;
 
-  & > [data-slot="tag"] {
+  & > [data-slot="binder-tag"] {
     justify-content: space-between;
     padding-inline: 0;
     border-inline-width: 0;
@@ -202,23 +212,24 @@ textarea[data-slot="text-input"] {
     font-size: inherit;
   }
 
-  & [data-slot="tag-remove"] {
+  & [data-slot="binder-tag-remove"] {
     margin-right: 0;
   }
 
-  & > [data-slot="relation"] {
+  & > [data-slot="binder-relation"] {
     margin-left: -9px;
     width: calc(100% + 9px);
   }
 }
 
-[data-slot="tags"] > :is([data-slot="tag-input"], [data-slot="relation"]) {
+[data-slot="binder-tags"]
+  > :is([data-slot="binder-tag-input"], [data-slot="binder-relation"]) {
   flex: 1;
   width: auto;
   min-width: 90px;
 }
 
-[data-slot="relation"] {
+[data-slot="binder-relation"] {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -226,11 +237,11 @@ textarea[data-slot="text-input"] {
   min-width: 0;
 }
 
-[data-slot="relation-clear"],
-[data-slot="relation-open"],
-[data-slot="list-move"],
-[data-slot="list-remove"],
-[data-slot="restore"] {
+[data-slot="binder-relation-clear"],
+[data-slot="binder-relation-open"],
+[data-slot="binder-list-move"],
+[data-slot="binder-list-remove"],
+[data-slot="binder-restore"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -251,26 +262,26 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="list"] {
+[data-slot="binder-list"] {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 2px;
 }
 
-[data-slot="list-row"] {
+[data-slot="binder-list-row"] {
   display: flex;
   align-items: flex-start;
   gap: 4px;
   width: 100%;
 }
 
-[data-slot="list-actions"] {
+[data-slot="binder-list-actions"] {
   display: flex;
   padding-top: 2px;
 }
 
-[data-slot="list-add"] {
+[data-slot="binder-list-add"] {
   height: var(--binder-control-height);
   padding: 0 8px;
 
@@ -280,19 +291,19 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="popup-position"] {
+[data-slot="binder-popup-position"] {
   z-index: 50;
 }
 
-[data-slot="field-description"] {
+[data-slot="binder-field-description"] {
   max-width: 320px;
   padding: 5px 9px;
   border: 1px solid var(--binder-line);
   border-radius: var(--binder-radius);
   background: var(--binder-popup);
   box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
-  font-size: 12px;
-  line-height: 17px;
+  font-size: var(--binder-font-size-smaller);
+  line-height: calc(var(--binder-line-height) * 0.85);
   /* Moving through a form with Tab must not flash every description. */
   animation: binder-appear 0.1s 0.25s backwards;
 }
@@ -303,7 +314,7 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="relation-results"] {
+[data-slot="binder-relation-results"] {
   width: max(var(--anchor-width), 220px);
   max-width: var(--available-width);
   max-height: min(280px, var(--available-height));
@@ -315,7 +326,7 @@ textarea[data-slot="text-input"] {
   box-shadow: 0 8px 28px rgb(0 0 0 / 22%);
 }
 
-[data-slot="relation-option"] {
+[data-slot="binder-relation-option"] {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -328,40 +339,40 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="relation-option-type"],
-[data-slot="relation-status"] {
+[data-slot="binder-relation-option-type"],
+[data-slot="binder-relation-status"] {
   color: var(--binder-muted);
-  font-size: 12px;
+  font-size: var(--binder-font-size-smaller);
 }
 
-[data-slot="relation-status"]:not(:empty) {
+[data-slot="binder-relation-status"]:not(:empty) {
   padding: 5px 8px;
 }
 
-[data-slot="field"] {
+[data-slot="binder-field"] {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
 }
 
-[data-slot="field-label"] {
+[data-slot="binder-field-label"] {
   align-self: flex-start;
   color: var(--binder-muted);
-  font-size: 13px;
+  font-size: var(--binder-font-size-small);
 }
 
-[data-slot="field-required"],
-[data-slot="field-errors"],
-[data-slot="transaction-error"] {
+[data-slot="binder-field-required"],
+[data-slot="binder-field-errors"],
+[data-slot="binder-transaction-error"] {
   color: var(--binder-danger);
 }
 
-[data-slot="field-errors"] {
-  font-size: 12px;
+[data-slot="binder-field-errors"] {
+  font-size: var(--binder-font-size-smaller);
 }
 
-[data-slot="fieldset"] {
+[data-slot="binder-fieldset"] {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
@@ -369,10 +380,10 @@ textarea[data-slot="text-input"] {
 
   &
     :is(
-      [data-slot="text-input"],
-      [data-slot="choice-select"],
-      [data-slot="relation-input"],
-      [data-slot="tag-input"]
+      [data-slot="binder-text-input"],
+      [data-slot="binder-choice-select"],
+      [data-slot="binder-relation-input"],
+      [data-slot="binder-tag-input"]
     ):not(:focus, [aria-invalid="true"]) {
     border-color: transparent;
 
@@ -383,35 +394,35 @@ textarea[data-slot="text-input"] {
 
   &
     :is(
-      [data-slot="tags"]:has([data-slot="tag"]),
-      [data-slot="choice-list"],
-      [data-slot="read-only"]
+      [data-slot="binder-tags"]:has([data-slot="binder-tag"]),
+      [data-slot="binder-choice-list"],
+      [data-slot="binder-read-only"]
     ) {
     padding-left: 9px;
   }
 }
 
 @media (hover: hover) {
-  [data-slot="fieldset"]
-    :is([data-slot="relation"], [data-slot="list-row"]):not(
+  [data-slot="binder-fieldset"]
+    :is([data-slot="binder-relation"], [data-slot="binder-list-row"]):not(
       :hover,
       :focus-within
     )
     :is(
-      [data-slot="relation-clear"],
-      [data-slot="relation-open"],
-      [data-slot="list-actions"]
+      [data-slot="binder-relation-clear"],
+      [data-slot="binder-relation-open"],
+      [data-slot="binder-list-actions"]
     ) {
     opacity: 0;
   }
 }
 
-[data-slot="fieldset-field"] {
+[data-slot="binder-fieldset-field"] {
   position: relative;
   display: grid;
   column-gap: 12px;
 
-  & > [data-slot="field"] {
+  & > [data-slot="binder-field"] {
     display: contents;
 
     & > * {
@@ -422,15 +433,15 @@ textarea[data-slot="text-input"] {
       > :is(
         textarea,
         input:not([type="date"], [type="datetime-local"]),
-        [data-slot="relation"],
-        [data-slot="tags"],
-        [data-slot="list"]
+        [data-slot="binder-relation"],
+        [data-slot="binder-tags"],
+        [data-slot="binder-list"]
       ) {
       justify-self: stretch;
     }
   }
 
-  & > [data-slot="stored-value"] {
+  & > [data-slot="binder-stored-value"] {
     grid-row: 1;
   }
 }
@@ -439,65 +450,74 @@ textarea[data-slot="text-input"] {
    greatest width leaves room for the stored value. A change then moves nothing
    below it. */
 @supports (field-sizing: content) {
-  [data-slot="fieldset-field"]:not([data-heading]) input {
+  [data-slot="binder-fieldset-field"]:not([data-heading])
+    input[data-slot^="binder-"] {
     field-sizing: content;
   }
 }
 
 @container (max-width: 459.98px) {
-  [data-slot="fieldset-field"]:not([data-heading]) {
+  [data-slot="binder-fieldset-field"]:not([data-heading]) {
     grid-template-columns: fit-content(60%) minmax(0, 1fr);
 
     &
-      > [data-slot="field"]
-      > :is([data-slot="field-label"], [data-slot="field-errors"]) {
+      > [data-slot="binder-field"]
+      > :is(
+        [data-slot="binder-field-label"],
+        [data-slot="binder-field-errors"]
+      ) {
       grid-column: 1 / -1;
     }
 
     &
-      > [data-slot="field"]
-      > :not([data-slot="field-label"], [data-slot="field-errors"]) {
-      --control-text-inset: 9px;
+      > [data-slot="binder-field"]
+      > :not(
+        [data-slot="binder-field-label"],
+        [data-slot="binder-field-errors"]
+      ) {
       grid-column: 1;
-      margin-left: calc(-1 * var(--control-text-inset));
+      max-width: 100%;
 
-      max-width: calc(100% + var(--control-text-inset));
+      &[data-slot^="binder-"] {
+        --control-text-inset: 9px;
+        margin-left: calc(-1 * var(--control-text-inset));
+        max-width: calc(100% + var(--control-text-inset));
 
-      &:not(select, [type="date"], [type="datetime-local"]) {
-        width: calc(100% + var(--control-text-inset));
+        &:not(select, [type="date"], [type="datetime-local"]) {
+          width: calc(100% + var(--control-text-inset));
+        }
       }
     }
 
-    & > [data-slot="stored-value"] {
+    & > [data-slot="binder-stored-value"] {
       grid-area: 2 / 2;
     }
 
-    /* Long values need the whole width. The stored value follows the label. */
     &:has(
-      > [data-slot="field"]
+      > [data-slot="binder-field"]
         > :is(
           textarea,
-          [data-slot="tags"],
-          [data-slot="list"],
-          [data-slot="choice-list"]
+          [data-slot="binder-tags"],
+          [data-slot="binder-list"],
+          [data-slot="binder-choice-list"]
         )
     ) {
       grid-template-columns: auto minmax(0, 1fr);
 
-      & > [data-slot="field"] > :not([data-slot="field-label"]) {
+      & > [data-slot="binder-field"] > :not([data-slot="binder-field-label"]) {
         grid-column: 1 / -1;
       }
 
-      & > [data-slot="field"] > [data-slot="field-label"] {
+      & > [data-slot="binder-field"] > [data-slot="binder-field-label"] {
         grid-area: 1 / 1;
       }
 
-      & > [data-slot="stored-value"] {
+      & > [data-slot="binder-stored-value"] {
         grid-area: 1 / 2;
-        height: 20px;
+        height: var(--binder-line-height);
 
-        & [data-slot="tag"] {
-          min-height: 20px;
+        & [data-slot="binder-tag"] {
+          min-height: var(--binder-line-height);
           padding-block: 0;
         }
       }
@@ -506,47 +526,47 @@ textarea[data-slot="text-input"] {
 }
 
 @container (min-width: 460px) {
-  [data-slot="fieldset-field"]:not([data-heading]) {
+  [data-slot="binder-fieldset-field"]:not([data-heading]) {
     grid-template-columns: 128px fit-content(calc(68% - 128px)) minmax(0, 1fr);
 
-    [data-kind="create"] > & {
+    [data-slot="binder-fieldset"][data-kind="create"] > & {
       grid-template-columns: 128px minmax(0, 1fr);
     }
 
-    & > [data-slot="field"] > * {
+    & > [data-slot="binder-field"] > * {
       grid-column: 2;
     }
 
-    & > [data-slot="field"] > [data-slot="field-label"] {
+    & > [data-slot="binder-field"] > [data-slot="binder-field-label"] {
       grid-area: 1 / 1;
       padding: 5px 0;
     }
 
-    & > [data-slot="field"] > [data-slot="read-only"] {
+    & > [data-slot="binder-field"] > [data-slot="binder-read-only"] {
       padding-block: 5px;
     }
 
-    & > [data-slot="field"] > [data-slot="field-errors"] {
+    & > [data-slot="binder-field"] > [data-slot="binder-field-errors"] {
       grid-column: 2 / -1;
       padding: 2px 9px 4px;
     }
 
-    & > [data-slot="stored-value"] {
+    & > [data-slot="binder-stored-value"] {
       grid-column: 3;
     }
   }
 }
 
-[data-heading] {
+[data-slot="binder-fieldset-field"][data-heading] {
   grid-template-columns: minmax(0, 1fr) fit-content(40%);
   margin-bottom: 8px;
 
-  & > [data-slot="stored-value"] {
+  & > [data-slot="binder-stored-value"] {
     grid-column: 2;
-    height: 40px;
+    height: calc(var(--binder-line-height-heading) + 12px);
   }
 
-  & [data-slot="field-label"] {
+  & [data-slot="binder-field-label"] {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -555,29 +575,30 @@ textarea[data-slot="text-input"] {
     white-space: nowrap;
   }
 
-  & [data-slot="text-input"] {
+  & [data-slot="binder-text-input"] {
     width: calc(100% + 9px);
     margin-left: -9px;
     padding-block: 5px;
-    font-size: 22px;
+    font-size: var(--binder-font-size-heading);
     font-weight: 600;
-    line-height: 28px;
+    line-height: var(--binder-line-height-heading);
   }
 }
 
 /* Narrow: only the undo button fits beside a title. Its tooltip has the value. */
 @container (max-width: 459.98px) {
-  [data-heading] {
+  [data-slot="binder-fieldset-field"][data-heading] {
     grid-template-columns: minmax(0, 1fr) 26px;
     column-gap: 4px;
   }
 }
 
-[data-changed] [data-slot="field-label"] {
+[data-slot="binder-fieldset-field"][data-changed]
+  [data-slot="binder-field-label"] {
   color: var(--binder-accent);
 }
 
-[data-slot="stored-value"] {
+[data-slot="binder-stored-value"] {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -585,7 +606,7 @@ textarea[data-slot="text-input"] {
   max-width: 100%;
   height: var(--binder-control-height);
   color: var(--binder-muted);
-  font-size: 13px;
+  font-size: var(--binder-font-size-small);
 
   & > :not(button) {
     min-width: 0;
@@ -595,11 +616,11 @@ textarea[data-slot="text-input"] {
     text-decoration-thickness: 1px;
   }
 
-  & [data-slot="value"] {
+  & [data-slot="binder-value"] {
     white-space: nowrap;
   }
 
-  & [data-slot="value-list"] {
+  & [data-slot="binder-value-list"] {
     flex-flow: row nowrap;
 
     & > * {
@@ -609,73 +630,73 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="value"] {
+[data-slot="binder-value"] {
   min-width: 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
 
-  & > a {
-    color: var(--binder-accent);
-    text-decoration: none;
+[data-slot="binder-value-link"] {
+  color: var(--binder-accent);
+  text-decoration: none;
 
-    &:hover {
-      text-decoration: underline;
-    }
+  &:hover {
+    text-decoration: underline;
+  }
+
+  [data-slot="binder-tag"] & {
+    color: inherit;
   }
 }
 
-[data-slot="tag"] [data-slot="value"] > a {
-  color: inherit;
-}
-
-[data-slot="value-empty"],
-[data-slot="value-attributes"] {
+[data-slot="binder-value-empty"],
+[data-slot="binder-value-attributes"] {
   color: var(--binder-muted);
 }
 
-[data-slot="value-list"]:has(> [data-slot="value-item"]) {
+[data-slot="binder-value-list"]:has(> [data-slot="binder-value-item"]) {
   flex-direction: column;
   align-items: flex-start;
 }
 
-[data-slot="value-list"] > li:focus {
+[data-slot="binder-value-list"] > li:focus {
   outline: none;
 }
 
-[data-slot="show-more"]:hover {
+[data-slot="binder-show-more"]:hover {
   color: var(--binder-text);
 }
 
-[data-slot="value-failed"] {
+[data-slot="binder-value-failed"] {
   color: var(--binder-danger);
 }
 
-[data-slot="fieldset-display"] {
+[data-slot="binder-fieldset-display"] {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-[data-slot="display-field"] {
+[data-slot="binder-display-field"] {
   display: grid;
   grid-template-columns: 128px minmax(0, 1fr);
   gap: 12px;
 }
 
-[data-slot="transaction"] {
+[data-slot="binder-transaction"] {
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
-[data-slot="transaction-summary"],
-[data-slot="record-unchanged"] {
+[data-slot="binder-transaction-summary"],
+[data-slot="binder-record-unchanged"] {
   margin: 0;
   color: var(--binder-muted);
-  font-size: 13px;
+  font-size: var(--binder-font-size-small);
 }
 
-[data-slot="transaction-record"] {
+[data-slot="binder-transaction-record"] {
   outline: none;
 
   &:not(:only-child) {
@@ -688,7 +709,7 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="transaction-record-header"] {
+[data-slot="binder-transaction-record-header"] {
   display: flex;
   align-items: flex-start;
   gap: 4px;
@@ -702,26 +723,26 @@ textarea[data-slot="text-input"] {
     gap: 0 8px;
     min-width: 0;
     padding-top: 3px;
-    font-size: 14px;
+    font-size: var(--binder-font-size);
     font-weight: 600;
   }
 }
 
-[data-slot="record-action"] {
+[data-slot="binder-record-action"] {
   color: var(--binder-muted);
-  font-size: 13px;
+  font-size: var(--binder-font-size-small);
   font-weight: 500;
 
-  [data-kind="delete"] & {
+  [data-slot="binder-transaction-record"][data-kind="delete"] & {
     color: var(--binder-danger);
   }
 }
 
-[data-slot="record-toggle"],
-[data-slot="discard"] {
+[data-slot="binder-record-toggle"],
+[data-slot="binder-discard"] {
   height: 26px;
   padding: 0 8px;
-  font-size: 13px;
+  font-size: var(--binder-font-size-small);
 
   &:hover {
     background: var(--binder-surface);
@@ -729,25 +750,26 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="record-changes"] {
+[data-slot="binder-record-changes"] {
   display: flex;
   flex-direction: column;
   gap: 4px;
   padding-top: 4px;
 }
 
-[data-slot="transaction-record"] > [data-slot="fieldset-display"] {
+[data-slot="binder-transaction-record"]
+  > [data-slot="binder-fieldset-display"] {
   gap: 4px;
   padding-top: 4px;
 }
 
-[data-slot="record-change"] {
+[data-slot="binder-record-change"] {
   display: grid;
   grid-template-columns: minmax(80px, 128px) minmax(0, 1fr);
   gap: 12px;
 }
 
-[data-slot="change"] {
+[data-slot="binder-change"] {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
@@ -772,17 +794,17 @@ textarea[data-slot="text-input"] {
     color: var(--binder-muted);
   }
 
-  & > [data-slot="restore"] {
+  & > [data-slot="binder-restore"] {
     width: 20px;
     height: 20px;
   }
 }
 
-[data-slot="value-missing"] {
+[data-slot="binder-value-missing"] {
   color: var(--binder-danger);
 }
 
-[data-slot="transaction-footer"] {
+[data-slot="binder-transaction-footer"] {
   position: sticky;
   bottom: 0;
   z-index: 1;
@@ -794,7 +816,7 @@ textarea[data-slot="text-input"] {
   background: var(--binder-page);
 }
 
-[data-slot="transaction-warnings"] {
+[data-slot="binder-transaction-warnings"] {
   padding: 8px 12px;
   border: 1px solid var(--binder-warning);
   border-radius: var(--binder-radius);
@@ -805,12 +827,12 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="transaction-message"] {
+[data-slot="binder-transaction-message"] {
   width: auto;
   flex: 1;
 }
 
-[data-slot="save"] {
+[data-slot="binder-save"] {
   height: var(--binder-control-height);
   padding: 0 16px;
   background: var(--binder-accent);
@@ -827,7 +849,7 @@ textarea[data-slot="text-input"] {
   }
 }
 
-[data-slot="transaction-status"] {
+[data-slot="binder-transaction-status"] {
   color: var(--binder-muted);
 
   &:empty {

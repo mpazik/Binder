@@ -32,7 +32,7 @@ export const FieldsetDisplay = ({
     ? pickFieldsInKeyOrder(allFields, pickedKeys)
     : allFields;
   return (
-    <dl data-slot="fieldset-display">
+    <dl data-slot="binder-fieldset-display">
       {fields
         .filter(({ value, relatedTo }) =>
           relatedTo ? links.search : showEmpty || getItems(value).length > 0,
@@ -40,10 +40,10 @@ export const FieldsetDisplay = ({
         .map(({ field, value, relatedTo }) => (
           <div
             key={field.key}
-            data-slot="display-field"
+            data-slot="binder-display-field"
             data-type={field.dataType}
           >
-            <dt data-slot="field-label">{field.name}</dt>
+            <dt data-slot="binder-field-label">{field.name}</dt>
             <dd>
               <FieldDisplay
                 field={field}

@@ -143,18 +143,18 @@ const RelationSearch = (
         if (reason === "input-change") setQuery(text);
       }}
     >
-      <div data-slot="relation">
+      <div data-slot="binder-relation">
         <Autocomplete.Input
           {...getControlProps(props)}
           ref={input}
-          data-slot="relation-input"
+          data-slot="binder-relation-input"
           placeholder={selected?.label ?? props.placeholder ?? "Not set"}
           onFocus={(event) => event.target.select()}
         />
         {selected && (
           <button
             type="button"
-            data-slot="relation-clear"
+            data-slot="binder-relation-clear"
             aria-label={`Clear ${props["aria-label"] ?? props.field.name}`}
             onClick={() => {
               select(null);
@@ -166,7 +166,7 @@ const RelationSearch = (
         )}
         {selected && props.getRecordHref && (
           <a
-            data-slot="relation-open"
+            data-slot="binder-relation-open"
             href={props.getRecordHref(selected.ref)}
             aria-label={`Open ${selected.label}`}
           >
@@ -176,27 +176,31 @@ const RelationSearch = (
       </div>
       <Autocomplete.Portal>
         <Autocomplete.Positioner
-          data-slot="popup-position"
+          data-slot="binder-popup-position"
           align="start"
           sideOffset={4}
         >
-          <Autocomplete.Popup data-slot="relation-results">
+          <Autocomplete.Popup data-slot="binder-relation-results">
             <Autocomplete.List aria-label={props.field.name}>
               {(match: RelationMatch) => (
                 <Autocomplete.Item
                   key={match.ref}
                   value={match}
-                  data-slot="relation-option"
+                  data-slot="binder-relation-option"
                   onClick={() => select(match)}
                 >
-                  <span data-slot="relation-option-label">{match.label}</span>
+                  <span data-slot="binder-relation-option-label">
+                    {match.label}
+                  </span>
                   {match.type && (
-                    <span data-slot="relation-option-type">{match.type}</span>
+                    <span data-slot="binder-relation-option-type">
+                      {match.type}
+                    </span>
                   )}
                 </Autocomplete.Item>
               )}
             </Autocomplete.List>
-            <Autocomplete.Status data-slot="relation-status">
+            <Autocomplete.Status data-slot="binder-relation-status">
               {results.status === "loading" && "Searching…"}
               {results.status === "failed" &&
                 `Search failed: ${results.message}`}

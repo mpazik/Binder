@@ -80,17 +80,17 @@ export const TransactionRecordEditor = ({
   const values = getDraftValues(draft);
   return (
     <section
-      data-slot="transaction-record"
+      data-slot="binder-transaction-record"
       data-kind={draft.kind}
       aria-label={title}
       tabIndex={-1}
       inert={status === "saving" || status === "unconfirmed"}
     >
-      <header data-slot="transaction-record-header">
+      <header data-slot="binder-transaction-record-header">
         <h3>
-          <span data-slot="record-action">{action}</span>
+          <span data-slot="binder-record-action">{action}</span>
           {!isNameInForm && name && (
-            <span data-slot="record-name">
+            <span data-slot="binder-record-name">
               {nameField && nameKey && values[nameKey] ? (
                 <ReviewedValue
                   field={nameField}
@@ -107,7 +107,7 @@ export const TransactionRecordEditor = ({
         {canToggle && (
           <button
             type="button"
-            data-slot="record-toggle"
+            data-slot="binder-record-toggle"
             aria-label={`${toggleName}: ${name || action}`}
             aria-expanded={isOpen}
             onClick={() => setOpen(!isOpen)}
@@ -118,7 +118,7 @@ export const TransactionRecordEditor = ({
         {onDiscard && !isSaved && (
           <button
             type="button"
-            data-slot="discard"
+            data-slot="binder-discard"
             aria-label={`Discard: ${title}`}
             onClick={onDiscard}
           >
@@ -127,7 +127,7 @@ export const TransactionRecordEditor = ({
         )}
       </header>
       {problems.length > 0 && (
-        <ul data-slot="field-errors">
+        <ul data-slot="binder-field-errors">
           {problems.map((problem) => (
             <li key={problem}>{problem}</li>
           ))}
@@ -154,7 +154,7 @@ export const TransactionRecordEditor = ({
         />
       )}
       {!isForm && draftToInput(schema, draft) === null && (
-        <p data-slot="record-unchanged">No changes</p>
+        <p data-slot="binder-record-unchanged">No changes</p>
       )}
     </section>
   );

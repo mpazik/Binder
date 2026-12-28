@@ -52,11 +52,11 @@ export const TagEditor = (props: FieldEditorProps): ReactElement => {
   const itemField = { ...field, allowMultiple: false };
 
   return (
-    <div data-slot="tags">
+    <div data-slot="binder-tags">
       {tags.map((tag) => (
         <span
           key={tag}
-          data-slot="tag"
+          data-slot="binder-tag"
           data-invalid={
             validateField(itemField, tag, attrs).length > 0 || undefined
           }
@@ -64,7 +64,7 @@ export const TagEditor = (props: FieldEditorProps): ReactElement => {
           {tag}
           <button
             type="button"
-            data-slot="tag-remove"
+            data-slot="binder-tag-remove"
             aria-label={`Remove: ${tag}`}
             onClick={() => {
               remove(tag);
@@ -78,7 +78,7 @@ export const TagEditor = (props: FieldEditorProps): ReactElement => {
       <input
         {...getControlProps(props)}
         ref={input}
-        data-slot="tag-input"
+        data-slot="binder-tag-input"
         autoComplete="off"
         placeholder="Add…"
         value={text}

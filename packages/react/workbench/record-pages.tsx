@@ -159,8 +159,9 @@ const SavedExample = (): ReactElement => {
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const timer = setInterval(() => {
-      const save =
-        container.current?.querySelector<HTMLElement>('[data-slot="save"]');
+      const save = container.current?.querySelector<HTMLElement>(
+        '[data-slot="binder-save"]',
+      );
       if (!save) return;
       clearInterval(timer);
       save.click();

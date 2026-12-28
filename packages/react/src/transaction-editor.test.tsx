@@ -104,13 +104,15 @@ const openForms = async (user: UserEvent) => {
     await user.click(button);
 };
 const getRows = () =>
-  [...document.querySelectorAll('[data-slot="record-change"]')].map((row) => [
-    row.querySelector("dt")?.textContent,
-    row.querySelector("dd")?.textContent,
-  ]);
+  [...document.querySelectorAll('[data-slot="binder-record-change"]')].map(
+    (row) => [
+      row.querySelector("dt")?.textContent,
+      row.querySelector("dd")?.textContent,
+    ],
+  );
 const getLabels = () =>
-  [...document.querySelectorAll('[data-slot="field-label"]')].map((label) =>
-    label.textContent?.replace(" *", ""),
+  [...document.querySelectorAll('[data-slot="binder-field-label"]')].map(
+    (label) => label.textContent?.replace(" *", ""),
   );
 const getInput = (name: string, role = "textbox") =>
   screen.getByRole<HTMLInputElement>(role, { name });
@@ -479,7 +481,7 @@ describe("transaction editor", () => {
         { timeout: 4000 },
       );
       const isLocked = document
-        .querySelector('[data-slot="transaction-record"]')
+        .querySelector('[data-slot="binder-transaction-record"]')
         ?.hasAttribute("inert");
       isDown = false;
       await user.click(tryAgain);

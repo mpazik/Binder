@@ -417,7 +417,7 @@ export const TransactionEditor = ({
   useLayoutEffect(() => {
     if (focusIndexAfterDiscard.current === null) return;
     const sections = form.current?.querySelectorAll<HTMLElement>(
-      '[data-slot="transaction-record"]',
+      '[data-slot="binder-transaction-record"]',
     );
     const next = sections?.[focusIndexAfterDiscard.current] ?? sections?.[0];
     next?.focus();
@@ -426,13 +426,13 @@ export const TransactionEditor = ({
 
   if (editor.status === "loading")
     return (
-      <p role="status" data-slot="transaction-status">
+      <p role="status" data-slot="binder-transaction-status">
         Loading…
       </p>
     );
   if (editor.status === "failed")
     return (
-      <p role="alert" data-slot="transaction-error">
+      <p role="alert" data-slot="binder-transaction-error">
         {describeError(editor.error)}
       </p>
     );
@@ -443,17 +443,17 @@ export const TransactionEditor = ({
   return (
     <form
       ref={form}
-      data-slot="transaction"
+      data-slot="binder-transaction"
       aria-label="Changes"
       // Enter in a text field must not save the whole transaction.
       onSubmit={(event) => event.preventDefault()}
     >
       {records.length > 1 && !isSaved && (
-        <p data-slot="transaction-summary">
+        <p data-slot="binder-transaction-summary">
           Saved together: {countActions(schema, records)}
         </p>
       )}
-      <div data-slot="transaction-records">
+      <div data-slot="binder-transaction-records">
         {records.map((record, index) => (
           <TransactionRecordEditor
             key={record.id}
@@ -480,12 +480,12 @@ export const TransactionEditor = ({
         ))}
       </div>
       {error && (
-        <p role="alert" data-slot="transaction-error">
+        <p role="alert" data-slot="binder-transaction-error">
           {error}
         </p>
       )}
       {editor.warnings.length > 0 && (
-        <div role="alert" data-slot="transaction-warnings">
+        <div role="alert" data-slot="binder-transaction-warnings">
           <p>Saved, but a step after it failed:</p>
           <ul>
             {editor.warnings.map((warning, index) => (
@@ -498,11 +498,11 @@ export const TransactionEditor = ({
         </div>
       )}
       {hasFooter && (
-        <footer data-slot="transaction-footer">
+        <footer data-slot="binder-transaction-footer">
           {!isSaved && (
             <>
               <input
-                data-slot="transaction-message"
+                data-slot="binder-transaction-message"
                 aria-label="Message"
                 placeholder="Describe the change (optional)"
                 inert={status !== "editing"}
@@ -511,7 +511,7 @@ export const TransactionEditor = ({
               />
               <button
                 type="button"
-                data-slot="save"
+                data-slot="binder-save"
                 // A disabled button would lose the focus during a save.
                 aria-disabled={!editor.canSave}
                 onClick={() => {
@@ -522,7 +522,7 @@ export const TransactionEditor = ({
               </button>
             </>
           )}
-          <span role="status" data-slot="transaction-status">
+          <span role="status" data-slot="binder-transaction-status">
             {isSaved && "Saved"}
           </span>
         </footer>

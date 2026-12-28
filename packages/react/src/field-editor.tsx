@@ -65,7 +65,7 @@ export const FieldEditor = ({
   const isAssignedByBinder = dataType === "seqId" || dataType === "uid";
   if (readOnly || relatedTo || userReadonly || isAssignedByBinder)
     return (
-      <div {...getLabelProps(props)} role="group" data-slot="read-only">
+      <div {...getLabelProps(props)} role="group" data-slot="binder-read-only">
         <FieldDisplay
           field={props.field}
           value={props.value}
@@ -109,12 +109,12 @@ const FieldLabel = ({
   const label = useRef<HTMLLabelElement>(null);
   const labelProps = {
     id: `${id}-label`,
-    "data-slot": "field-label",
+    "data-slot": "binder-field-label",
     children: (
       <>
         {name}
         {isRequired && (
-          <span data-slot="field-required" aria-hidden="true">
+          <span data-slot="binder-field-required" aria-hidden="true">
             {" *"}
           </span>
         )}
@@ -132,12 +132,12 @@ const FieldLabel = ({
         />
         <Tooltip.Portal>
           <Tooltip.Positioner
-            data-slot="popup-position"
+            data-slot="binder-popup-position"
             anchor={label}
             align="start"
             sideOffset={2}
           >
-            <Tooltip.Popup data-slot="field-description">
+            <Tooltip.Popup data-slot="binder-field-description">
               {description}
             </Tooltip.Popup>
           </Tooltip.Positioner>
@@ -171,7 +171,7 @@ export const Field = (
 
   return (
     <div
-      data-slot="field"
+      data-slot="binder-field"
       data-type={field.dataType}
       // A label cannot receive the focus. The description opens when the user
       // reaches the control with Tab.
@@ -196,7 +196,7 @@ export const Field = (
         aria-describedby={describedBy.join(" ") || undefined}
       />
       {errors.length > 0 && (
-        <ul data-slot="field-errors" id={`${id}-errors`}>
+        <ul data-slot="binder-field-errors" id={`${id}-errors`}>
           {errors.map((error) => (
             <li key={error}>{error}</li>
           ))}

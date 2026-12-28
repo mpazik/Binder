@@ -178,8 +178,19 @@ The relation editor keeps the attributes of a link, such as a role, until the us
 
 ## Customize
 
-- **Colors and sizes:** `@binder.do/react/styles.css` is the default look. It follows the `color-scheme` of the page. Set its variables, such as `--binder-accent`, on `:root`.
-- **Own style:** the components work without the stylesheet. Every part has a `data-slot` attribute, such as `data-slot="field-label"`. shadcn/ui uses some of the same names, such as `field`, so do not load the stylesheet beside its field components.
+- **Colors and sizes:** `@binder.do/react/styles.css` is the default look. It follows the `color-scheme` of the page, and the font is inherited. Set its variables on `:root`:
+
+  ```css
+  :root {
+    --binder-text: var(--your-text-color);
+    --binder-font-size: 1rem;
+    --binder-line-height: 1.5rem;
+  }
+  ```
+
+  Lists and descriptions open at the end of the body, so variables on another element do not reach them. `--binder-line-height` must be a length, not a plain number.
+
+- **Own style:** the components work without the stylesheet. Every part has a `data-slot` attribute that starts with `binder-`, such as `data-slot="binder-field-label"`. The stylesheet does not style your own components inside a form.
 - **Replace an editor:** pass `editors` with components by data type. Each component receives `FieldEditorProps`. In a field with several values, the component edits each value.
 
 - **Replace the editor of one field:** pass `fieldEditors` with components by field key to `FieldsetEditor` or `TransactionEditor`. The component edits the whole value.

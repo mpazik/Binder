@@ -75,7 +75,7 @@ export const ChoiceEditor = (props: FieldEditorProps): ReactElement => {
   return (
     <select
       {...getControlProps(props)}
-      data-slot="choice-select"
+      data-slot="binder-choice-select"
       value={selected ?? ""}
       onChange={(event) => select(event.target.value || null)}
     >
@@ -125,12 +125,12 @@ export const useMultiChoiceEditor = (
 export const MultiChoiceEditor = (props: FieldEditorProps): ReactElement => {
   const { choices, selected, toggle } = useMultiChoiceEditor(props);
   return (
-    <div {...getLabelProps(props)} role="group" data-slot="choice-list">
+    <div {...getLabelProps(props)} role="group" data-slot="binder-choice-list">
       {choices.map((choice, index) => (
-        <label key={choice.key} data-slot="choice">
+        <label key={choice.key} data-slot="binder-choice">
           <input
             type="checkbox"
-            data-slot="choice-checkbox"
+            data-slot="binder-choice-checkbox"
             checked={selected.includes(choice.key)}
             autoFocus={props.autoFocus && index === 0}
             onChange={() => toggle(choice.key)}
