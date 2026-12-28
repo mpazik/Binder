@@ -7,7 +7,7 @@ const domGlobals = Object.getOwnPropertyDescriptors(globalThis);
 
 // Testing Library reads the document when it loads. Static imports would load
 // it before the document exists.
-export const { cleanup, render, screen, within } =
+export const { cleanup, render, screen, waitFor, within } =
   await import("@testing-library/react");
 export const { userEvent } = await import("@testing-library/user-event");
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import type { UserEvent } from "@testing-library/user-event";
 import { fail, isErr, okVoid, throwIfError } from "@binder/utils";
 import {
   type EntityChangesetInput,
@@ -13,11 +14,12 @@ import {
   mockTask2Key,
   mockTransactionInitInput,
 } from "@binder/repo/mocks";
-import { render, screen, setupDom, userEvent } from "./dom.mock.ts";
+import { render, screen, setupDom, userEvent, waitFor } from "./dom.mock.ts";
 import {
   type DataSource,
   setDraftValue,
   TransactionEditor,
+  type TransactionEditorProps,
   type TransactionProposal,
   useTransactionEditor,
 } from "./index.ts";
@@ -35,6 +37,7 @@ const createSource = (kg: KnowledgeGraph): DataSource => ({
 const setup = async (
   proposal: TransactionProposal,
   override: Partial<DataSource> = {},
+  fields?: TransactionEditorProps["fields"],
 ) => {
   const kg = openKnowledgeGraph(getTestDatabase());
   throwIfError(await kg.update(mockTransactionInitInput));
@@ -43,9 +46,10 @@ const setup = async (
     <TransactionEditor
       dataSource={{ ...createSource(kg), ...override }}
       proposal={proposal}
+      fields={fields}
     />,
   );
-  await screen.findByRole("button", { name: "Save" });
+  await screen.findByRole("form", { name: "Changes" });
   return {
     kg,
     user: userEvent.setup(),
@@ -65,7 +69,20 @@ const setup = async (
   };
 };
 
-const save = () => screen.getByRole("button", { name: "Save" });
+const save = () => screen.getByRole("button", { name: /^Save( all)?$/ });
+const openForms = async (user: UserEvent) => {
+  for (const button of screen.queryAllByRole("button", { name: /^Edit: / }))
+    await user.click(button);
+};
+const getRows = () =>
+  [...document.querySelectorAll('[data-slot="record-change"]')].map((row) => [
+    row.querySelector("dt")?.textContent,
+    row.querySelector("dd")?.textContent,
+  ]);
+const getLabels = () =>
+  [...document.querySelectorAll('[data-slot="field-label"]')].map((label) =>
+    label.textContent?.replace(" *", ""),
+  );
 const getInput = (name: string, role = "textbox") =>
   screen.getByRole<HTMLInputElement>(role, { name });
 
@@ -76,11 +93,22 @@ describe("transaction editor", () => {
     const { user, countTransactions } = await setup({
       records: [{ key: mockTask1Key, title: "Proposed title" }],
     });
+    await openForms(user);
     await user.type(getInput("Title"), " edited{Enter}");
     const beforeSave = await countTransactions();
     await user.click(save());
     await screen.findByText("Saved");
     expect([beforeSave, await countTransactions()]).toEqual([0, 1]);
+  });
+
+  it("stored record offers to save only once something changed", async () => {
+    const { user } = await setup({ records: [{ key: mockTask1Key }] });
+    const before = screen.queryByRole("button", { name: "Save" });
+    await user.type(getInput("Title"), "!");
+    expect({ before, after: save().textContent }).toEqual({
+      before: null,
+      after: "Save",
+    });
   });
 
   it("new record filled by hand is created", async () => {
@@ -95,6 +123,22 @@ describe("transaction editor", () => {
     });
   });
 
+  it("record to delete shows the values that would be lost", async () => {
+    const { user } = await setup({
+      records: [{ $ref: mockTask1Key, $delete: true }],
+    });
+    await user.click(screen.getByRole("button", { name: /^Show values/ }));
+    const label = screen.getByText("Description");
+    expect(label.nextElementSibling?.textContent).toBe(
+      "Add login and registration functionality with JWT tokens",
+    );
+  });
+
+  it("status changed by a proposal still shows the stored status", async () => {
+    await setup({ records: [{ key: mockTask1Key, status: "active" }] });
+    expect(getRows()).toEqual([["Status", "PendingActive"]]);
+  });
+
   it("linked new records are created in one transaction", async () => {
     const { user, kg, getRecord, countTransactions } = await setup({
       records: [
@@ -102,9 +146,9 @@ describe("transaction editor", () => {
         { type: "Task", key: "launch", title: "Launch", project: "site" },
       ],
     });
-    await screen.findByRole("combobox", { name: "Project" });
-    const projectTitleAndLink = await screen.findAllByDisplayValue("New site");
-    expect(projectTitleAndLink.length).toBe(2);
+    await waitFor(() =>
+      expect(getRows()).toContainEqual(["Project", "New site"]),
+    );
     await user.click(save());
     await screen.findByText("Saved");
     const project = throwIfError(await kg.fetchEntity("site" as EntityRef));
@@ -121,6 +165,7 @@ describe("transaction editor", () => {
         { key: mockTask1Key, title: "Changed" },
       ],
     });
+    await openForms(user);
     await user.type(getInput("Assigned To", "combobox"), "kim");
     await user.click(await screen.findByRole("option", { name: /Kim/ }));
     await user.click(save());
@@ -139,7 +184,7 @@ describe("transaction editor", () => {
       ],
     });
     await user.click(
-      screen.getByRole("button", { name: "Discard: Edit Task: First" }),
+      screen.getByRole("button", { name: "Discard: Change Task: First" }),
     );
     await user.click(save());
     await screen.findByText("Saved");
@@ -156,17 +201,18 @@ describe("transaction editor", () => {
     const { user } = await setup({
       records: [{ key: mockTask1Key, title: "Proposed title" }],
     });
+    await openForms(user);
     await user.click(
       screen.getByRole("button", { name: "Undo change: Title" }),
     );
     expect({
       title: getInput("Title").value,
       focused: document.activeElement === getInput("Title"),
-      isSaveDisabled: save().getAttribute("aria-disabled"),
+      saveButton: screen.queryByRole("button", { name: "Save" }),
     }).toEqual({
       title: "Implement user authentication",
       focused: true,
-      isSaveDisabled: "true",
+      saveButton: null,
     });
   });
 
@@ -187,6 +233,7 @@ describe("transaction editor", () => {
         { type: "Task", key: "launch", title: "Launch", project: "site" },
       ],
     });
+    await openForms(user);
     const projectKey = screen.getAllByRole("textbox", { name: "Key" })[0]!;
     await user.clear(projectKey);
     await user.type(projectKey, "website");
@@ -313,6 +360,7 @@ describe("transaction editor", () => {
     const { user, countTransactions } = await setup({
       records: [{ type: "Task", title: "New" }],
     });
+    await openForms(user);
     await user.type(getInput("Key"), mockTask2Key);
     await user.click(save());
     await screen.findByText("Another record has this key");
@@ -340,10 +388,154 @@ describe("transaction editor", () => {
     );
     await user.click(save());
     await screen.findByText("No connection");
+    await openForms(user);
+    await user.type(getInput("Title"), " again");
+    expect(getInput("Title").value).toBe("Mine again");
+  });
+
+  it("saved record is shown as text", async () => {
+    const { user } = await setup({
+      records: [{ key: mockTask1Key, title: "New title" }],
+    });
+    await user.click(save());
+    await screen.findByText("Saved");
     expect({
-      title: getInput("Title").value,
-      isReadOnly: getInput("Title").readOnly,
-    }).toEqual({ title: "Mine", isReadOnly: false });
+      titles: screen.getAllByText("New title").length,
+      controls: document.querySelectorAll("input, select, textarea").length,
+    }).toEqual({ titles: 1, controls: 0 });
+  });
+
+  describe("review of a proposal", () => {
+    it("stored task lists only its changes until the form is opened", async () => {
+      const { user } = await setup({
+        records: [{ key: mockTask1Key, status: "active" }],
+      });
+      const review = getRows();
+      await openForms(user);
+      expect({ review, form: getLabels().includes("Priority") }).toEqual({
+        review: [["Status", "PendingActive"]],
+        form: true,
+      });
+    });
+
+    it("changed title is shown once, beside the stored one", async () => {
+      await setup({ records: [{ key: mockTask1Key, title: "New title" }] });
+      expect({
+        heading: screen.getByRole("heading").textContent,
+        rows: getRows(),
+      }).toEqual({
+        heading: "Change TaskImplement user authenticationNew title",
+        rows: [],
+      });
+    });
+
+    it("changed list shows only the removed and the added tags", async () => {
+      await setup({
+        records: [{ key: mockTask1Key, tags: ["important", "web"] }],
+      });
+      expect(getRows()).toEqual([["Tags", "urgent+web"]]);
+    });
+
+    it("undone change leaves the review and nothing to save", async () => {
+      const { user } = await setup({
+        records: [{ key: mockTask1Key, status: "active" }],
+      });
+      await user.click(
+        screen.getByRole("button", { name: "Undo change: Status" }),
+      );
+      expect({
+        rows: getRows(),
+        note: screen.queryByText("No changes") !== null,
+        focused: document.activeElement?.tagName,
+        saveButton: screen.queryByRole("button", { name: "Save" }),
+      }).toEqual({
+        rows: [],
+        note: true,
+        focused: "SECTION",
+        saveButton: null,
+      });
+    });
+
+    it("task opened without a proposal starts as a form", async () => {
+      await setup({ records: [{ key: mockTask1Key }] });
+      expect(getLabels()).toContain("Priority");
+    });
+
+    it("new task lists its values without the defaults", async () => {
+      await setup({ records: [{ type: "Task", title: "New", tags: ["web"] }] });
+      expect(getRows()).toEqual([["Tags", "web"]]);
+    });
+
+    it("missing required title is marked, and a failed save opens the form", async () => {
+      const { user } = await setup({
+        records: [{ type: "Task", tags: ["web"] }],
+      });
+      const review = getRows();
+      await user.click(save());
+      expect({
+        review,
+        isInvalid: getInput("Title").getAttribute("aria-invalid"),
+      }).toEqual({
+        review: [
+          ["Title", "Required"],
+          ["Tags", "web"],
+        ],
+        isInvalid: "true",
+      });
+    });
+
+    it("unchanged task beside a new project and a deleted task is left out of the summary", async () => {
+      await setup({
+        records: [
+          { type: "Project", key: "site", title: "New site" },
+          { key: mockTask1Key },
+          { $ref: mockTask2Key, $delete: true },
+        ],
+      });
+      expect(screen.getByText(/^Saved together/).textContent).toBe(
+        "Saved together: 1 new, 1 deleted",
+      );
+    });
+  });
+
+  describe("picked fields", () => {
+    const setupPicked = (record: FieldChangesetInput) =>
+      setup({ records: [record] }, {}, { Task: ["priority", "title"] });
+
+    it("form of a task without changes shows only its priority and title", async () => {
+      await setupPicked({ key: mockTask1Key });
+      expect(getLabels()).toEqual(["Priority", "Title"]);
+    });
+
+    it("review shows the picked priority beside the proposed status", async () => {
+      await setupPicked({ key: mockTask1Key, status: "active" });
+      expect(getRows()).toEqual([
+        ["Priority", "Medium"],
+        ["Status", "PendingActive"],
+      ]);
+    });
+
+    it("status that was not picked stays in the form when its change is undone", async () => {
+      const { user } = await setupPicked({
+        key: mockTask1Key,
+        status: "active",
+      });
+      await openForms(user);
+      await user.click(
+        screen.getByRole("button", { name: "Undo change: Status" }),
+      );
+      expect(document.activeElement).toBe(getInput("Status", "combobox"));
+    });
+
+    it("form of a new task hides defaults but shows a proposed status", async () => {
+      const { user } = await setupPicked({
+        type: "Task",
+        title: "New",
+        status: "active",
+      });
+      await openForms(user);
+      expect(getLabels()).toEqual(["Priority", "Title", "Status"]);
+    });
   });
 
   describe("proposals that do not open", () => {

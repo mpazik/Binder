@@ -24,10 +24,11 @@ export {
 export {
   RelationEditor,
   type RelationEditorState,
-  type RelationMatch,
   type RelationResults,
   useRelationEditor,
 } from "./relation-editor.tsx";
+export { RelationListEditor } from "./relation-list-editor.tsx";
+export type { RelationMatch } from "./linked-record.ts";
 export {
   ListEditor,
   type ListEditorProps,
@@ -36,6 +37,15 @@ export {
   useListEditor,
 } from "./list-editor.tsx";
 export { TagEditor, type TagEditorState, useTagEditor } from "./tag-editor.tsx";
+export {
+  FieldDisplay,
+  type FieldDisplayProps,
+  type RecordLinkOptions,
+} from "./field-display.tsx";
+export {
+  FieldsetDisplay,
+  type FieldsetDisplayProps,
+} from "./fieldset-display.tsx";
 export { validateField } from "./validate-field.ts";
 export type { DataSource, TransactionProposal } from "./data-source.ts";
 export { createHttpDataSource } from "./http-data-source.ts";
@@ -50,13 +60,14 @@ export {
   validateDraft,
 } from "./record-draft.ts";
 export {
-  RecordEditor,
-  type RecordEditorOptions,
-  type RecordEditorProps,
-} from "./record-editor.tsx";
+  FieldsetEditor,
+  type FieldsetEditorOptions,
+  type FieldsetEditorProps,
+} from "./fieldset-editor.tsx";
 export {
   TransactionEditor,
   type TransactionEditorOptions,
+  type TransactionEditorProps,
   type TransactionEditorState,
   type TransactionRecord,
   useTransactionEditor,

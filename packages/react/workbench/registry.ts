@@ -10,7 +10,7 @@ export const workbenchPages = [
   { title: "Structured", path: "/ui/fields/structured" },
   { title: "Several values", path: "/ui/fields/several-values" },
   { title: "Custom editors", path: "/ui/fields/custom-editors" },
-  { title: "Record", path: "/ui/records/record" },
+  { title: "Fieldset", path: "/ui/records/fieldset" },
   { title: "Transaction", path: "/ui/records/transaction" },
 ] as const;
 

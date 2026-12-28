@@ -1,15 +1,13 @@
 @import "tailwindcss";
+@import "../src/styles.css";
 
-/* Example styling. The library ships no styles; hosts target data-slot. */
-
-@theme {
-  --color-page: light-dark(#ffffff, #141416);
-  --color-surface: light-dark(#f4f4f5, #232326);
-  --color-ink: light-dark(#18181b, #ededf0);
-  --color-muted: light-dark(#5f5f6b, #a3a3ad);
-  --color-line: light-dark(#d9d9de, #3a3a40);
-  --color-accent: light-dark(#2558c7, #3f74e8);
-  --color-danger: light-dark(#b42318, #ff8a7a);
+@theme inline {
+  --color-page: var(--binder-page);
+  --color-surface: var(--binder-surface);
+  --color-ink: var(--binder-text);
+  --color-muted: var(--binder-muted);
+  --color-line: var(--binder-line);
+  --color-accent: var(--binder-accent);
 }
 
 :root {
@@ -20,175 +18,12 @@ body {
   @apply bg-page text-sm text-ink;
 }
 
-[data-slot="field"] {
-  @apply flex min-w-0 flex-col gap-1.5;
-}
-
-[data-slot="field-label"] {
-  @apply font-medium;
-}
-
-[data-slot="field-description"],
-[data-slot="list-empty"],
-[data-slot="relation-option-type"] {
-  @apply text-muted;
-}
-
-[data-slot="field-required"],
-[data-slot="field-errors"] {
-  @apply text-danger;
-}
-
-[data-slot="text-input"],
-[data-slot="choice-select"],
-[data-slot="relation-input"] {
-  @apply h-9 w-full min-w-0 rounded-md border border-line bg-page px-2.5 focus-visible:outline-2 focus-visible:outline-accent;
-
-  &[aria-invalid="true"] {
-    @apply border-danger outline-danger;
-  }
-
-  &:read-only:not(select),
-  &:disabled {
-    @apply bg-surface opacity-100;
-  }
-}
-
-textarea[data-slot="text-input"] {
-  @apply field-sizing-content h-auto min-h-20 py-2;
-}
-
-[data-slot="relation"] {
-  @apply relative flex w-full min-w-0 gap-2;
-}
-
-[data-slot="relation-results"] {
-  @apply absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-md border border-line bg-page p-1 shadow-lg;
-
-  .workbench-open & {
-    @apply static mt-0;
-  }
-}
-
-/* Results take part in the layout, so a capture includes them. */
-.workbench-open [data-slot="relation"] {
-  @apply flex-wrap;
-
-  & > input {
-    @apply w-auto flex-1;
-  }
-
-  & > [data-slot="relation-results"] {
-    @apply w-full;
-  }
-}
-
-[data-slot="relation-option"] {
-  @apply flex cursor-pointer justify-between rounded px-2 py-1.5;
-
-  &[aria-selected="true"] {
-    @apply bg-line;
-  }
-}
-
-[data-slot="relation-status"]:not(:empty) {
-  @apply px-2 py-1.5 text-muted;
-}
-
-[data-slot="choice-list"] {
-  @apply flex flex-wrap gap-x-4 gap-y-1.5;
-}
-
-[data-slot="choice"] {
-  @apply flex items-center gap-1.5;
-}
-
-[data-slot="choice-checkbox"] {
-  @apply size-4 accent-accent;
-}
-
-[data-slot="record"],
-[data-slot="transaction"] {
-  @apply flex min-w-0 flex-col gap-4;
-}
-
-[data-slot="stored-value"] {
-  @apply mt-1.5 text-muted;
-
-  & > summary {
-    @apply cursor-pointer text-xs;
-  }
-
-  &[open] {
-    @apply space-y-1.5;
-  }
-}
-
-[data-slot="transaction-record"] {
-  @apply space-y-4 rounded-lg border border-line p-4 focus-visible:outline-2 focus-visible:outline-accent;
-}
-
-[data-slot="transaction-record-header"] {
-  @apply flex items-center justify-between gap-2 font-semibold;
-}
-
-[data-slot="transaction-message"] {
-  @apply flex flex-col gap-1.5 font-medium;
-}
-
-[data-slot="transaction-error"] {
-  @apply text-danger;
-}
-
+/* A sticky footer would cover the records in a capture. */
 [data-slot="transaction-footer"] {
-  @apply flex items-center gap-3;
+  position: static;
 }
 
-[data-slot="save"] {
-  @apply h-9 rounded-md bg-accent px-4 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:opacity-50;
-}
-
-[data-slot="tags"] {
-  @apply flex min-h-9 flex-wrap items-center gap-1.5;
-}
-
-[data-slot="tag"] {
-  @apply inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5;
-
-  &[data-invalid] {
-    @apply border-danger;
-  }
-}
-
-[data-slot="tag-remove"] {
-  @apply -mr-1 size-5 rounded text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-accent;
-}
-
-[data-slot="tag-input"] {
-  @apply h-7 w-28 min-w-0 flex-1 rounded-md border border-line bg-page px-2 focus-visible:outline-2 focus-visible:outline-accent;
-}
-
-[data-slot="list"] {
-  @apply flex flex-col items-start gap-2;
-}
-
-[data-slot="list-row"] {
-  @apply flex w-full items-start gap-2;
-}
-
-[data-slot="list-actions"] {
-  @apply flex shrink-0 gap-1 pt-1;
-}
-
-[data-slot="list-add"],
-[data-slot="list-move"],
-[data-slot="list-remove"],
-[data-slot="restore"],
-[data-slot="discard"],
-[data-slot="relation-clear"] {
-  @apply rounded-md border border-line px-2 py-1 text-xs hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent;
-
-  &[aria-disabled="true"] {
-    @apply cursor-default text-muted opacity-60;
-  }
+/* Makes room for the open list, so a capture includes it. */
+.workbench-open {
+  min-height: 11rem;
 }

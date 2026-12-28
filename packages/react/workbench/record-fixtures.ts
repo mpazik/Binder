@@ -73,6 +73,9 @@ const mockOldTask: Fieldset = {
   key: "old-banner",
   type: "Task",
   title: "Update the old banner",
+  status: "draft",
+  due: "2024-02-01",
+  owner: "0bbbbbbbbbb",
 };
 
 const stored = [...mockRecords, mockTask, mockOldTask];

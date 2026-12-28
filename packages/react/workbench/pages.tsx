@@ -1,5 +1,4 @@
 import type { ReactElement } from "react";
-import { ok } from "@binder/utils";
 import type { FieldDef } from "@binder/repo/model";
 import {
   type FieldEditorProps,
@@ -7,13 +6,8 @@ import {
   useTextEditor,
 } from "../src/index.ts";
 import { Case, Example, Opened } from "./case.tsx";
-import {
-  createField,
-  mockFailedSearch,
-  mockRecords,
-  mockSearch,
-} from "./fixtures.ts";
-import { RecordPage, TransactionPage } from "./record-pages.tsx";
+import { createField, mockRecords, mockSearch } from "./fixtures.ts";
+import { FieldsetPage, TransactionPage } from "./record-pages.tsx";
 import type { WorkbenchPath } from "./registry.ts";
 
 const title = createField("Title", "plaintext", {
@@ -64,7 +58,6 @@ const TextPage = () => (
       <Example field={title} />
       <Example field={title} value="Launch the new site" />
       <Example field={title} attrs={{ required: true }} />
-      <Example field={title} value="Launch the new site" readOnly />
     </Case>
     <Case title="Invalid format">
       <Example
@@ -82,7 +75,6 @@ const TextPage = () => (
         value={"Replaces the old site.\n- Keeps all links\n- Adds search"}
       />
       <Example field={summary} value="# A heading does not fit a block" />
-      <Example field={summary} value="Replaces the old site." readOnly />
     </Case>
     <Case title="Links and identifiers">
       <Example field={homepage} value="https://example.com" />
@@ -104,7 +96,6 @@ const NumbersPage = () => (
       <Example field={count} />
       <Example field={count} value={12} />
       <Example field={count} value="12a" />
-      <Example field={count} value={12} readOnly />
     </Case>
     <Case title="Decimal">
       <Example field={ratio} value={-0.75} />
@@ -119,7 +110,6 @@ const DatesPage = () => (
       <Example field={dueDate} />
       <Example field={dueDate} value="2024-03-25" />
       <Example field={dueDate} value="next week" />
-      <Example field={dueDate} value="2024-03-25" readOnly />
     </Case>
     <Case title="Date and time">
       <Example field={completedAt} />
@@ -138,7 +128,6 @@ const ChoicesPage = () => (
     <Case title="Option" dark>
       <Example field={status} />
       <Example field={status} value="active" />
-      <Example field={status} value="active" readOnly />
       <Example field={status} value="archived" />
       <Example
         field={status}
@@ -158,7 +147,6 @@ const RelationsPage = () => (
     <Case title="Record search">
       <Example field={owner} search={mockSearch} />
       <Example field={owner} value={anna} search={mockSearch} />
-      <Example field={owner} value={anna} search={mockSearch} readOnly />
       <Example field={owner} value="unknown-person" search={mockSearch} />
     </Case>
     <Case title="Without search">
@@ -169,21 +157,6 @@ const RelationsPage = () => (
         <Example
           field={createField("Any record", "relation")}
           search={mockSearch}
-        />
-      </Opened>
-      <Opened>
-        <Example field={owner} value={anna} search={mockSearch} />
-      </Opened>
-      <Opened>
-        <Example
-          field={createField("No matches", "relation")}
-          search={async () => ok({ items: [] })}
-        />
-      </Opened>
-      <Opened>
-        <Example
-          field={createField("Failed search", "relation")}
-          search={mockFailedSearch}
         />
       </Opened>
     </Case>
@@ -203,22 +176,14 @@ const SeveralValuesPage = () => (
     <Case title="Text list" mobile>
       <Example field={many(steps)} />
       <Example field={many(steps)} value={["Write the copy", "Publish"]} />
-      <Example
-        field={many(steps)}
-        value={["Write the copy", "Publish"]}
-        readOnly
-      />
-      <Example field={many(steps)} readOnly />
     </Case>
     <Case title="Tags" mobile dark>
       <Example field={many(tag)} />
       <Example field={many(tag)} value={["website", "launch", "design"]} />
       <Example field={many(tag)} value={["website", "new site"]} />
-      <Example field={many(tag)} value={["website", "launch"]} readOnly />
     </Case>
     <Case title="Options">
       <Example field={many(status)} value={["active", "archived"]} />
-      <Example field={many(status)} value={["active"]} readOnly />
       <Example field={many(month)} value={["march", "may"]} />
     </Case>
     <Case title="Other data types">
@@ -242,7 +207,6 @@ const OptionButtons = (props: FieldEditorProps) => {
           key={key}
           type="button"
           aria-pressed={key === selected}
-          disabled={props.readOnly}
           onClick={() => select(key === selected ? null : key)}
           className="rounded-full border border-line px-3 py-1 aria-pressed:bg-accent aria-pressed:text-white"
         >
@@ -261,7 +225,6 @@ const CountedText = (props: FieldEditorProps) => {
         id={props.id}
         data-slot="text-input"
         value={text}
-        readOnly={props.readOnly}
         onChange={(event) => setText(event.target.value)}
       />
       <span className="text-muted">{text.length}/80</span>
@@ -293,6 +256,6 @@ export const pages: Record<WorkbenchPath, () => ReactElement> = {
   "/ui/fields/structured": StructuredPage,
   "/ui/fields/several-values": SeveralValuesPage,
   "/ui/fields/custom-editors": CustomEditorsPage,
-  "/ui/records/record": RecordPage,
+  "/ui/records/fieldset": FieldsetPage,
   "/ui/records/transaction": TransactionPage,
 };

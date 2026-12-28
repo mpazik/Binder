@@ -29,6 +29,7 @@ import {
 } from "@binder/repo/model";
 import type { DataSource, TransactionProposal } from "./data-source.ts";
 import type { RecordSearch } from "./editor.ts";
+import type { FieldsetEditorOptions } from "./fieldset-editor.tsx";
 import {
   createRecordDraft,
   draftToInput,
@@ -41,11 +42,12 @@ import {
   replaceDraftRefs,
   validateDraft,
 } from "./record-draft.ts";
-import { RecordEditor, type RecordEditorOptions } from "./record-editor.tsx";
+import { TransactionRecordEditor } from "./transaction-record-editor.tsx";
 
 export type TransactionRecord = {
   id: number;
   draft: RecordDraft;
+  hasProposedValues: boolean;
   errors: FieldErrors;
   problems: string[];
 };
@@ -138,6 +140,11 @@ const loadTransaction = async (
     records: drafts.map((draft, id) => ({
       id,
       draft: replaceDraftRefs(schema.data, draft, uidsByNewKey),
+      hasProposedValues: hasProposedValues(
+        schema.data,
+        draft,
+        proposal.records[id]!,
+      ),
       errors: {},
       problems: [],
     })),
@@ -146,6 +153,17 @@ const loadTransaction = async (
     hasTriedToSave: false,
   });
 };
+
+const identityKeys = ["type", "uid", "key"];
+
+const hasProposedValues = (
+  schema: RecordSchema,
+  draft: RecordDraft,
+  proposed: FieldChangesetInput,
+): boolean =>
+  draft.kind === "create"
+    ? Object.keys(proposed).some((key) => !identityKeys.includes(key))
+    : draftToInput(schema, draft) !== null;
 
 const isStored = async (
   source: DataSource,
@@ -466,21 +484,34 @@ export const useTransactionEditor = ({
   };
 };
 
-const actionNames = { create: "New", update: "Edit", delete: "Delete" };
-
-const getRecordTitle = (schema: RecordSchema, draft: RecordDraft): string => {
-  const { title, name, key } = getDraftValues(draft);
-  const typeName = schema.types[draft.type]?.name ?? draft.type;
-  const action = `${actionNames[draft.kind]} ${typeName}`;
-  const recordName = title ?? name ?? key;
-  return isEmptyValue(recordName) ? action : `${action}: ${String(recordName)}`;
+const countActions = (schema: RecordSchema, records: TransactionRecord[]) => {
+  const kinds = records
+    .filter(({ draft }) => draftToInput(schema, draft) !== null)
+    .map(({ draft }) => draft.kind);
+  const count = (kind: RecordDraft["kind"]) =>
+    kinds.filter((it) => it === kind).length;
+  return [
+    [count("create"), "new"] as const,
+    [count("update"), "changed"] as const,
+    [count("delete"), "deleted"] as const,
+  ]
+    .filter(([total]) => total > 0)
+    .map(([total, name]) => `${total} ${name}`)
+    .join(", ");
 };
+
+type FieldKeysByRecordType = Partial<Record<string, readonly FieldKey[]>>;
+
+export type TransactionEditorProps = TransactionEditorOptions &
+  FieldsetEditorOptions & { fields?: FieldKeysByRecordType };
 
 export const TransactionEditor = ({
   editors,
   fieldEditors,
+  getRecordHref,
+  fields,
   ...options
-}: TransactionEditorOptions & RecordEditorOptions): ReactElement => {
+}: TransactionEditorProps): ReactElement => {
   const editor = useTransactionEditor(options);
   const form = useRef<HTMLFormElement>(null);
   const focusIndexAfterDiscard = useRef<number | null>(null);
@@ -508,7 +539,9 @@ export const TransactionEditor = ({
     );
 
   const { schema, records, status, error } = editor;
-  const isLocked = status !== "editing";
+  const isSaving = status === "saving";
+  const isSaved = status === "saved";
+  const hasFooter = editor.canSave || status !== "editing" || error;
   return (
     <form
       ref={form}
@@ -517,84 +550,74 @@ export const TransactionEditor = ({
       // Enter in a text field must not save the whole transaction.
       onSubmit={(event) => event.preventDefault()}
     >
-      {records.map(({ id, draft, errors, problems }, index) => {
-        const title = getRecordTitle(schema, draft);
-        return (
-          <section
-            key={id}
-            data-slot="transaction-record"
-            aria-label={title}
-            tabIndex={-1}
-          >
-            <header data-slot="transaction-record-header">
-              <h3>{title}</h3>
-              {records.length > 1 && !isLocked && (
-                <button
-                  type="button"
-                  data-slot="discard"
-                  aria-label={`Discard: ${title}`}
-                  onClick={() => {
+      {records.length > 1 && !isSaved && (
+        <p data-slot="transaction-summary">
+          Saved together: {countActions(schema, records)}
+        </p>
+      )}
+      <div data-slot="transaction-records">
+        {records.map((record, index) => (
+          <TransactionRecordEditor
+            key={record.id}
+            record={record}
+            status={status}
+            schema={schema}
+            onChange={(next) => editor.change(record.id, next)}
+            onDiscard={
+              records.length > 1
+                ? () => {
                     focusIndexAfterDiscard.current = index;
-                    editor.discard(id);
-                  }}
-                >
-                  Discard
-                </button>
-              )}
-            </header>
-            {problems.length > 0 && (
-              <ul data-slot="field-errors">
-                {problems.map((problem) => (
-                  <li key={problem}>{problem}</li>
-                ))}
-              </ul>
-            )}
-            {draft.kind !== "delete" && (
-              <RecordEditor
-                schema={schema}
-                draft={draft}
-                onChange={(next) => editor.change(id, next)}
-                errors={errors}
-                readOnly={isLocked}
-                search={editor.search}
-                editors={editors}
-                fieldEditors={fieldEditors}
-              />
-            )}
-          </section>
-        );
-      })}
-      <label data-slot="transaction-message">
-        Message
-        <input
-          data-slot="text-input"
-          value={editor.message}
-          readOnly={isLocked}
-          onChange={(event) => editor.setMessage(event.target.value)}
-        />
-      </label>
+                    editor.discard(record.id);
+                  }
+                : undefined
+            }
+            fields={fields?.[record.draft.type]}
+            search={editor.search}
+            editors={editors}
+            fieldEditors={fieldEditors}
+            getRecordHref={getRecordHref}
+          />
+        ))}
+      </div>
       {error && (
         <p role="alert" data-slot="transaction-error">
           {error}
         </p>
       )}
-      <footer data-slot="transaction-footer">
-        <button
-          type="button"
-          data-slot="save"
-          // A disabled button would lose the focus during a save.
-          aria-disabled={!editor.canSave}
-          onClick={() => {
-            if (editor.canSave) void editor.save();
-          }}
-        >
-          Save
-        </button>
-        <span role="status" data-slot="transaction-status">
-          {status === "saving" && "Saving…"}
-          {status === "saved" && "Saved"}
-        </span>
-      </footer>
+      {hasFooter && (
+        <footer data-slot="transaction-footer">
+          {!isSaved && (
+            <>
+              <input
+                data-slot="transaction-message"
+                aria-label="Message"
+                placeholder="Describe the change (optional)"
+                inert={isSaving}
+                value={editor.message}
+                onChange={(event) => editor.setMessage(event.target.value)}
+              />
+              <button
+                type="button"
+                data-slot="save"
+                // A disabled button would lose the focus during a save.
+                aria-disabled={!editor.canSave}
+                onClick={() => {
+                  if (editor.canSave) void editor.save();
+                }}
+              >
+                {isSaving
+                  ? "Saving…"
+                  : records.length > 1
+                    ? "Save all"
+                    : "Save"}
+              </button>
+            </>
+          )}
+          <span role="status" data-slot="transaction-status">
+            {isSaved && "Saved"}
+          </span>
+        </footer>
+      )}
     </form>
   );
 };

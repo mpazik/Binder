@@ -10,6 +10,7 @@ Status: the package is private and has no build yet. Only this repository can im
 
 ```tsx
 import { TransactionEditor } from "@binder.do/react";
+import "@binder.do/react/styles.css";
 
 <TransactionEditor
   dataSource={dataSource}
@@ -25,6 +26,11 @@ import { TransactionEditor } from "@binder.do/react";
 ```
 
 - `proposal` uses the format of transaction input. For manual entry, pass `{ records: [{ type: "Task" }] }` or `{ records: [{ $ref: "write-copy" }] }`.
+- The message and the Save button appear when there is something to save.
+- Each record is shown in one of two modes:
+  - **Review** lists only what changes: the stored value and the new one, and required fields that are missing. A list shows only the removed and the added items. A record with proposed values starts in this mode.
+  - **Form** shows all fields. The user opens it with Edit. It also opens when a save finds an error. A record without proposed values, such as `{ type: "Task" }`, is always a form.
+- A deletion shows the name of the record. The user can show its values.
 - The editor loads the proposal once. To show another one, change the React `key`.
 - Records can link to new records of the same transaction by key.
 - Before a save, the editor reads the stored records again. If someone changed the same field, or a new record has a key that is in use, it saves nothing and marks the field. A change that arrives between this check and the save is not detected.
@@ -32,9 +38,36 @@ import { TransactionEditor } from "@binder.do/react";
 - An invalid proposal does not open. The editor shows the reason.
 - A proposed change to a list must name a linked record as it is stored. For a `KnowledgeGraph`, that is the UID.
 
-Use `useTransactionEditor` for your own layout. `RecordEditor` edits one draft that the host owns, without a data source.
+Use `useTransactionEditor` for your own layout.
 
-### Data source
+## Edit or show a fieldset
+
+A fieldset is the set of fields and values of one record. Two components work with it:
+
+- **`FieldsetEditor`** shows a form. It edits one draft that the host owns, without a data source. Create the draft with `createRecordDraft`.
+- **`FieldsetDisplay`** shows text. Use it when the user only reads. It never contains form controls.
+
+```tsx
+import { FieldsetDisplay } from "@binder.do/react";
+
+<FieldsetDisplay
+  schema={schema}
+  values={record}
+  fields={["title", "status", "owner"]}
+  search={dataSource.search}
+  getRecordHref={(uidOrKey) => `/records/${uidOrKey}`}
+/>;
+```
+
+- `fields` picks the fields to show and their order. Without it, all fields of the type are shown. `TransactionEditor` takes the fields by record type, such as `fields={{ Task: ["title", "status"] }}`. They limit the form, and the review shows them also when they do not change.
+- The field that names the record, `title` or `name`, comes first unless `fields` sets another order. `FieldsetEditor` shows it as the heading.
+- An editor also shows other fields that have a change or an error. The user must not save a change without seeing it.
+- `FieldsetDisplay` leaves out empty fields. To show them, pass `showEmpty`.
+- `search` finds the titles of linked records. Without it, their UID or key is shown.
+- `getRecordHref` makes linked records into links.
+- Dates use the locale of the browser. Rich text is shown as written.
+
+## Data source
 
 A `DataSource` connects the editor to a backend with four functions: `getRecordSchema`, `fetchEntity`, `search` and `transact`. The backend sets the author.
 
@@ -74,19 +107,21 @@ import { Field, validateField } from "@binder.do/react";
 - Text that does not fit the data type, such as `12a` for an integer, stays visible. `onChange` receives the written text, and `validateField` reports it. Do not save a value that has errors.
 - `validateField` checks one value. The repository also checks rules that need the rest of the record or the stored data, such as `when` and `unique`.
 - `search` finds records for relation fields. `KnowledgeGraph.search` fits. Without it, the user types a record key or UID.
-- `readOnly` shows the value without a way to change it. Fields with `userReadonly`, and the `seqId` and `uid` data types, are always read-only in `Field` and `FieldEditor`.
+- `readOnly` shows the value as text. Fields with `userReadonly`, and the `seqId` and `uid` data types, are always shown as text.
+- The description opens when the user points at the label or reaches the field with Tab.
 
-`FieldEditor` renders only the editor. Use it when the host has its own label and error layout.
+`FieldEditor` renders only the editor. Use it when the host has its own label and error layout. `FieldDisplay` renders only the value as text.
 
 ## Editors
 
-Each component has a hook with the same name, such as `useTextEditor` for `TextEditor`.
+Each component has a hook with the same name, such as `useTextEditor` for `TextEditor`, unless noted.
 
 - **`TextEditor`:** text, numbers, dates, periods, URIs, queries and ids.
 - **`ChoiceEditor`:** `option` and `boolean`.
 - **`RelationEditor`:** `relation`.
 - **`MultiChoiceEditor`:** `option` with `allowMultiple` and up to seven options, as checkboxes.
 - **`TagEditor`:** `plaintext` with `allowMultiple` and the `identifier` format, as tags. The typed text is part of the value. Enter turns it into a tag.
+- **`RelationListEditor`:** `relation` with `allowMultiple`, as linked records with a search. It has no hook and cannot change the order. Without `search`, `ListEditor` edits the references.
 - **`ListEditor`:** any other field with `allowMultiple`, as rows that the user can reorder.
 
 Date and time fields show local time and store UTC.
@@ -95,10 +130,11 @@ The relation editor keeps the attributes of a link, such as a role, until the us
 
 ## Customize
 
-- **Style:** every part has a `data-slot` attribute, such as `data-slot="field-label"`. `workbench/styles.css` is an example.
-- **Replace an editor:** pass `editors` with components by data type. Each component receives `FieldEditorProps` and must respect `readOnly`. In a field with several values, the component edits each value.
+- **Colors and sizes:** `@binder.do/react/styles.css` is the default look. It follows the `color-scheme` of the page. Set its variables, such as `--binder-accent`, on `:root`.
+- **Own style:** the components work without the stylesheet. Every part has a `data-slot` attribute, such as `data-slot="field-label"`. shadcn/ui uses some of the same names, such as `field`, so do not load the stylesheet beside its field components.
+- **Replace an editor:** pass `editors` with components by data type. Each component receives `FieldEditorProps`. In a field with several values, the component edits each value.
 
-- **Replace the editor of one field:** pass `fieldEditors` with components by field key to `RecordEditor` or `TransactionEditor`. The component edits the whole value.
+- **Replace the editor of one field:** pass `fieldEditors` with components by field key to `FieldsetEditor` or `TransactionEditor`. The component edits the whole value.
 
 ```tsx
 <TransactionEditor
@@ -107,6 +143,10 @@ The relation editor keeps the attributes of a link, such as a role, until the us
   fieldEditors={{ status: StatusSteps }}
 />
 ```
+
+## Dependencies
+
+The record search and the descriptions use [Base UI](https://base-ui.com). Import only its `autocomplete` and `tooltip` parts. Pi Roam shares these with its plugins and refuses parts that it does not share, such as `combobox` and `select`.
 
 ## Preview and review
 

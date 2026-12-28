@@ -1,16 +1,21 @@
 import { type ReactElement, useState } from "react";
 import { fail, throwIfError } from "@binder/utils";
-import type { FieldChangesetInput, Fieldset } from "@binder/repo/model";
+import type {
+  FieldChangesetInput,
+  FieldKey,
+  Fieldset,
+} from "@binder/repo/model";
 import {
   createRecordDraft,
   type FieldEditorProps,
-  RecordEditor,
-  type RecordEditorOptions,
+  FieldsetDisplay,
+  FieldsetEditor,
+  type FieldsetEditorOptions,
   TransactionEditor,
   useChoiceEditor,
   validateDraft,
 } from "../src/index.ts";
-import { Case, Opened } from "./case.tsx";
+import { Case } from "./case.tsx";
 import { mockSearch } from "./fixtures.ts";
 import {
   mockDataSource,
@@ -19,26 +24,24 @@ import {
   mockTask,
 } from "./record-fixtures.ts";
 
-const RecordExample = ({
+const EditorExample = ({
   input,
   base,
-  readOnly,
   ...options
-}: RecordEditorOptions & {
+}: FieldsetEditorOptions & {
   input: FieldChangesetInput;
   base?: Fieldset;
-  readOnly?: boolean;
+  fields?: FieldKey[];
 }): ReactElement => {
   const [draft, setDraft] = useState(() =>
     throwIfError(createRecordDraft(mockSchema, input, base)),
   );
   return (
-    <RecordEditor
+    <FieldsetEditor
       schema={mockSchema}
       draft={draft}
       onChange={setDraft}
       errors={validateDraft(mockSchema, draft)}
-      readOnly={readOnly}
       search={mockSearch}
       {...options}
     />
@@ -54,7 +57,6 @@ const StatusSteps = (props: FieldEditorProps) => {
           key={key}
           type="button"
           aria-pressed={key === selected}
-          disabled={props.readOnly}
           onClick={() => select(key)}
           className="border border-line px-3 py-1 first:rounded-l-md last:rounded-r-md aria-pressed:bg-accent aria-pressed:text-white"
         >
@@ -65,27 +67,54 @@ const StatusSteps = (props: FieldEditorProps) => {
   );
 };
 
-export const RecordPage = (): ReactElement => (
+const linkOptions = {
+  search: mockSearch,
+  getRecordHref: (ref: string) => `#${ref}`,
+};
+
+export const FieldsetPage = (): ReactElement => (
   <>
-    <Case title="New and stored" mobile dark>
-      <RecordExample input={{ type: "Task" }} />
-      <RecordExample input={{ $ref: "write-copy" }} base={mockTask} />
+    <Case title="Editor" wide mobile dark>
+      <EditorExample input={{ type: "Task" }} />
+      <EditorExample input={{ $ref: "write-copy" }} base={mockTask} />
     </Case>
-    <Case title="Changed values">
-      <Opened selector="summary">
-        <RecordExample
-          input={{ $ref: "write-copy", title: "Write and check the copy" }}
-          base={mockTask}
-        />
-      </Opened>
-      <RecordExample
+    <Case title="Display" mobile dark>
+      <FieldsetDisplay schema={mockSchema} values={mockTask} {...linkOptions} />
+      <FieldsetDisplay
+        schema={mockSchema}
+        values={{ type: "Task", title: "Only a title" }}
+        showEmpty
+      />
+    </Case>
+    <Case title="Picked fields">
+      <EditorExample
+        input={{ $ref: "write-copy" }}
+        base={mockTask}
+        fields={["due", "title"]}
+      />
+      <EditorExample
+        input={{ $ref: "write-copy", status: "draft" }}
+        base={mockTask}
+        fields={["due", "title"]}
+      />
+      <FieldsetDisplay
+        schema={mockSchema}
+        values={mockTask}
+        fields={["due", "title"]}
+      />
+    </Case>
+    <Case title="Changed values" wide>
+      <EditorExample
+        input={{ $ref: "write-copy", title: "Write and check the copy" }}
+        base={mockTask}
+      />
+      <EditorExample
         input={{ $ref: "write-copy", status: "complete", due: null }}
         base={mockTask}
       />
     </Case>
-    <Case title="Read-only and custom field">
-      <RecordExample input={{ $ref: "write-copy" }} base={mockTask} readOnly />
-      <RecordExample
+    <Case title="Custom field">
+      <EditorExample
         input={{ $ref: "write-copy" }}
         base={mockTask}
         fieldEditors={{ status: StatusSteps }}
@@ -96,7 +125,7 @@ export const RecordPage = (): ReactElement => (
 
 export const TransactionPage = (): ReactElement => (
   <>
-    <Case title="Proposal" mobile dark>
+    <Case title="Proposal" wide mobile dark>
       <TransactionEditor dataSource={mockDataSource} proposal={mockProposal} />
     </Case>
     <Case title="Manual entry and failed save">

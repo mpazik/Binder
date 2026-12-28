@@ -9,7 +9,8 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
-    }
+    },
+    "./styles.css": "./src/styles.css"
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 47121 --strictPort --bypass-lock",
@@ -22,6 +23,7 @@
     "check": "bun lint && bun format && bun typecheck && bun test"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@binder/repo": "workspace:*",
     "@binder/utils": "workspace:*"
   },

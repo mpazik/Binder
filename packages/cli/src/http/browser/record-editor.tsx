@@ -1,34 +1,11 @@
-import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  createHttpDataSource,
-  type FieldEditorProps,
-  RelationEditor,
-  TransactionEditor,
-} from "@binder.do/react";
-import {
-  createUid,
-  type FieldChangesetInput,
-  getRelationRef,
-} from "@binder/repo/model";
+import { createHttpDataSource, TransactionEditor } from "@binder.do/react";
+import { createUid, type FieldChangesetInput } from "@binder/repo/model";
 
 const dataSource = createHttpDataSource();
 
-const LinkedRecordEditor = (props: FieldEditorProps): ReactElement => {
-  const ref = props.value == null ? undefined : getRelationRef(props.value);
-  return (
-    <div className="linked-record">
-      <RelationEditor {...props} />
-      {ref && (
-        <a className="link" href={`/records/${encodeURIComponent(ref)}`}>
-          Open
-        </a>
-      )}
-    </div>
-  );
-};
-
-const editors = { relation: LinkedRecordEditor };
+const getRecordHref = (uidOrKey: string): string =>
+  `/records/${encodeURIComponent(uidOrKey)}`;
 
 export const mountRecordEditor = (
   container: HTMLElement,
@@ -43,7 +20,7 @@ export const mountRecordEditor = (
         key={editorCount++}
         dataSource={dataSource}
         proposal={{ records: [record] }}
-        editors={editors}
+        getRecordHref={getRecordHref}
         onSaved={() => onSaved(uid)}
       />,
     );

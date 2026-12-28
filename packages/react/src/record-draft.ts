@@ -55,7 +55,7 @@ export type DraftField = {
 
 const identityKeys = ["$ref", "id", "uid", "key", "type", "txIds"];
 
-const isSameValue = (
+export const isSameValue = (
   a: FieldValue | undefined,
   b: FieldValue | undefined,
 ): boolean => {
@@ -65,6 +65,12 @@ const isSameValue = (
       : value;
   return isEqual(toComparable(a), toComparable(b));
 };
+
+export const excludeItems = (
+  items: readonly FieldValue[],
+  excluded: readonly FieldValue[],
+): FieldValue[] =>
+  items.filter((item) => !excluded.some((it) => isSameValue(it, item)));
 
 export const getDraftValues = (draft: RecordDraft): Fieldset =>
   draft.kind === "delete" ? draft.base : draft.values;
@@ -297,6 +303,16 @@ export const replaceDraftRefs = (
   };
 };
 
+export const getNameFieldKey = (
+  schema: RecordSchema,
+  type: EntityType,
+): FieldKey | undefined => {
+  const keys = getTypeFields(schema, type).map(({ field }) => field.key);
+  return (
+    keys.find((key) => key === "title") ?? keys.find((key) => key === "name")
+  );
+};
+
 export const getDraftFields = (
   schema: RecordSchema,
   draft: RecordDraft,
@@ -314,10 +330,12 @@ export const getDraftFields = (
     return field && !isListed && isUsed ? [{ field, attrs: undefined }] : [];
   });
   const keyField = schema.fields.key;
+  const nameKey = getNameFieldKey(schema, draft.type);
 
   return [
+    ...typeFields.filter(({ field }) => field.key === nameKey),
     ...(keyField ? [{ field: keyField as FieldDef, attrs: undefined }] : []),
-    ...typeFields,
+    ...typeFields.filter(({ field }) => field.key !== nameKey),
     ...extraFields,
   ]
     .filter(
@@ -340,6 +358,39 @@ export const getDraftFields = (
         !isSameValue(value, null) ||
         matchesWhen(schema, field, draft, values),
     );
+};
+
+const isFieldProposed = (
+  schema: RecordSchema,
+  draft: RecordDraft,
+  { field, value, isChanged }: DraftField,
+): boolean => {
+  if (draft.kind !== "create") return isChanged;
+  const { [field.key]: _value, ...others } = draft.values;
+  const defaults = withDefaults(schema, draft.type, others);
+  return !isSameValue(value, defaults[field.key]);
+};
+
+export const pickFieldsInKeyOrder = <T extends { field: FieldDef }>(
+  fields: T[],
+  keys: readonly FieldKey[],
+): T[] =>
+  keys.flatMap((key) => fields.filter(({ field }) => field.key === key));
+
+/** The user must not save a change without seeing it. */
+export const pickFieldsAndAddChangedOrInvalid = (
+  schema: RecordSchema,
+  draft: RecordDraft,
+  keys: readonly FieldKey[],
+  errors: FieldErrors,
+): DraftField[] => {
+  const fields = getDraftFields(schema, draft);
+  const added = fields.filter(
+    (it) =>
+      !keys.includes(it.field.key) &&
+      (errors[it.field.key]?.length || isFieldProposed(schema, draft, it)),
+  );
+  return [...pickFieldsInKeyOrder(fields, keys), ...added];
 };
 
 export const validateDraft = (

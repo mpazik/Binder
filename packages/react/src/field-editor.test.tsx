@@ -7,7 +7,14 @@ import {
   mockFailedSearch,
   mockSearch,
 } from "../workbench/fixtures.ts";
-import { render, screen, setupDom, userEvent, within } from "./dom.mock.ts";
+import {
+  render,
+  screen,
+  setupDom,
+  userEvent,
+  waitFor,
+  within,
+} from "./dom.mock.ts";
 import {
   Field,
   type FieldEditorProps,
@@ -69,6 +76,9 @@ const checkEdit = async (
 
 const getValue = (label: string) =>
   screen.getByLabelText<HTMLInputElement>(label).value;
+
+const waitForValue = (label: string, value: string) =>
+  waitFor(() => expect(getValue(label)).toBe(value));
 
 const getErrors = () =>
   screen.queryAllByRole("listitem").map((item) => item.textContent);
@@ -249,7 +259,7 @@ describe("field editors", () => {
 
     it("record linked by its key is shown by its title", async () => {
       renderField({ field: owner, value: "anna", search: mockSearch });
-      expect(await screen.findByDisplayValue("Anna Nowak")).toBeDefined();
+      await waitForValue("Owner", "Anna Nowak");
     });
 
     it("abandoned search keeps the linked record", async () => {
@@ -258,7 +268,7 @@ describe("field editors", () => {
         value: "anna",
         search: mockSearch,
       });
-      await screen.findByDisplayValue("Anna Nowak");
+      await waitForValue("Owner", "Anna Nowak");
       await user.type(screen.getByLabelText("Owner"), "ben");
       await user.keyboard("{Escape}");
       expect({ text: getValue("Owner"), changes }).toEqual({
@@ -273,7 +283,7 @@ describe("field editors", () => {
         value: ["anna", { role: "lead" }],
         search: mockSearch,
       });
-      await screen.findByDisplayValue("Anna Nowak");
+      await waitForValue("Owner", "Anna Nowak");
       await user.click(screen.getByLabelText("Owner"));
       await user.click(await screen.findByRole("option", { name: /Anna/ }));
       expect(changes).toEqual([]);
@@ -305,6 +315,67 @@ describe("field editors", () => {
         (user) => user.type(screen.getByLabelText("Owner"), "anna"),
         "anna",
       ));
+  });
+
+  describe("several linked records", () => {
+    const owners = { ...owner, allowMultiple: true };
+    const pickBen = async (user: UserEvent) => {
+      await user.type(screen.getByRole("combobox"), "ben");
+      await user.click(await screen.findByRole("option", { name: /Ben/ }));
+    };
+
+    it("record found by title is added after a linked lead, who keeps the role", () =>
+      checkEdit(
+        {
+          field: owners,
+          value: [["0aaaaaaaaaa", { role: "lead" }]],
+          search: mockSearch,
+        },
+        pickBen,
+        [["0aaaaaaaaaa", { role: "lead" }], "0bbbbbbbbbb"],
+      ));
+
+    it("record that is already linked is not added again", async () => {
+      const { user, changes } = renderField({
+        field: owners,
+        value: ["0bbbbbbbbbb"],
+        search: mockSearch,
+      });
+      await pickBen(user);
+      expect(changes).toEqual([]);
+    });
+
+    it("removing the only record leaves no value", () =>
+      checkEdit(
+        { field: owners, value: ["0bbbbbbbbbb"], search: mockSearch },
+        (user) =>
+          user.click(screen.getByRole("button", { name: "Remove: Owner 1" })),
+        null,
+      ));
+  });
+
+  describe("description", () => {
+    const described = { ...title, description: "Shown in lists" };
+    const getTooltip = () =>
+      document.querySelector('[data-slot="field-description"]')?.textContent;
+
+    it("description opens when Tab reaches the field and closes on typing", async () => {
+      const { user } = renderField({ field: described });
+      await user.tab();
+      const afterTab = getTooltip();
+      await user.keyboard("a");
+      await waitFor(() => expect(getTooltip()).toBeUndefined());
+      expect(afterTab).toBe("Shown in lists");
+    });
+
+    it("closed description still describes the control to screen readers", () => {
+      renderField({ field: described });
+      const id = screen.getByRole("textbox").getAttribute("aria-describedby");
+      expect({
+        isOpen: getTooltip() !== undefined,
+        description: document.getElementById(id!)?.textContent,
+      }).toEqual({ isOpen: false, description: "Shown in lists" });
+    });
   });
 
   describe("several values", () => {
@@ -383,14 +454,14 @@ describe("field editors", () => {
       }).toEqual({ value: ["web", "ui"], text: "", chip: true });
     });
 
-    it("tag is part of the value before Enter", () =>
+    it("tag typed without Enter is part of the value", () =>
       checkEdit(
         { field: labels, value: ["web"] },
         (user) => user.type(input(), "ui"),
         ["web", "ui"],
       ));
 
-    it("pasted list becomes one tag per value without repeats", () =>
+    it("pasted comma-separated list with a tag already present adds only the new tags", () =>
       checkEdit(
         { field: labels, value: ["web"] },
         async (user) => {
@@ -431,12 +502,12 @@ describe("field editors", () => {
     });
   });
 
-  it("read-only field offers no way to change the value", () => {
-    renderField({ field: tags, value: ["web"], readOnly: true });
+  it("read-only field shows its value as text without any control", () => {
+    renderField({ field: status, value: "draft", readOnly: true });
     expect({
-      buttons: screen.queryAllByRole("button"),
-      isReadOnly: screen.getByLabelText<HTMLInputElement>("Tags 1").readOnly,
-    }).toEqual({ buttons: [], isReadOnly: true });
+      text: screen.getByRole("group", { name: "Status" }).textContent,
+      controls: document.querySelectorAll("input, select, button").length,
+    }).toEqual({ text: "Draft", controls: 0 });
   });
 
   describe("several options", () => {
@@ -479,7 +550,7 @@ describe("field editors", () => {
       field: createField("Ids", "uid", { allowMultiple: true }),
       value: ["0aaaaaaaaaa"],
     });
-    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(document.querySelectorAll("input, button").length).toBe(0);
   });
 
   it("missing required value is described on its control", () => {

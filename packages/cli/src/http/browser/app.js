@@ -247,10 +247,8 @@ const setStatus = (text) => {
   document.getElementById("detail-status").textContent = text;
 };
 
-const setHeader = (parts) => {
-  document.getElementById("detail-header").textContent = parts
-    .filter(Boolean)
-    .join(" · ");
+const setHeader = (text) => {
+  document.getElementById("detail-header").textContent = text;
 };
 
 const editor = mountRecordEditor(
@@ -267,7 +265,7 @@ const editor = mountRecordEditor(
 
 const closeDetail = (message) => {
   activeUid = null;
-  setHeader([]);
+  setHeader("");
   setStatus(message);
   editor.clear();
 };
@@ -283,7 +281,7 @@ document.getElementById("detail-content").addEventListener("click", (event) => {
 document.getElementById("new-record").addEventListener("click", () => {
   activeUid = null;
   refreshList();
-  setHeader([]);
+  setHeader("");
   setStatus("");
   editor.showNew(activeType);
 });
@@ -311,7 +309,7 @@ const openByRef = async (ref) => {
   if (record.type !== activeType) await loadType(record.type);
   activeUid = record.uid;
   refreshList();
-  setHeader([record.type, record.key, `uid: ${record.uid}`]);
+  setHeader(`uid: ${record.uid}`);
   setStatus("");
   editor.showStored(record.uid);
 };

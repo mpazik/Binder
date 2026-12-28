@@ -22,8 +22,9 @@ export type FieldEditorProps = {
    */
   onChange: (value: FieldValue) => void;
   errors?: readonly string[];
-  readOnly?: boolean;
   search?: RecordSearch;
+  getRecordHref?: (uidOrKey: string) => string;
+  placeholder?: string;
   autoFocus?: boolean;
   id?: string;
   "aria-label"?: string;

@@ -18,6 +18,10 @@ export const buildRecordBrowser = async (outdir: string): ResultAsync<void> => {
     });
     for (const file of staticFiles)
       await cp(join(sourceDir, file), join(outdir, file));
+    await cp(
+      Bun.resolveSync("@binder.do/react/styles.css", import.meta.dir),
+      join(outdir, "editor.css"),
+    );
   });
   return isErr(built) ? built : okVoid;
 };

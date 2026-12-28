@@ -77,7 +77,6 @@ export const ChoiceEditor = (props: FieldEditorProps): ReactElement => {
       {...getControlProps(props)}
       data-slot="choice-select"
       value={selected ?? ""}
-      disabled={props.readOnly}
       onChange={(event) => select(event.target.value || null)}
     >
       <option value="">Not set</option>
@@ -133,7 +132,6 @@ export const MultiChoiceEditor = (props: FieldEditorProps): ReactElement => {
             type="checkbox"
             data-slot="choice-checkbox"
             checked={selected.includes(choice.key)}
-            disabled={props.readOnly}
             autoFocus={props.autoFocus && index === 0}
             onChange={() => toggle(choice.key)}
           />

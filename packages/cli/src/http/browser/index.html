@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="stylesheet" href="/editor.css" />
     <link rel="stylesheet" href="/style.css" />
     <title>Binder</title>
   </head>
@@ -26,9 +27,13 @@
         <div id="record-list"><div class="loading">Select a type</div></div>
       </div>
       <div id="detail-pane">
-        <div id="detail-header"></div>
-        <div id="detail-status" role="status" tabindex="-1"></div>
-        <div id="detail-content"></div>
+        <div id="detail">
+          <div id="detail-meta">
+            <div id="detail-status" role="status" tabindex="-1"></div>
+            <div id="detail-header"></div>
+          </div>
+          <div id="detail-content"></div>
+        </div>
       </div>
     </div>
 

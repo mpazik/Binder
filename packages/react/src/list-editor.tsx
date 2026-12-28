@@ -6,6 +6,7 @@ import {
 } from "react";
 import type { FieldValue } from "@binder/repo/model";
 import { type FieldEditorProps, getItems, getLabelProps } from "./editor.ts";
+import { AddIcon, DownIcon, RemoveIcon, UpIcon } from "./icons.tsx";
 import { validateField } from "./validate-field.ts";
 import { useView } from "./view.ts";
 
@@ -66,7 +67,7 @@ export const ListEditor = ({
   ...props
 }: ListEditorProps): ReactElement => {
   const { rows, add, update, remove, move } = useListEditor(props);
-  const { field, attrs, readOnly, search, errors } = props;
+  const { field, attrs, search, errors } = props;
   const name = props["aria-label"] ?? field.name;
   const itemField = { ...field, allowMultiple: false };
   const itemAttrs = attrs && { ...attrs, required: false };
@@ -85,11 +86,11 @@ export const ListEditor = ({
         const label = `${name} ${index + 1}`;
         const isAtFault =
           validateField(itemField, row.value, itemAttrs).length > 0;
-        const moveButton = (text: string, to: number) => (
+        const moveButton = (direction: "up" | "down", to: number) => (
           <button
             type="button"
             data-slot="list-move"
-            aria-label={`Move ${text.toLowerCase()}: ${label}`}
+            aria-label={`Move ${direction}: ${label}`}
             // A disabled button would lose the focus at the end of the list.
             aria-disabled={!rows[to]}
             onClick={(event) => {
@@ -98,7 +99,7 @@ export const ListEditor = ({
               move(index, to);
             }}
           >
-            {text}
+            {direction === "up" ? <UpIcon /> : <DownIcon />}
           </button>
         );
         return (
@@ -109,47 +110,41 @@ export const ListEditor = ({
               value={row.value}
               onChange={(value) => update(index, value)}
               errors={isAtFault ? errors : undefined}
-              readOnly={readOnly}
               search={search}
+              getRecordHref={props.getRecordHref}
               autoFocus={row.isAdded || (props.autoFocus && index === 0)}
               aria-label={label}
               aria-describedby={props["aria-describedby"]}
             />
-            {!readOnly && (
-              <div data-slot="list-actions">
-                {moveButton("Up", index - 1)}
-                {moveButton("Down", index + 1)}
-                <button
-                  type="button"
-                  data-slot="list-remove"
-                  aria-label={`Remove: ${label}`}
-                  onClick={() => {
-                    nextFocus.current = addButton.current;
-                    remove(index);
-                  }}
-                >
-                  Remove
-                </button>
-              </div>
-            )}
+            <div data-slot="list-actions">
+              {moveButton("up", index - 1)}
+              {moveButton("down", index + 1)}
+              <button
+                type="button"
+                data-slot="list-remove"
+                aria-label={`Remove: ${label}`}
+                onClick={() => {
+                  nextFocus.current = addButton.current;
+                  remove(index);
+                }}
+              >
+                <RemoveIcon />
+              </button>
+            </div>
           </div>
         );
       })}
-      {readOnly && rows.length === 0 && (
-        <span data-slot="list-empty">No values</span>
-      )}
-      {!readOnly && (
-        <button
-          ref={addButton}
-          autoFocus={props.autoFocus && rows.length === 0}
-          type="button"
-          data-slot="list-add"
-          aria-label={`Add: ${name}`}
-          onClick={add}
-        >
-          Add
-        </button>
-      )}
+      <button
+        ref={addButton}
+        autoFocus={props.autoFocus && rows.length === 0}
+        type="button"
+        data-slot="list-add"
+        aria-label={`Add: ${name}`}
+        onClick={add}
+      >
+        <AddIcon />
+        Add
+      </button>
     </div>
   );
 };

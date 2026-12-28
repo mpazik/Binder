@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { isErr, isIsoTimestamp, parseJson } from "@binder/utils";
+import { isErr, parseJson } from "@binder/utils";
 import {
   coerceFieldValue,
   type FieldDataTypeDefs,
@@ -23,18 +23,21 @@ const dataTypes: FieldDataTypeDefs = recordDataTypes;
 const isEditedAsJson = ({ dataType }: FieldDef): boolean =>
   dataType !== "uid" && dataTypes[dataType]?.valueKind === undefined;
 
-const isCalendarDate = (value: string): boolean => {
+export const isCalendarDate = (value: string): boolean => {
   const date = new Date(`${value}T00:00:00.000Z`);
   return (
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
 };
 
+export const isCalendarTimestamp = (value: string): boolean => {
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && date.toISOString() === value;
+};
+
 const toLocalDateTime = (timestamp: string): string | undefined => {
+  if (!isCalendarTimestamp(timestamp)) return undefined;
   const date = new Date(timestamp);
-  const isCalendarTimestamp =
-    !Number.isNaN(date.getTime()) && date.toISOString() === timestamp;
-  if (!isCalendarTimestamp) return undefined;
   const local = new Date(
     date.getTime() - date.getTimezoneOffset() * 60_000,
   ).toISOString();
@@ -61,7 +64,7 @@ const formatText = (field: FieldDef, value: FieldValue): TextView => {
     return { text, input: "date" };
   if (field.dataType === "datetime") {
     if (text === "") return { text, input: "datetime-local" };
-    const local = isIsoTimestamp(text) ? toLocalDateTime(text) : undefined;
+    const local = toLocalDateTime(text);
     if (local !== undefined) return { text: local, input: "datetime-local" };
   }
 
@@ -94,7 +97,7 @@ export type TextEditorState = {
   setText: (text: string, options?: { isIncomplete?: boolean }) => void;
   isIncomplete: boolean;
   input: TextInputKind;
-  placeholder?: string;
+  placeholder: string;
 };
 
 export const useTextEditor = (props: FieldEditorProps): TextEditorState => {
@@ -113,7 +116,7 @@ export const useTextEditor = (props: FieldEditorProps): TextEditorState => {
     placeholder:
       field.dataType === "period"
         ? periodFormats[field.periodFormat ?? "day"].description
-        : undefined,
+        : (props.placeholder ?? "Not set"),
   };
 };
 
@@ -125,7 +128,6 @@ export const TextEditor = (props: FieldEditorProps): ReactElement => {
     "data-slot": "text-input",
     value: text,
     placeholder,
-    readOnly: props.readOnly,
   };
   if (input === "textarea")
     return (

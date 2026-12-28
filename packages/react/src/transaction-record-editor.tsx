@@ -1,0 +1,157 @@
+import { type ReactElement, useState } from "react";
+import type { FieldDef, FieldKey, FieldValue } from "@binder/repo/model";
+import { FieldsetDisplay } from "./fieldset-display.tsx";
+import {
+  FieldsetEditor,
+  type FieldsetEditorProps,
+} from "./fieldset-editor.tsx";
+import { RecordChanges, ReviewedValue } from "./record-changes.tsx";
+import {
+  draftToInput,
+  getDraftFields,
+  getDraftValues,
+  getNameFieldKey,
+  type RecordDraft,
+  setDraftValue,
+} from "./record-draft.ts";
+import type { TransactionRecord } from "./transaction-editor.tsx";
+
+const actionNames = { create: "New", update: "Change", delete: "Delete" };
+
+const getRecordName = (draft: RecordDraft): string => {
+  const { title, name, key } = getDraftValues(draft);
+  return String(title ?? name ?? key ?? "");
+};
+
+export type TransactionRecordEditorProps = Omit<
+  FieldsetEditorProps,
+  "draft" | "errors"
+> & {
+  record: TransactionRecord;
+  status: "editing" | "saving" | "saved";
+  onDiscard?: () => void;
+};
+
+export const TransactionRecordEditor = ({
+  record: { draft, errors, problems, hasProposedValues },
+  status,
+  onDiscard,
+  ...props
+}: TransactionRecordEditorProps): ReactElement => {
+  const { schema, fields: pickedKeys, onChange, search, getRecordHref } = props;
+  const links = { search, getRecordHref };
+  const isDelete = draft.kind === "delete";
+  const isSaved = status === "saved";
+  const hasErrors = Object.keys(errors).length > 0;
+
+  const [isOpen, setOpen] = useState(!isDelete && !hasProposedValues);
+  // Only the form can show and correct an error. It stays open afterwards, so
+  // that it does not close while the user types.
+  if (hasErrors && !isOpen && !isDelete) setOpen(true);
+
+  const isForm = isOpen && !isDelete && !isSaved;
+  const canToggle = !isSaved && (isDelete || hasProposedValues) && !hasErrors;
+  const toggleName = isDelete
+    ? isOpen
+      ? "Hide values"
+      : "Show values"
+    : isOpen
+      ? "Done"
+      : "Edit";
+
+  const nameKey = getNameFieldKey(schema, draft.type);
+  const nameField = nameKey && (schema.fields[nameKey] as FieldDef | undefined);
+  const isNameInForm =
+    isForm && nameKey && (!pickedKeys || pickedKeys[0] === nameKey);
+  const actionName =
+    draft.kind === "update" && !hasProposedValues
+      ? "Edit"
+      : actionNames[draft.kind];
+  const action = `${actionName} ${schema.types[draft.type]?.name ?? draft.type}`;
+  const name = getRecordName(draft);
+  const title = name ? `${action}: ${name}` : action;
+
+  const undo = (key: FieldKey, stored: FieldValue) =>
+    onChange(setDraftValue(schema, draft, key, stored));
+  const values = getDraftValues(draft);
+  return (
+    <section
+      data-slot="transaction-record"
+      data-kind={draft.kind}
+      aria-label={title}
+      tabIndex={-1}
+      inert={status === "saving"}
+    >
+      <header data-slot="transaction-record-header">
+        <h3>
+          <span data-slot="record-action">{action}</span>
+          {!isNameInForm && name && (
+            <span data-slot="record-name">
+              {nameField && nameKey && values[nameKey] ? (
+                <ReviewedValue
+                  field={nameField}
+                  draft={draft}
+                  value={values[nameKey]}
+                  onUndo={isSaved ? undefined : undo}
+                />
+              ) : (
+                name
+              )}
+            </span>
+          )}
+        </h3>
+        {canToggle && (
+          <button
+            type="button"
+            data-slot="record-toggle"
+            aria-label={`${toggleName}: ${name || action}`}
+            aria-expanded={isOpen}
+            onClick={() => setOpen(!isOpen)}
+          >
+            {toggleName}
+          </button>
+        )}
+        {onDiscard && !isSaved && (
+          <button
+            type="button"
+            data-slot="discard"
+            aria-label={`Discard: ${title}`}
+            onClick={onDiscard}
+          >
+            Discard
+          </button>
+        )}
+      </header>
+      {problems.length > 0 && (
+        <ul data-slot="field-errors">
+          {problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+      {isForm && <FieldsetEditor {...props} draft={draft} errors={errors} />}
+      {isDelete && isOpen && (
+        <FieldsetDisplay
+          schema={schema}
+          values={values}
+          fields={getDraftFields(schema, draft)
+            .map(({ field }) => field.key)
+            .filter((key) => key !== nameKey)}
+          {...links}
+        />
+      )}
+      {!isDelete && !isForm && (
+        <RecordChanges
+          schema={schema}
+          draft={draft}
+          alwaysShownFields={pickedKeys}
+          onUndo={isSaved ? undefined : undo}
+          {...links}
+        />
+      )}
+      {!isForm && draftToInput(schema, draft) === null && (
+        <p data-slot="record-unchanged">No changes</p>
+      )}
+    </section>
+  );
+};

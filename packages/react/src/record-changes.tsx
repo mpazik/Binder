@@ -1,0 +1,159 @@
+import type { MouseEvent, ReactElement } from "react";
+import type {
+  FieldDef,
+  FieldKey,
+  FieldValue,
+  RecordSchema,
+} from "@binder/repo/model";
+import { getItems } from "./editor.ts";
+import { FieldDisplay, type RecordLinkOptions } from "./field-display.tsx";
+import { ArrowIcon, UndoIcon } from "./icons.tsx";
+import {
+  type DraftField,
+  excludeItems,
+  getNameFieldKey,
+  isSameValue,
+  pickFieldsAndAddChangedOrInvalid,
+  type RecordDraft,
+  validateDraft,
+} from "./record-draft.ts";
+
+type ChangeProps = RecordLinkOptions & {
+  field: FieldDef;
+  stored: FieldValue | undefined;
+  value: FieldValue | undefined;
+};
+
+const Change = ({
+  field,
+  stored,
+  value,
+  ...links
+}: ChangeProps): ReactElement => {
+  const storedItems = getItems(stored);
+  const items = getItems(value);
+  const removed = excludeItems(storedItems, items);
+  const added = excludeItems(items, storedItems);
+  const isListEdit =
+    field.allowMultiple &&
+    storedItems.length > 0 &&
+    items.length > 0 &&
+    removed.length + added.length > 0;
+  if (isListEdit)
+    return (
+      <>
+        {removed.length > 0 && (
+          <del>
+            <FieldDisplay field={field} value={removed} {...links} />
+          </del>
+        )}
+        {added.length > 0 && (
+          <ins>
+            <span aria-hidden="true">+</span>
+            <FieldDisplay field={field} value={added} {...links} />
+          </ins>
+        )}
+      </>
+    );
+  return (
+    <>
+      {storedItems.length > 0 ? (
+        <del>
+          <FieldDisplay field={field} value={stored} {...links} />
+        </del>
+      ) : (
+        <FieldDisplay field={field} value={null} />
+      )}
+      <ArrowIcon />
+      <ins>
+        <FieldDisplay field={field} value={value} {...links} />
+      </ins>
+    </>
+  );
+};
+
+export type ReviewedValueProps = RecordLinkOptions & {
+  field: FieldDef;
+  draft: RecordDraft;
+  value: FieldValue | undefined;
+  onUndo?: (key: FieldKey, stored: FieldValue) => void;
+};
+
+export const ReviewedValue = ({
+  field,
+  draft,
+  value,
+  onUndo,
+  ...links
+}: ReviewedValueProps): ReactElement => {
+  const stored = draft.kind === "update" ? draft.base[field.key] : undefined;
+  const isChanged = draft.kind === "update" && !isSameValue(stored, value);
+  if (!isChanged)
+    return <FieldDisplay field={field} value={value} {...links} />;
+
+  const undo = (event: MouseEvent<HTMLElement>) => {
+    // The focused button disappears with its change.
+    event.currentTarget.closest("section")?.focus();
+    onUndo?.(field.key, stored ?? null);
+  };
+  return (
+    <span data-slot="change">
+      <Change field={field} stored={stored} value={value} {...links} />
+      {onUndo && (
+        <button
+          type="button"
+          data-slot="restore"
+          aria-label={`Undo change: ${field.name}`}
+          onClick={undo}
+        >
+          <UndoIcon />
+        </button>
+      )}
+    </span>
+  );
+};
+
+export type RecordChangesProps = Omit<ReviewedValueProps, "field" | "value"> & {
+  schema: RecordSchema;
+  alwaysShownFields?: readonly FieldKey[];
+};
+
+export const RecordChanges = ({
+  schema,
+  draft,
+  alwaysShownFields = [],
+  ...props
+}: RecordChangesProps): ReactElement | null => {
+  const missing = validateDraft(schema, draft);
+  const nameKey = getNameFieldKey(schema, draft.type);
+  const isShownInRecordHeader = ({ field, value }: DraftField) =>
+    field.key === nameKey && getItems(value).length > 0;
+  const rows = pickFieldsAndAddChangedOrInvalid(
+    schema,
+    draft,
+    alwaysShownFields,
+    missing,
+  ).filter((it) => !isShownInRecordHeader(it));
+  if (rows.length === 0) return null;
+  return (
+    <dl data-slot="record-changes">
+      {rows.map(({ field, value }) => (
+        <div key={field.key} data-slot="record-change">
+          <dt data-slot="field-label">{field.name}</dt>
+          <dd>
+            {missing[field.key] && getItems(value).length === 0 ? (
+              <span data-slot="value-missing">Required</span>
+            ) : (
+              <ReviewedValue
+                field={field}
+                draft={draft}
+                value={value}
+                {...props}
+              />
+            )}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+};

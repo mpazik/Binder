@@ -17,31 +17,36 @@ import {
 export const Case = ({
   title,
   children,
+  wide,
   ...options
-}: CaseOptions & { title: string; children: ReactNode }): ReactElement => (
+}: CaseOptions & {
+  title: string;
+  children: ReactNode;
+  wide?: boolean;
+}): ReactElement => (
   <section
     {...caseMarker(caseId(location.pathname, title), options)}
     className="space-y-4 border-t border-line py-6"
   >
     <h2 className="text-sm font-semibold">{title}</h2>
-    <div className="grid items-start gap-6 md:grid-cols-2">{children}</div>
+    <div className={`grid items-start gap-8 ${wide ? "" : "md:grid-cols-2"}`}>
+      {children}
+    </div>
   </section>
 );
 
-export const Opened = ({
-  selector = "input",
-  children,
-}: {
-  selector?: string;
-  children: ReactNode;
-}): ReactElement => {
+/** Use it once per page: opening a second list closes the first one. */
+export const Opened = ({ children }: { children: ReactNode }): ReactElement => {
   const container = useRef<HTMLDivElement>(null);
   const isOpened = useRef(false);
   useEffect(() => {
     if (isOpened.current) return;
     isOpened.current = true;
-    container.current?.querySelector<HTMLElement>(selector)?.click();
-  }, [selector]);
+    const input = container.current?.querySelector("input");
+    input?.focus();
+    input?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    input?.click();
+  }, []);
   return (
     <div ref={container} className="workbench-open">
       {children}
@@ -53,14 +58,12 @@ export const Example = ({
   field,
   attrs,
   value: initialValue,
-  readOnly,
   search,
   editors,
 }: {
   field: FieldDef;
   attrs?: FieldAttrDef;
   value?: FieldValue;
-  readOnly?: boolean;
   search?: RecordSearch;
   editors?: FieldEditors;
 }): ReactElement => {
@@ -72,7 +75,6 @@ export const Example = ({
       value={value}
       onChange={setValue}
       errors={validateField(field, value, attrs)}
-      readOnly={readOnly}
       search={search}
       editors={editors}
     />
