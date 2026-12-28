@@ -9,6 +9,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./model": {
+      "types": "./src/model/index.ts",
+      "default": "./src/model/index.ts"
+    },
     "./mocks": {
       "types": "./src/mocks.ts",
       "default": "./src/mocks.ts"
