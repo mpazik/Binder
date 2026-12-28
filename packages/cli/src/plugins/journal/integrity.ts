@@ -12,8 +12,6 @@ import {
   withHashTransaction,
 } from "@binder/repo";
 import {
-  appendLine,
-  clearLog,
   fail,
   getTimestampForFileName,
   isErr,
@@ -119,19 +117,13 @@ export const rehashLog = async (
     ? join(options.backupDir, backupFileName)
     : path.replace(/\.jsonl$/, `-${timestamp}.jsonl.bac`);
 
-  const renameResult = await fs.renameFile(path, backupPath);
-  if (isErr(renameResult)) return renameResult;
-
-  const clearResult = await clearLog(fs, path);
-  if (isErr(clearResult)) return clearResult;
-
   let previousHash: TransactionHash = GENESIS_VERSION.hash;
   let schema: RecordSchema = coreRecordSchema();
-  let transactionsRehashed = 0;
+  const lines: string[] = [];
 
   for await (const result of readLinesFromBeginning(
     fs,
-    backupPath,
+    path,
     parseTransaction,
   )) {
     if (isErr(result)) return result;
@@ -146,16 +138,24 @@ export const rehashLog = async (
       tx,
       tx.id,
     );
-    const logResult = await appendLine(
-      fs,
-      path,
-      rehashedTx,
-      serializeTransaction,
-    );
-    if (isErr(logResult)) return logResult;
+    lines.push(`${serializeTransaction(rehashedTx)}\n`);
     previousHash = rehashedTx.hash;
-    transactionsRehashed++;
   }
 
-  return ok({ transactionsRehashed, backupPath });
+  const originalResult = await fs.readFile(path);
+  if (isErr(originalResult)) return originalResult;
+  const backupResult = await fs.writeFile(backupPath, originalResult.data);
+  if (isErr(backupResult)) return backupResult;
+
+  const rehashedPath = `${path}.rehash`;
+  const writeResult = await fs.writeFile(rehashedPath, lines.join(""));
+  const replaceResult = isErr(writeResult)
+    ? writeResult
+    : await fs.renameFile(rehashedPath, path);
+  if (isErr(replaceResult)) {
+    await fs.rm(rehashedPath, { force: true });
+    return replaceResult;
+  }
+
+  return ok({ transactionsRehashed: lines.length, backupPath });
 };

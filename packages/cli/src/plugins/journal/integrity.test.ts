@@ -5,9 +5,16 @@ import {
   type TransactionHash,
   serializeTransaction,
   parseTransaction,
+  withHashTransaction,
 } from "@binder/repo";
-import { mockTransactionInit, mockTransactionUpdate } from "@binder/repo/mocks";
-import { appendLines, readLastLines, throwIfError } from "@binder/utils";
+import {
+  mockRecordSchema,
+  mockTask1Uid,
+  mockTransactionInit,
+  mockTransactionUpdate,
+} from "@binder/repo/mocks";
+import { appendLines, fail, readLastLines, throwIfError } from "@binder/utils";
+import { cliFullConfigSchema } from "../../cli-config-schema.ts";
 import { createInMemoryFileSystem } from "../../lib/filesystem.mock.ts";
 import { verifyLog, rehashLog } from "./integrity.ts";
 
@@ -114,6 +121,21 @@ describe("integrity", () => {
         { verifyIntegrity: true },
       );
     });
+
+    it("verifies a list value that starts with a change kind", async () => {
+      const transaction = await withHashTransaction(
+        cliFullConfigSchema,
+        mockRecordSchema,
+        {
+          ...mockTransactionUpdate,
+          records: { [mockTask1Uid]: { tags: ["diff", "b", "c"] } },
+        },
+        mockTransactionUpdate.id,
+      );
+      await checkVerify([mockTransactionInit, transaction], 2, {
+        verifyIntegrity: true,
+      });
+    });
   });
 
   describe("rehashLog", () => {
@@ -150,6 +172,28 @@ describe("integrity", () => {
       expect(
         throwIfError(await readLastLines(fs, rehashPath, 10, parseTransaction)),
       ).toEqual([mockTransactionInit, mockTransactionUpdate]);
+    });
+
+    it("log with an unreadable line is refused and stays unchanged", async () => {
+      const content = `${serializeTransaction(mockTransactionInit)}\ninvalid json\n`;
+      throwIfError(await fs.writeFile(rehashPath, content));
+
+      expect(await rehashLog(fs, rehashPath)).toBeErr();
+
+      expect(await fs.readFile(rehashPath)).toBeOkWith(content);
+    });
+
+    it("failure to swap in the new log is reported and keeps the original", async () => {
+      const content = `${serializeTransaction(mockTransactionInit)}\n`;
+      throwIfError(await fs.writeFile(rehashPath, content));
+      const renameFile = async () => fail("rename-failed", "Rename failed");
+
+      expect(await rehashLog({ ...fs, renameFile }, rehashPath)).toBeErrWithKey(
+        "rename-failed",
+      );
+
+      expect(await fs.readFile(rehashPath)).toBeOkWith(content);
+      expect(await fs.exists(`${rehashPath}.rehash`)).toBe(false);
     });
 
     it("rehashes correctly when started with empty record schema", async () => {
