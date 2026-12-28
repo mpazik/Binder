@@ -9,6 +9,7 @@ import {
   filterObjectValues,
   isObjectEmpty,
   isEqual,
+  isTuple,
   mapObjectValues,
   objEntries,
   transformEntries,
@@ -72,16 +73,18 @@ export type EntitiesChangeset<
 export type RecordsChangeset = EntitiesChangeset<"record">;
 export type ConfigChangeset = EntitiesChangeset<"config">;
 
+// Journals hold plain lists unwrapped, so a user's list can start with a change kind.
 export const isValueChange = (
   value: ValueChange | FieldValue,
-): value is ValueChange =>
-  Array.isArray(value) &&
-  value.length >= 2 &&
-  (value[0] === "set" ||
-    value[0] === "clear" ||
-    value[0] === "seq" ||
-    value[0] === "patch" ||
-    value[0] === "diff");
+): value is ValueChange => {
+  if (!Array.isArray(value)) return false;
+  const [kind, payload] = value;
+  if (kind === "set") return value.length === 2 || value.length === 3;
+  if (kind === "clear") return value.length === 2;
+  if (kind === "seq" || kind === "diff")
+    return value.length === 2 && Array.isArray(payload);
+  return kind === "patch" && isTuple(value);
+};
 
 export const isSetChange = (change: ValueChange): change is ValueChangeSet =>
   change[0] === "set";
@@ -106,7 +109,9 @@ export const normalizeValueChange = (
 export const compactValueChange = (
   change: ValueChange,
 ): ValueChange | FieldValue =>
-  isSetChange(change) && change.length === 2 ? change[1] : change;
+  isSetChange(change) && change.length === 2 && !isValueChange(change[1])
+    ? change[1]
+    : change;
 
 export const inverseMutation = (mutation: ListMutation): ListMutation => {
   if (isInsertMutation(mutation)) {
@@ -705,11 +710,15 @@ export const squashChangesets = (
   });
 };
 
-export const isListMutation = (value: unknown): value is ListMutation =>
-  Array.isArray(value) &&
-  value.length >= 2 &&
-  value.length <= 3 &&
-  (value[0] === "insert" || value[0] === "remove" || value[0] === "patch");
+export const isListMutation = (value: unknown): value is ListMutation => {
+  if (!Array.isArray(value)) return false;
+  const [kind, ...payload] = value;
+  if (kind === "patch") return isTuple(payload);
+  return (
+    (kind === "insert" || kind === "remove") &&
+    (payload.length === 1 || payload.length === 2)
+  );
+};
 
 export const isListMutationArray = (value: unknown): value is ListMutation[] =>
   Array.isArray(value) && value.length > 0 && value.every(isListMutation);

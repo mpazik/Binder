@@ -3,6 +3,7 @@ import {
   type ErrorObject,
   fail,
   isErr,
+  objKeys,
   ok,
   okVoid,
   throwIfError,
@@ -316,6 +317,74 @@ describe("knowledge graph", () => {
         );
         expect(throwIfError(await kg.version()).id).toBe(1 as TransactionId);
       });
+    });
+
+    describe("lists that start with a change kind", () => {
+      const cases: [situation: string, tags: string[]][] = [
+        ["match a replacement", ["set", "b"]],
+        ["match a replacement of an earlier value", ["set", "b", "c"]],
+        ["match a removal", ["clear", "b"]],
+        ["start like a removal but are longer", ["clear", "b", "c"]],
+        ["start like list edits", ["seq", "b"]],
+        ["start like list edits but are longer", ["seq", "b", "c"]],
+        ["start like an attribute edit", ["patch", "b"]],
+        ["start like an edit of one list item", ["patch", "b", "c"]],
+        ["start like text edits", ["diff", "b"]],
+        ["start like text edits but are longer", ["diff", "b", "c"]],
+      ];
+      const fetchTags = async (uid: RecordUid) =>
+        throwIfError(await kg.fetchEntity(uid)).tags;
+
+      it.each(cases)(
+        "new record with tags that %s keeps them after undo and redo",
+        async (_, tags) => {
+          const transaction = throwIfError(
+            await kg.update({
+              author: mockAuthor,
+              records: [{ type: mockTaskTypeKey, title: "Lists", tags }],
+            }),
+          );
+          const uid = objKeys(transaction.records)[0]!;
+          expect(await fetchTags(uid)).toEqual(tags);
+
+          throwIfError(await kg.rollback(1));
+          expect(await kg.fetchEntity(uid)).toBeErr();
+
+          throwIfError(await kg.apply(transaction));
+          expect(await fetchTags(uid)).toEqual(tags);
+        },
+      );
+
+      it.each(cases)(
+        "undo of a later update brings back tags that %s",
+        async (_, tags) => {
+          const update = async (tags: string[]) =>
+            throwIfError(
+              await kg.update({
+                author: mockAuthor,
+                records: [
+                  { $ref: mockTask1Uid, tags },
+                  { $ref: mockTask2Uid, tags },
+                ],
+              }),
+            );
+          const checkTags = async (expected: string[]) => {
+            expect(await fetchTags(mockTask1Uid)).toEqual(expected);
+            expect(await fetchTags(mockTask2Uid)).toEqual(expected);
+          };
+          await update(tags);
+          await checkTags(tags);
+
+          await update(["other"]);
+          await checkTags(["other"]);
+
+          throwIfError(await kg.rollback(1));
+          await checkTags(tags);
+
+          throwIfError(await kg.rollback(1));
+          expect(await fetchTags(mockTask1Uid)).toEqual(mockTask1Record.tags);
+        },
+      );
     });
 
     describe("process", () => {

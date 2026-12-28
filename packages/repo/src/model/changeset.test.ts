@@ -11,6 +11,7 @@ import {
   applyChange,
   applyChangeset,
   canonicalizeFieldChangeset,
+  compactValueChange,
   emptyChangeset,
   type FieldChangeset,
   inverseChange,
@@ -54,6 +55,44 @@ describe("changeset", () => {
     it("passes through ValueChange with seq unchanged", () => {
       const valueChange: ValueChange = ["seq", [["insert", "item", 0]]];
       check(valueChange, valueChange);
+    });
+
+    it("reads a list that has a change kind but not its shape as a value", () => {
+      const lists = [
+        ["diff", "b"],
+        ["diff", "b", "c"],
+        ["seq", "b"],
+        ["patch", "b"],
+        ["clear", "b", "c"],
+        ["set", "b", "c", "d"],
+      ];
+      for (const list of lists) check(list, ["set", list]);
+    });
+  });
+
+  describe("compactValueChange", () => {
+    it("list with a change kind but not its shape is stored unwrapped", () =>
+      expect(compactValueChange(["set", ["diff", "b", "c"]])).toEqual([
+        "diff",
+        "b",
+        "c",
+      ]));
+
+    it("keeps the set wrapper of a list that reads as a change", () =>
+      expect(compactValueChange(["set", ["clear", "b"]])).toEqual([
+        "set",
+        ["clear", "b"],
+      ]));
+
+    it("list that starts with any change kind is read back as the same list", () => {
+      for (const kind of ["set", "clear", "seq", "patch", "diff"]) {
+        for (const rest of [[], ["b"], ["b", "c"]]) {
+          const change: ValueChange = ["set", [kind, ...rest]];
+          expect(normalizeValueChange(compactValueChange(change))).toEqual(
+            change,
+          );
+        }
+      }
     });
   });
 

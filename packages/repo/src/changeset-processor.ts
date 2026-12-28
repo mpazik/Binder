@@ -27,6 +27,7 @@ import {
   type DataTypeNs,
   type EntitiesChangeset,
   type EntityChangesetInput,
+  compactValueChange,
   type EntityChangesetRef,
   type EntityId,
   type EntityNsUid,
@@ -1567,8 +1568,12 @@ const buildChangeset = async <N extends NamespaceEditable>(
       ...fieldsWithDefaults,
       uid: (input["uid"] ?? createUid()) as EntityUid,
     };
-    for (const key of objKeys(entityData as Fieldset)) {
-      changeset[key] = (entityData as Fieldset)[key];
+    for (const [key, value] of objEntries(entityData as Fieldset)) {
+      const isChangeInput =
+        isDiffInput(value) || collectMutationsFromValue(value) !== null;
+      changeset[key] = isChangeInput
+        ? value
+        : compactValueChange(["set", value]);
     }
     changesetRef = (
       namespace === "record"

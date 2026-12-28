@@ -25,7 +25,9 @@ import type {
   NamespaceSchema,
 } from "./namespace.ts";
 import {
+  compactValueChange,
   type FieldChangeset,
+  isListMutation,
   isValueChange,
   type ListMutation,
   type ValueChange,
@@ -66,11 +68,7 @@ export type FieldChangeInputDiff = [kind: "diff", ops: TextDiffOp[]];
 
 export const isListMutationInput = (
   input: FieldChangeInput,
-): input is ListMutationInput =>
-  Array.isArray(input) &&
-  input.length >= 2 &&
-  input.length <= 3 &&
-  (input[0] === "insert" || input[0] === "remove" || input[0] === "patch");
+): input is ListMutationInput => isListMutation(input);
 
 export const isListMutationInputArray = (
   input: FieldChangeInput,
@@ -238,11 +236,10 @@ export const normalizeFieldChangesetInput = (
         [normalizeListMutationInput(value, fieldDef, schema)],
       ];
     } else {
-      result[key] = normalizeFieldInputValue(
-        value as FieldValue,
-        fieldDef,
-        schema,
-      );
+      result[key] = compactValueChange([
+        "set",
+        normalizeFieldInputValue(value as FieldValue, fieldDef, schema),
+      ]);
     }
   }
   return result;
