@@ -1,8 +1,14 @@
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { fail, isErr, noop, ok, type ResultAsync } from "@binder/utils";
 import type { KnowledgeGraph, TransactionInput } from "@binder/repo";
-import { type AppConfig, findBinderRoot } from "./config.ts";
+import {
+  type AppConfig,
+  BINDER_DIR,
+  CONFIG_FILE,
+  findBinderRoot,
+} from "./config.ts";
 import { initializeFullRuntime, initializeMinimalRuntime } from "./runtime.ts";
 import type { LogLevel } from "./log.ts";
 import {
@@ -19,8 +25,16 @@ export type {
   UpdateWarning,
 } from "./lib/update-with-warnings.ts";
 
-export type OpenWorkspaceOptions = {
-  cwd?: string;
+/** Without `root`, `BINDER_WORKSPACE` wins, then the walk up from `cwd`. */
+type WorkspaceLocation =
+  | {
+      /** Must be absolute. `BINDER_WORKSPACE` and ancestors are ignored. */
+      root: string;
+      cwd?: never;
+    }
+  | { root?: never; cwd?: string };
+
+export type OpenWorkspaceOptions = WorkspaceLocation & {
   logLevel?: LogLevel;
   /**
    * Identifies the client (script, agent, service) opening the workspace.
@@ -48,9 +62,29 @@ export type WorkspaceHandle = {
   close: () => Promise<void>;
 };
 
-// Resolve BINDER_WORKSPACE first, then walk up from cwd via findBinderRoot.
-// options.cwd overrides the start dir.
-const resolveRoot = async (cwd?: string): ResultAsync<string> => {
+const resolveRoot = async (
+  options: OpenWorkspaceOptions = {},
+): ResultAsync<string> => {
+  // An explicit `root: undefined` must fail: treating it as omitted would open
+  // whichever workspace the environment selects.
+  if ("root" in options) {
+    const { root, cwd } = options;
+    if (typeof root !== "string" || !isAbsolute(root))
+      return fail(
+        "invalid-workspace-root",
+        `Workspace root must be an absolute path, got ${JSON.stringify(root)}`,
+        { data: { root } },
+      );
+    if (cwd !== undefined)
+      return fail(
+        "invalid-workspace-root",
+        "Pass either `root` or `cwd`, not both",
+        { data: { root, cwd } },
+      );
+    return ok(resolve(root));
+  }
+
+  const { cwd } = options;
   const fromEnv = process.env.BINDER_WORKSPACE;
   if (fromEnv) return ok(resolve(fromEnv));
 
@@ -78,9 +112,19 @@ export const openWorkspace = async (
     );
   }
 
-  const rootResult = await resolveRoot(options?.cwd);
+  const rootResult = await resolveRoot(options);
   if (isErr(rootResult)) return rootResult;
   const root = rootResult.data;
+
+  // The runtime creates log and data directories before it opens the repo, so
+  // a wrong root must fail here to leave no files behind.
+  const configPath = join(root, BINDER_DIR, CONFIG_FILE);
+  if (!existsSync(configPath))
+    return fail(
+      "workspace-not-found",
+      `No Binder workspace at ${root} (missing ${configPath})`,
+      { data: { root, configPath } },
+    );
 
   const minResult = await initializeMinimalRuntime({
     telemetryNotice: false,

@@ -78,11 +78,22 @@ try {
 
 #### `openWorkspace(options?)`
 
-Resolves the workspace from `BINDER_WORKSPACE`, then by walking up from `options.cwd` (or `process.cwd()`) to find `.binder/config.yaml`.
+By default, resolves the workspace from `BINDER_WORKSPACE`, then by walking up from `options.cwd` (or `process.cwd()`).
+
+Pass `root` to open one specific workspace, for example from a process that works with several:
+
+```ts
+const result = await openWorkspace({ root: "/home/me/notes", clientId: "my-service" });
+```
+
+With `root`, Binder ignores `BINDER_WORKSPACE` and the process working directory, and does not search parent directories. An empty, relative, or `undefined` `root` fails with `invalid-workspace-root`, and so does `root` together with `cwd`.
+
+If the resolved directory has no `.binder/config.yaml`, the open fails with `workspace-not-found` and creates no files there.
 
 | Option     | Type     | Default         | Description                                                                                                                                                                                                                                                                                         |
 | ---------- | -------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `clientId` | `string` | —               | Identifies the client (script, agent, service) opening the workspace, **kebab-case** (lowercase letters, digits, single hyphens). Stamped verbatim as `source` on originated transactions, and used as the log file stem (`<clientId>.log`). An invalid id fails the open with `invalid-client-id`. |
+| `root`     | `string` | —               | Absolute path of the workspace to open. Cannot be combined with `cwd`.                                                                                                                                                                                                                              |
 | `cwd`      | `string` | `process.cwd()` | Directory to start workspace resolution from.                                                                                                                                                                                                                                                       |
 | `logLevel` | `string` | `"info"`        | Log verbosity (`debug`, `info`, `warn`, `error`).                                                                                                                                                                                                                                                   |
 

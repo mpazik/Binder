@@ -1,4 +1,13 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { binderDir, run, setupWorkspace, teardownWorkspace } from "./setup.ts";
@@ -124,6 +133,93 @@ await close();
       ],
     });
     expect(await readFile(docFile, "utf-8")).toBe(edited);
+  });
+
+  it("opens root when BINDER_WORKSPACE and the process cwd select another workspace", async () => {
+    const other = await mkdtemp(join(tmpdir(), "binder-e2e-other-"));
+    const init = await run(
+      ["init", "--blueprint", "none", "--author", "test", "-q"],
+      { cwd: other },
+    );
+    expect(init.exitCode).toBe(0);
+
+    const stdout = await runWorkspaceScript(
+      dir,
+      `
+const result = await openWorkspace({ root: ${JSON.stringify(other)}, clientId: "exact-root" });
+if (isErr(result)) throw new Error(JSON.stringify(result.error));
+console.log(JSON.stringify({
+  selectedByEnv: process.env.BINDER_WORKSPACE,
+  processCwd: process.cwd(),
+  opened: result.data.config.paths.root,
+}));
+await result.data.close();
+`,
+    );
+    await teardownWorkspace(other);
+
+    const scriptWorkspace = await realpath(dir);
+    expect(JSON.parse(stdout.trim())).toEqual({
+      selectedByEnv: scriptWorkspace,
+      processCwd: scriptWorkspace,
+      opened: other,
+    });
+  });
+
+  it("fails without opening the ancestor or creating files when root is a directory inside a workspace", async () => {
+    const nested = join(dir, "nested-root");
+    await mkdir(nested);
+    const stdout = await runWorkspaceScript(
+      dir,
+      `
+const result = await openWorkspace({ root: ${JSON.stringify(nested)} });
+console.log(isErr(result) ? result.error.key : "opened");
+`,
+    );
+    expect(stdout.trim()).toBe("workspace-not-found");
+    expect(await readdir(nested)).toEqual([]);
+  });
+
+  it("BINDER_WORKSPACE naming a directory without a workspace is refused and leaves the directory empty", async () => {
+    const nested = join(dir, "nested-env");
+    await mkdir(nested);
+    const stdout = await runWorkspaceScript(
+      dir,
+      `
+process.env.BINDER_WORKSPACE = ${JSON.stringify(nested)};
+const result = await openWorkspace();
+console.log(isErr(result) ? result.error.key : "opened");
+`,
+    );
+    expect(stdout.trim()).toBe("workspace-not-found");
+    expect(await readdir(nested)).toEqual([]);
+  });
+
+  it("workspace path that is missing, empty, relative, or given together with a start directory is refused", async () => {
+    const stdout = await runWorkspaceScript(
+      dir,
+      `
+const root = process.env.BINDER_WORKSPACE;
+const open = async (options) => {
+  const result = await openWorkspace(options);
+  if (isErr(result)) return result.error.key;
+  await result.data.close();
+  return "opened";
+};
+console.log(JSON.stringify({
+  undefined: await open({ root: undefined }),
+  empty: await open({ root: "" }),
+  relative: await open({ root: "." }),
+  withCwd: await open({ root, cwd: root }),
+}));
+`,
+    );
+    expect(JSON.parse(stdout.trim())).toEqual({
+      undefined: "invalid-workspace-root",
+      empty: "invalid-workspace-root",
+      relative: "invalid-workspace-root",
+      withCwd: "invalid-workspace-root",
+    });
   });
 
   it("fails when clientId is not kebab-case", async () => {
