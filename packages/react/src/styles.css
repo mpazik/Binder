@@ -15,6 +15,7 @@
   --binder-popup: light-dark(#ffffff, #212126);
   --binder-accent: light-dark(#2b5fd0, #74a5f8);
   --binder-on-accent: light-dark(#ffffff, #0c1628);
+  --binder-warning: light-dark(#8a5a00, #e3b341);
   --binder-danger: light-dark(#b42318, #f27f74);
   --binder-radius: 6px;
   --binder-control-height: 30px;
@@ -757,6 +758,17 @@ textarea[data-slot="text-input"] {
   padding: 12px 0;
   border-top: 1px solid var(--binder-line);
   background: var(--binder-page);
+}
+
+[data-slot="transaction-warnings"] {
+  padding: 8px 12px;
+  border: 1px solid var(--binder-warning);
+  border-radius: var(--binder-radius);
+
+  & > p {
+    margin: 0;
+    color: var(--binder-warning);
+  }
 }
 
 [data-slot="transaction-message"] {

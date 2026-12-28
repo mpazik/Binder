@@ -9,7 +9,7 @@ const getRecordHref = (uidOrKey: string): string =>
 
 export const mountRecordEditor = (
   container: HTMLElement,
-  onSaved: (uid: string) => void,
+  onSaved: (uid: string, hasWarnings: boolean) => void,
 ) => {
   const root = createRoot(container);
   let editorCount = 0;
@@ -21,7 +21,7 @@ export const mountRecordEditor = (
         dataSource={dataSource}
         proposal={{ records: [record] }}
         getRecordHref={getRecordHref}
-        onSaved={() => onSaved(uid)}
+        onSaved={({ warnings }) => onSaved(uid, warnings.length > 0)}
       />,
     );
 

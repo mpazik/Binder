@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import type { UserEvent } from "@testing-library/user-event";
-import { fail, isErr, okVoid, throwIfError } from "@binder/utils";
+import {
+  createError,
+  type ErrorObject,
+  fail,
+  isErr,
+  ok,
+  throwIfError,
+} from "@binder/utils";
 import {
   type EntityChangesetInput,
   type KnowledgeGraph,
@@ -28,23 +35,36 @@ const createSource = (kg: KnowledgeGraph): DataSource => ({
   getRecordSchema: kg.getRecordSchema,
   fetchEntity: (ref) => kg.fetchEntity(ref),
   search: (query) => kg.search(query),
-  transact: async (input) => {
-    const result = await kg.update({ author: "tester", ...input });
-    return isErr(result) ? result : okVoid;
+  getVersion: async () => {
+    const version = await kg.version();
+    return isErr(version) ? version : ok(version.data.hash);
+  },
+  transact: async ({ previous, ...input }) => {
+    const warnings: ErrorObject[] = [];
+    const result = await kg.update(
+      { author: "tester", ...input },
+      { previous, onSubscriberError: (error) => warnings.push(error) },
+    );
+    return isErr(result) ? result : ok({ warnings });
   },
 });
 
 const setup = async (
   proposal: TransactionProposal,
-  override: Partial<DataSource> = {},
+  overrideTransact?: (
+    transact: DataSource["transact"],
+    kg: KnowledgeGraph,
+  ) => DataSource["transact"],
   fields?: TransactionEditorProps["fields"],
 ) => {
   const kg = openKnowledgeGraph(getTestDatabase());
   throwIfError(await kg.update(mockTransactionInitInput));
   const startVersion = throwIfError(await kg.version()).id;
+  const source = createSource(kg);
+  const transact = overrideTransact?.(source.transact, kg) ?? source.transact;
   render(
     <TransactionEditor
-      dataSource={{ ...createSource(kg), ...override }}
+      dataSource={{ ...source, transact }}
       proposal={proposal}
       fields={fields}
     />,
@@ -384,13 +404,128 @@ describe("transaction editor", () => {
   it("failed save keeps the edits", async () => {
     const { user } = await setup(
       { records: [{ key: mockTask1Key, title: "Mine" }] },
-      { transact: async () => fail("connection-failed", "No connection") },
+      () => async () => fail("connection-failed", "No connection"),
     );
     await user.click(save());
     await screen.findByText("No connection");
     await openForms(user);
     await user.type(getInput("Title"), " again");
     expect(getInput("Title").value).toBe("Mine again");
+  });
+
+  describe("save that does not go smoothly", () => {
+    const proposal = { records: [{ key: mockTask1Key, title: "Mine" }] };
+    const lostAnswer = () =>
+      fail("transaction-unconfirmed", "The server does not respond");
+
+    const saveElsewhereBetweenCheckAndSave =
+      (change: FieldChangesetInput) =>
+      (transact: DataSource["transact"], kg: KnowledgeGraph) => {
+        let isFirst = true;
+        const interrupted: DataSource["transact"] = async (input) => {
+          if (isFirst)
+            throwIfError(
+              await kg.update({
+                author: "someone",
+                records: [change as EntityChangesetInput<"record">],
+              }),
+            );
+          isFirst = false;
+          return transact(input);
+        };
+        return interrupted;
+      };
+
+    it("answer lost once after the save leads to one transaction", async () => {
+      let calls = 0;
+      const { user, countTransactions } = await setup(
+        proposal,
+        (transact) => async (input) => {
+          const result = await transact(input);
+          calls += 1;
+          return calls === 1 ? lostAnswer() : result;
+        },
+      );
+      await user.click(save());
+      await screen.findByText("Saved");
+      expect({ calls, saved: await countTransactions() }).toEqual({
+        calls: 2,
+        saved: 1,
+      });
+    });
+
+    it("connection that stays down locks the records until a new try finds the save", async () => {
+      let isDown = true;
+      const { user, countTransactions } = await setup(
+        proposal,
+        (transact) => async (input) => {
+          const result = await transact(input);
+          return isDown ? lostAnswer() : result;
+        },
+      );
+      await user.click(save());
+      const tryAgain = await screen.findByRole(
+        "button",
+        { name: "Try again" },
+        { timeout: 4000 },
+      );
+      const isLocked = document
+        .querySelector('[data-slot="transaction-record"]')
+        ?.hasAttribute("inert");
+      isDown = false;
+      await user.click(tryAgain);
+      await screen.findByText("Saved");
+      expect({ isLocked, saved: await countTransactions() }).toEqual({
+        isLocked: true,
+        saved: 1,
+      });
+    });
+
+    it("change of another field that arrives just before the save is kept", async () => {
+      const { user, getRecord } = await setup(
+        proposal,
+        saveElsewhereBetweenCheckAndSave({
+          $ref: mockTask1Uid,
+          priority: "high",
+        }),
+      );
+      await user.click(save());
+      await screen.findByText("Saved");
+      expect(await getRecord(mockTask1Key, ["title", "priority"])).toEqual({
+        title: "Mine",
+        priority: "high",
+      });
+    });
+
+    it("change of the same field that arrives just before the save is not overwritten", async () => {
+      const { user, getRecord } = await setup(
+        proposal,
+        saveElsewhereBetweenCheckAndSave({
+          $ref: mockTask1Uid,
+          title: "Theirs",
+        }),
+      );
+      await user.click(save());
+      await screen.findByText(/Someone changed this to "Theirs"/);
+      expect(await getRecord(mockTask1Key, ["title"])).toEqual({
+        title: "Theirs",
+      });
+    });
+
+    it("file that cannot be written after the save is reported with advice", async () => {
+      const { user } = await setup(proposal, (transact) => async (input) => {
+        const result = await transact(input);
+        const warning = createError("file-failed", "Cannot write task.md.", {
+          suggestion: "Check the folder.",
+        });
+        return isErr(result) ? result : ok({ warnings: [warning] });
+      });
+      await user.click(save());
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(
+        "Saved, but a step after it failed:Cannot write task.md.Check the folder.",
+      );
+    });
   });
 
   it("saved record is shown as text", async () => {
@@ -500,7 +635,7 @@ describe("transaction editor", () => {
 
   describe("picked fields", () => {
     const setupPicked = (record: FieldChangesetInput) =>
-      setup({ records: [record] }, {}, { Task: ["priority", "title"] });
+      setup({ records: [record] }, undefined, { Task: ["priority", "title"] });
 
     it("form of a task without changes shows only its priority and title", async () => {
       await setupPicked({ key: mockTask1Key });

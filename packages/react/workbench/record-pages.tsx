@@ -1,5 +1,5 @@
-import { type ReactElement, useState } from "react";
-import { fail, throwIfError } from "@binder/utils";
+import { type ReactElement, useEffect, useRef, useState } from "react";
+import { createError, fail, ok, throwIfError } from "@binder/utils";
 import type {
   FieldChangesetInput,
   FieldKey,
@@ -123,6 +123,42 @@ export const FieldsetPage = (): ReactElement => (
   </>
 );
 
+const SavedExample = (): ReactElement => {
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const save =
+        container.current?.querySelector<HTMLElement>('[data-slot="save"]');
+      if (!save) return;
+      clearInterval(timer);
+      save.click();
+    }, 20);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <div ref={container}>
+      <TransactionEditor
+        dataSource={{
+          ...mockDataSource,
+          transact: async () =>
+            ok({
+              warnings: [
+                createError(
+                  "file-failed",
+                  "Cannot write tasks/write-copy.md.",
+                  {
+                    suggestion: "Check that the folder is writable.",
+                  },
+                ),
+              ],
+            }),
+        }}
+        proposal={{ records: [{ $ref: "write-copy", status: "draft" }] }}
+      />
+    </div>
+  );
+};
+
 export const TransactionPage = (): ReactElement => (
   <>
     <Case title="Proposal" wide mobile dark>
@@ -143,6 +179,9 @@ export const TransactionPage = (): ReactElement => (
           records: [{ $ref: "write-copy", title: "Try to save this" }],
         }}
       />
+    </Case>
+    <Case title="Saved with a warning">
+      <SavedExample />
     </Case>
     <Case title="Proposal that cannot open">
       <TransactionEditor

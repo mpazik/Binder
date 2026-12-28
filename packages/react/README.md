@@ -33,8 +33,10 @@ import "@binder.do/react/styles.css";
 - A deletion shows the name of the record. The user can show its values.
 - The editor loads the proposal once. To show another one, change the React `key`.
 - Records can link to new records of the same transaction by key.
-- Before a save, the editor reads the stored records again. If someone changed the same field, or a new record has a key that is in use, it saves nothing and marks the field. A change that arrives between this check and the save is not detected.
+- Before a save, the editor reads the stored records again. If someone changed the same field, or a new record has a key that is in use, it saves nothing and marks the field. When any transaction arrives between this check and the save, the editor checks again.
 - Lists that Binder stores on the linked records, such as the tasks of a project, can be set only on a new record. A stored record does not show them. Change the link on the other record instead.
+- When the answer to a save is lost, the editor sends the same transaction again. It is saved at most once. If the server still does not answer, the records stay locked until the user presses Try again.
+- After a save, the editor shows `warnings`, such as a file that could not be written. `onSaved` receives them too. Keep the editor open when there are any, or show them yourself.
 - An invalid proposal does not open. The editor shows the reason.
 - A proposed change to a list must name a linked record as it is stored. For a `KnowledgeGraph`, that is the UID.
 
@@ -69,7 +71,9 @@ import { FieldsetDisplay } from "@binder.do/react";
 
 ## Data source
 
-A `DataSource` connects the editor to a backend with four functions: `getRecordSchema`, `fetchEntity`, `search` and `transact`. The backend sets the author.
+A `DataSource` connects the editor to a backend with five functions: `getRecordSchema`, `fetchEntity`, `search`, `getVersion` and `transact`. The backend sets the author.
+
+`transact` must save only when `previous` is still the latest transaction. Otherwise two people can overwrite each other. `src/data-source.ts` describes the errors that the editor expects.
 
 For `binder http`, use `createHttpDataSource()`. It calls the server that served the page. To call another server, pass its URL, such as `createHttpDataSource("http://127.0.0.1:4000")`. That server must allow requests from other origins.
 
@@ -80,9 +84,17 @@ const dataSource: DataSource = {
   getRecordSchema: kg.getRecordSchema,
   fetchEntity: (ref) => kg.fetchEntity(ref),
   search: (query) => kg.search(query),
-  transact: async (input) => {
-    const result = await kg.update({ author: "kim", ...input });
-    return isErr(result) ? result : okVoid;
+  getVersion: async () => {
+    const version = await kg.version();
+    return isErr(version) ? version : ok(version.data.hash);
+  },
+  transact: async ({ previous, ...input }) => {
+    const warnings: ErrorObject[] = [];
+    const result = await kg.update(
+      { author: "kim", ...input },
+      { previous, onSubscriberError: (error) => warnings.push(error) },
+    );
+    return isErr(result) ? result : ok({ warnings });
   },
 };
 ```

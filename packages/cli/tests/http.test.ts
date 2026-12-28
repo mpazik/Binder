@@ -2,9 +2,9 @@ import { type ChildProcess } from "node:child_process";
 import { chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { createHttpDataSource } from "@binder.do/react";
+import { createHttpDataSource, type TransactInput } from "@binder.do/react";
 import type { EntityRef } from "@binder/repo";
-import { isErr, throwIfError } from "@binder/utils";
+import { isErr, ok, throwIfError } from "@binder/utils";
 import {
   binderDir,
   setupWorkspace,
@@ -343,25 +343,64 @@ describe("HTTP server", () => {
       expect(isErr(result) && result.error.key).toBe("entity-not-found");
     });
 
+    const createInput = async (
+      records: TransactInput["records"],
+    ): Promise<TransactInput> => ({
+      previous: throwIfError(await source.getVersion()),
+      createdAt: new Date().toISOString() as TransactInput["createdAt"],
+      records,
+    });
+
     it("new record can be fetched after its transaction", async () => {
-      throwIfError(
-        await source.transact({
-          records: [{ type: "Task", key: "from-react", title: "From React" }],
-        }),
-      );
+      const input = await createInput([
+        { type: "Task", key: "from-react", title: "From React" },
+      ]);
+      expect(await source.transact(input)).toEqual(ok({ warnings: [] }));
       expect((await fetchByKey("from-react")).title).toBe("From React");
     });
 
     it("transaction with one invalid record is rejected with its position and field", async () => {
-      const result = await source.transact({
-        records: [
-          { key: "from-react", title: "Changed" },
-          { key: "http-created", status: "unknown" },
-        ],
-      });
+      const input = await createInput([
+        { key: "from-react", title: "Changed" },
+        { key: "http-created", status: "unknown" },
+      ]);
+      const result = await source.transact(input);
       expect(isErr(result) && result.error.data).toMatchObject({
         errors: [{ index: 1, field: "status" }],
       });
+    });
+
+    it("saved transaction whose answer was cut is refused when it is sent again", async () => {
+      const proxy = Bun.serve({
+        port: 0,
+        fetch: async (request) => {
+          const { pathname } = new URL(request.url);
+          const answer = await fetch(`${BASE}${pathname}`, {
+            method: request.method,
+            headers: { "Content-Type": "application/json" },
+            body: await request.text(),
+          });
+          return new Response((await answer.text()).slice(0, 20), {
+            status: answer.status,
+          });
+        },
+      });
+      const input = await createInput([{ type: "Task", title: "Cut answer" }]);
+      const cut = await createHttpDataSource(
+        `http://127.0.0.1:${proxy.port}`,
+      ).transact(input);
+      await proxy.stop(true);
+      const again = await source.transact(input);
+      expect([
+        isErr(cut) && cut.error.key,
+        isErr(again) && again.error,
+      ]).toMatchObject([
+        "transaction-unconfirmed",
+        {
+          key: "version-mismatch",
+          data: { transaction: { createdAt: input.createdAt } },
+        },
+      ]);
     });
 
     it("request to a server that is not running fails as unreachable", async () => {

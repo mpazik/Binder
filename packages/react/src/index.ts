@@ -47,7 +47,13 @@ export {
   type FieldsetDisplayProps,
 } from "./fieldset-display.tsx";
 export { validateField } from "./validate-field.ts";
-export type { DataSource, TransactionProposal } from "./data-source.ts";
+export type {
+  DataSource,
+  PostSaveWarning,
+  SavedTransaction,
+  TransactInput,
+  TransactionProposal,
+} from "./data-source.ts";
 export { createHttpDataSource } from "./http-data-source.ts";
 export {
   createRecordDraft,
@@ -70,5 +76,6 @@ export {
   type TransactionEditorProps,
   type TransactionEditorState,
   type TransactionRecord,
+  type TransactionStatus,
   useTransactionEditor,
 } from "./transaction-editor.tsx";

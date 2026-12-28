@@ -253,9 +253,15 @@ const setHeader = (text) => {
 
 const editor = mountRecordEditor(
   document.getElementById("detail-content"),
-  async (uid) => {
+  async (uid, hasWarnings) => {
     records = await fetchRecords(activeType);
     renderFilterBar();
+    if (hasWarnings) {
+      // The saved editor shows the warnings. A new one would remove them.
+      activeUid = uid;
+      refreshList();
+      return;
+    }
     await openByRef(uid);
     setStatus("Saved");
     // The pressed save button disappears with the saved editor.

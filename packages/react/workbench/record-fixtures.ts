@@ -1,9 +1,10 @@
-import { fail, ok, okVoid } from "@binder/utils";
+import { fail, ok } from "@binder/utils";
 import {
   createSchema,
   type EntityId,
   type EntityType,
   type Fieldset,
+  GENESIS_VERSION,
   type RecordFieldDef,
   type RecordSchema,
   type TypeDef,
@@ -89,7 +90,8 @@ export const mockDataSource: DataSource = {
       : fail("entity-not-found", `Record not found: ${ref}`);
   },
   search: mockSearch,
-  transact: async () => okVoid,
+  getVersion: async () => ok(GENESIS_VERSION.hash),
+  transact: async () => ok({ warnings: [] }),
 };
 
 export const mockProposal: TransactionProposal = {

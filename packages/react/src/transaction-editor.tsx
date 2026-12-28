@@ -10,7 +10,6 @@ import {
   fail,
   isErr,
   ok,
-  okVoid,
   type ResultAsync,
 } from "@binder/utils";
 import {
@@ -25,9 +24,13 @@ import {
   isEntityCreate,
   matchesFilters,
   type RecordSchema,
-  serializeFieldValue,
 } from "@binder/repo/model";
-import type { DataSource, TransactionProposal } from "./data-source.ts";
+import type {
+  DataSource,
+  PostSaveWarning,
+  SavedTransaction,
+  TransactionProposal,
+} from "./data-source.ts";
 import type { RecordSearch } from "./editor.ts";
 import type { FieldsetEditorOptions } from "./fieldset-editor.tsx";
 import {
@@ -35,13 +38,16 @@ import {
   draftToInput,
   type FieldErrors,
   findLinkingFields,
-  getDraftFields,
   getDraftValues,
-  rebaseDraft,
   type RecordDraft,
   replaceDraftRefs,
   validateDraft,
 } from "./record-draft.ts";
+import {
+  describeError,
+  type SaveAttempt,
+  saveTransaction,
+} from "./save-transaction.ts";
 import { TransactionRecordEditor } from "./transaction-record-editor.tsx";
 
 export type TransactionRecord = {
@@ -52,13 +58,17 @@ export type TransactionRecord = {
   problems: string[];
 };
 
+export type TransactionStatus = "editing" | "saving" | "unconfirmed" | "saved";
+
 type LoadedTransaction = {
-  status: "editing" | "saving" | "saved";
+  status: TransactionStatus;
   schema: RecordSchema;
   records: TransactionRecord[];
   discardedUids: FieldValue[];
   message: string;
   hasTriedToSave: boolean;
+  unconfirmedAttempt?: SaveAttempt;
+  warnings: PostSaveWarning[];
   error?: string;
 };
 
@@ -76,6 +86,7 @@ export type TransactionEditorState =
       records: TransactionRecord[];
       message: string;
       error?: string;
+      warnings: PostSaveWarning[];
       canSave: boolean;
       search: RecordSearch;
       change: (id: number, draft: RecordDraft) => void;
@@ -83,9 +94,6 @@ export type TransactionEditorState =
       setMessage: (message: string) => void;
       save: () => Promise<void>;
     };
-
-const describeError = (error: ErrorObject): string =>
-  error.message ?? error.key;
 
 const loadBase = async (
   source: DataSource,
@@ -151,6 +159,7 @@ const loadTransaction = async (
     discardedUids: [],
     message: proposal.message ?? "",
     hasTriedToSave: false,
+    warnings: [],
   });
 };
 
@@ -164,112 +173,6 @@ const hasProposedValues = (
   draft.kind === "create"
     ? Object.keys(proposed).some((key) => !identityKeys.includes(key))
     : draftToInput(schema, draft) !== null;
-
-const isStored = async (
-  source: DataSource,
-  ref: FieldValue | undefined,
-): ResultAsync<boolean> => {
-  if (!ref) return ok(false);
-  const stored = await source.fetchEntity(ref as EntityRef);
-  if (!isErr(stored)) return ok(true);
-  return stored.error.key === "entity-not-found" ? ok(false) : stored;
-};
-
-const refreshRecords = async (
-  source: DataSource,
-  schema: RecordSchema,
-  records: TransactionRecord[],
-): ResultAsync<{ records: TransactionRecord[]; hasConflicts: boolean }> => {
-  let hasConflicts = false;
-  const refreshed: TransactionRecord[] = [];
-  for (const record of records) {
-    const { draft } = record;
-    if (draft.kind === "create") {
-      // The repository would update the other record instead of creating one.
-      const { key, uid } = draft.values;
-      const isKeyStored = await isStored(source, key);
-      if (isErr(isKeyStored)) return isKeyStored;
-      const isUidStored = await isStored(source, uid);
-      if (isErr(isUidStored)) return isUidStored;
-      const isKeyRepeated = records.some(
-        (other) =>
-          other.id !== record.id &&
-          other.draft.kind === "create" &&
-          Boolean(key) &&
-          other.draft.values.key === key,
-      );
-      const isKeyTaken = isKeyStored.data || isKeyRepeated;
-      hasConflicts ||= isKeyTaken || isUidStored.data;
-      refreshed.push({
-        ...record,
-        errors: isKeyTaken ? { key: ["Another record has this key"] } : {},
-        problems:
-          isUidStored.data && !isKeyTaken ? ["This record already exists"] : [],
-      });
-      continue;
-    }
-    const latest = await source.fetchEntity(draft.base.uid as EntityRef);
-    if (isErr(latest)) return latest;
-    const rebased = rebaseDraft(draft, latest.data);
-    const isConflicting = rebased.conflicts.length > 0;
-    hasConflicts ||= isConflicting;
-    const errors: FieldErrors = {};
-    if (draft.kind === "update")
-      for (const key of rebased.conflicts) {
-        const field = schema.fields[key];
-        const value = field
-          ? serializeFieldValue(latest.data[key], field)
-          : String(latest.data[key]);
-        errors[key] = [
-          `Someone changed this to "${value}". Save again to replace it.`,
-        ];
-      }
-    refreshed.push({
-      ...record,
-      draft: rebased.draft,
-      errors,
-      problems:
-        draft.kind === "delete" && isConflicting
-          ? ["Someone changed this record. Save again to delete it."]
-          : [],
-    });
-  }
-  return ok({ records: refreshed, hasConflicts });
-};
-
-type SaveProblem = { index: number; field?: string; message: string };
-
-const isSaveProblem = (value: unknown): value is SaveProblem =>
-  typeof value === "object" &&
-  value !== null &&
-  "index" in value &&
-  typeof value.index === "number" &&
-  "message" in value &&
-  typeof value.message === "string" &&
-  !("namespace" in value && value.namespace === "config");
-
-const getSaveProblems = (error: ErrorObject): SaveProblem[] => {
-  const problems = (error.data as { errors?: unknown } | undefined)?.errors;
-  return Array.isArray(problems) ? problems.filter(isSaveProblem) : [];
-};
-
-const addSaveProblems = (
-  schema: RecordSchema,
-  record: TransactionRecord,
-  problems: SaveProblem[],
-): TransactionRecord => {
-  const visibleKeys = getDraftFields(schema, record.draft).map(
-    ({ field }) => field.key as string,
-  );
-  const errors: FieldErrors = {};
-  const otherProblems: string[] = [];
-  for (const { field, message } of problems) {
-    if (field && record.draft.kind !== "delete" && visibleKeys.includes(field))
-      errors[field] = [...(errors[field] ?? []), message];
-    else otherProblems.push(field ? `${field}: ${message}` : message);
-  }
-  return { ...record, errors, problems: otherProblems };
-};
 
 const createSearch =
   (source: DataSource, { schema, records }: LoadedTransaction): RecordSearch =>
@@ -319,7 +222,7 @@ export type TransactionEditorOptions = {
   dataSource: DataSource;
   /** The initial changes. To load another proposal, change the React key. */
   proposal: TransactionProposal;
-  onSaved?: () => void;
+  onSaved?: (saved: SavedTransaction) => void;
 };
 
 export const useTransactionEditor = ({
@@ -369,64 +272,48 @@ export const useTransactionEditor = ({
   };
 
   const save = async () => {
-    if (latest.current.status !== "editing") return;
     const loaded = latest.current;
-    const { records, message } = loaded;
+    if (loaded.status !== "editing" && loaded.status !== "unconfirmed") return;
+    const { records, message, unconfirmedAttempt } = loaded;
     const isInvalid = records.some(
       ({ draft }) => Object.keys(getInvalidFields(loaded, draft)).length > 0,
     );
-    if (isInvalid)
+    if (isInvalid && !unconfirmedAttempt)
       return update({
         hasTriedToSave: true,
         error: "Nothing was saved. Correct the marked fields.",
       });
 
     update({ status: "saving", hasTriedToSave: true, error: undefined });
-    const stopSaving = (changes: Partial<LoadedTransaction>) =>
-      update({ status: "editing", ...changes });
-    const { tags } = initial.current.proposal;
-
-    const refreshed = await refreshRecords(dataSource, schema, records);
-    if (isErr(refreshed))
-      return stopSaving({ error: describeError(refreshed.error) });
-    const current = refreshed.data.records;
-    if (refreshed.data.hasConflicts)
-      return stopSaving({
-        records: current,
-        error: "Nothing was saved. Check the marked fields.",
-      });
-
-    const changed = current.flatMap(({ id, draft }) => {
-      const input = draftToInput(schema, draft);
-      return input ? [{ id, input }] : [];
+    const result = await saveTransaction(dataSource, {
+      schema,
+      records,
+      message,
+      tags: initial.current.proposal.tags,
+      unconfirmedAttempt,
     });
-    // Someone else can have made the same changes.
-    const isAlreadyDone = changed.length === 0;
-    const result = isAlreadyDone
-      ? okVoid
-      : await dataSource.transact({
-          records: changed.map(({ input }) => input),
-          ...(message.trim() && { message: message.trim() }),
-          ...(tags?.length && { tags }),
-        });
-    if (isErr(result)) {
-      const problems = getSaveProblems(result.error);
-      return stopSaving({
-        records: current.map((record) =>
-          addSaveProblems(
-            schema,
-            record,
-            problems.filter(({ index }) => changed[index]?.id === record.id),
-          ),
-        ),
+    if (result.status === "unconfirmed")
+      return update({
+        status: "unconfirmed",
+        unconfirmedAttempt: result.attempt,
         error:
-          problems.length > 0
-            ? "Nothing was saved. Correct the marked fields."
-            : describeError(result.error),
+          "The server does not respond, so it is not known if the changes were saved. Try again. They will not be saved twice.",
       });
-    }
-    update({ status: "saved", records: current, error: undefined });
-    onSaved?.();
+    if (result.status === "rejected")
+      return update({
+        status: "editing",
+        unconfirmedAttempt: undefined,
+        records: result.records,
+        error: result.error,
+      });
+    const { warnings } = result;
+    update({
+      status: "saved",
+      unconfirmedAttempt: undefined,
+      records: result.records,
+      warnings,
+    });
+    onSaved?.({ warnings });
   };
 
   return {
@@ -438,9 +325,13 @@ export const useTransactionEditor = ({
     })),
     message: state.message,
     error: state.error,
+    warnings: state.warnings,
     canSave:
-      state.status === "editing" &&
-      state.records.some(({ draft }) => draftToInput(schema, draft) !== null),
+      state.status === "unconfirmed" ||
+      (state.status === "editing" &&
+        state.records.some(
+          ({ draft }) => draftToInput(schema, draft) !== null,
+        )),
     search: createSearch(dataSource, state),
     change: (id, draft) => {
       const rendered = state.records.find((record) => record.id === id);
@@ -500,6 +391,12 @@ const countActions = (schema: RecordSchema, records: TransactionRecord[]) => {
     .join(", ");
 };
 
+const getSaveLabel = (status: TransactionStatus, count: number): string => {
+  if (status === "saving") return "Saving…";
+  if (status === "unconfirmed") return "Try again";
+  return count > 1 ? "Save all" : "Save";
+};
+
 type FieldKeysByRecordType = Partial<Record<string, readonly FieldKey[]>>;
 
 export type TransactionEditorProps = TransactionEditorOptions &
@@ -539,7 +436,6 @@ export const TransactionEditor = ({
     );
 
   const { schema, records, status, error } = editor;
-  const isSaving = status === "saving";
   const isSaved = status === "saved";
   const hasFooter = editor.canSave || status !== "editing" || error;
   return (
@@ -584,6 +480,19 @@ export const TransactionEditor = ({
           {error}
         </p>
       )}
+      {editor.warnings.length > 0 && (
+        <div role="alert" data-slot="transaction-warnings">
+          <p>Saved, but a step after it failed:</p>
+          <ul>
+            {editor.warnings.map((warning, index) => (
+              <li key={index}>
+                {describeError(warning)}
+                {warning.suggestion && <div>{warning.suggestion}</div>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {hasFooter && (
         <footer data-slot="transaction-footer">
           {!isSaved && (
@@ -592,7 +501,7 @@ export const TransactionEditor = ({
                 data-slot="transaction-message"
                 aria-label="Message"
                 placeholder="Describe the change (optional)"
-                inert={isSaving}
+                inert={status !== "editing"}
                 value={editor.message}
                 onChange={(event) => editor.setMessage(event.target.value)}
               />
@@ -605,11 +514,7 @@ export const TransactionEditor = ({
                   if (editor.canSave) void editor.save();
                 }}
               >
-                {isSaving
-                  ? "Saving…"
-                  : records.length > 1
-                    ? "Save all"
-                    : "Save"}
+                {getSaveLabel(status, records.length)}
               </button>
             </>
           )}

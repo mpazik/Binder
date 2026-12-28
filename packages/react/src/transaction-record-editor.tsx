@@ -14,7 +14,10 @@ import {
   type RecordDraft,
   setDraftValue,
 } from "./record-draft.ts";
-import type { TransactionRecord } from "./transaction-editor.tsx";
+import type {
+  TransactionRecord,
+  TransactionStatus,
+} from "./transaction-editor.tsx";
 
 const actionNames = { create: "New", update: "Change", delete: "Delete" };
 
@@ -28,7 +31,7 @@ export type TransactionRecordEditorProps = Omit<
   "draft" | "errors"
 > & {
   record: TransactionRecord;
-  status: "editing" | "saving" | "saved";
+  status: TransactionStatus;
   onDiscard?: () => void;
 };
 
@@ -80,7 +83,7 @@ export const TransactionRecordEditor = ({
       data-kind={draft.kind}
       aria-label={title}
       tabIndex={-1}
-      inert={status === "saving"}
+      inert={status === "saving" || status === "unconfirmed"}
     >
       <header data-slot="transaction-record-header">
         <h3>
