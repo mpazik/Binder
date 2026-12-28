@@ -48,7 +48,7 @@ const toMatch = (record: Fieldset): RelationMatch => ({
 export const useRelationEditor = (
   props: FieldEditorProps & { search: RecordSearch },
 ): RelationEditorState => {
-  const { field, value, onChange } = props;
+  const { field, attrs, value, onChange } = props;
   const [query, setQuery] = useState<string | null>(null);
   const [results, setResults] = useState<RelationResults>({
     status: "loading",
@@ -65,7 +65,8 @@ export const useRelationEditor = (
     search.current = props.search;
   });
 
-  const range = field.range?.join(",") ?? "";
+  const types = attrs?.only?.length ? attrs.only : field.range;
+  const range = types?.join(",") ?? "";
   useEffect(() => {
     if (query === null) return;
     let isCurrent = true;

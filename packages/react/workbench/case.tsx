@@ -1,4 +1,10 @@
-import { type ReactElement, type ReactNode, useState } from "react";
+import {
+  type ReactElement,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { FieldAttrDef, FieldDef, FieldValue } from "@binder/repo/model";
 import { caseId, caseMarker, type CaseOptions } from "ui-visual/case";
 import {
@@ -21,6 +27,27 @@ export const Case = ({
     <div className="grid items-start gap-6 md:grid-cols-2">{children}</div>
   </section>
 );
+
+export const Opened = ({
+  selector = "input",
+  children,
+}: {
+  selector?: string;
+  children: ReactNode;
+}): ReactElement => {
+  const container = useRef<HTMLDivElement>(null);
+  const isOpened = useRef(false);
+  useEffect(() => {
+    if (isOpened.current) return;
+    isOpened.current = true;
+    container.current?.querySelector<HTMLElement>(selector)?.click();
+  }, [selector]);
+  return (
+    <div ref={container} className="workbench-open">
+      {children}
+    </div>
+  );
+};
 
 export const Example = ({
   field,

@@ -1,0 +1,99 @@
+import { fail, ok, okVoid } from "@binder/utils";
+import {
+  createSchema,
+  type EntityId,
+  type EntityType,
+  type Fieldset,
+  type RecordFieldDef,
+  type RecordSchema,
+  type TypeDef,
+} from "@binder/repo/model";
+import type { DataSource, TransactionProposal } from "../src/index.ts";
+import { createField, mockRecords, mockSearch } from "./fixtures.ts";
+
+const fields = [
+  createField("Key", "plaintext", { plaintextFormat: "identifier" }),
+  createField("Title", "plaintext"),
+  createField("Status", "option", {
+    default: "draft",
+    options: [
+      { key: "draft", name: "Draft" },
+      { key: "active", name: "Active" },
+      { key: "complete", name: "Complete" },
+    ],
+  }),
+  createField("Outcome", "richtext", {
+    richtextFormat: "block",
+    when: { status: "complete" },
+  }),
+  createField("Due", "date"),
+  createField("Labels", "option", {
+    allowMultiple: true,
+    options: [
+      { key: "design", name: "Design" },
+      { key: "content", name: "Content" },
+      { key: "legal", name: "Legal" },
+    ],
+  }),
+  createField("Owner", "relation", { range: ["Person" as EntityType] }),
+] as RecordFieldDef[];
+
+const createType = (name: string, typeFields: TypeDef["fields"]): TypeDef => ({
+  id: 1 as EntityId,
+  key: name as EntityType,
+  name,
+  fields: typeFields,
+});
+
+export const mockSchema = createSchema(fields, [
+  createType("Task", [
+    ["title", { required: true }],
+    "status",
+    ["outcome", { required: true }],
+    "due",
+    "labels",
+    "owner",
+  ]),
+  createType("Person", [["title", { required: true }]]),
+]) as RecordSchema;
+
+export const mockTask: Fieldset = {
+  uid: "0dddddddddd",
+  key: "write-copy",
+  type: "Task",
+  title: "Write the copy",
+  status: "active",
+  due: "2024-03-25",
+  labels: ["content"],
+  owner: "0aaaaaaaaaa",
+};
+
+const mockOldTask: Fieldset = {
+  uid: "0eeeeeeeeee",
+  key: "old-banner",
+  type: "Task",
+  title: "Update the old banner",
+};
+
+const stored = [...mockRecords, mockTask, mockOldTask];
+
+export const mockDataSource: DataSource = {
+  getRecordSchema: async () => ok(mockSchema),
+  fetchEntity: async (ref) => {
+    const record = stored.find(({ uid, key }) => uid === ref || key === ref);
+    return record
+      ? ok(record)
+      : fail("entity-not-found", `Record not found: ${ref}`);
+  },
+  search: mockSearch,
+  transact: async () => okVoid,
+};
+
+export const mockProposal: TransactionProposal = {
+  message: "Plan the launch",
+  records: [
+    { type: "Person", key: "kim", title: "Kim Lee" },
+    { $ref: "write-copy", status: "complete", owner: "kim" },
+    { $ref: "old-banner", $delete: true },
+  ],
+};

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { useState } from "react";
 import type { UserEvent } from "@testing-library/user-event";
 import type { FieldAttrDef, FieldDef, FieldValue } from "@binder/repo/model";
@@ -7,14 +7,7 @@ import {
   mockFailedSearch,
   mockSearch,
 } from "../workbench/fixtures.ts";
-import {
-  cleanup,
-  render,
-  screen,
-  unregisterDom,
-  userEvent,
-  within,
-} from "./dom.mock.ts";
+import { render, screen, setupDom, userEvent, within } from "./dom.mock.ts";
 import {
   Field,
   type FieldEditorProps,
@@ -81,8 +74,7 @@ const getErrors = () =>
   screen.queryAllByRole("listitem").map((item) => item.textContent);
 
 describe("field editors", () => {
-  afterEach(cleanup);
-  afterAll(unregisterDom);
+  setupDom();
 
   describe("text", () => {
     it("text typed into an empty field is stored as written", () =>
@@ -242,6 +234,19 @@ describe("field editors", () => {
       ]);
     });
 
+    it("record type that allows only projects does not offer people", async () => {
+      const { user } = renderField({
+        field: createField("Link", "relation"),
+        attrs: { only: ["Project"] },
+        search: mockSearch,
+      });
+      await user.click(screen.getByLabelText("Link"));
+      const options = await screen.findAllByRole("option");
+      expect(options.map((it) => it.textContent)).toEqual([
+        "Launch siteProject",
+      ]);
+    });
+
     it("record linked by its key is shown by its title", async () => {
       renderField({ field: owner, value: "anna", search: mockSearch });
       expect(await screen.findByDisplayValue("Anna Nowak")).toBeDefined();
@@ -370,6 +375,41 @@ describe("field editors", () => {
       buttons: screen.queryAllByRole("button"),
       isReadOnly: screen.getByLabelText<HTMLInputElement>("Tags 1").readOnly,
     }).toEqual({ buttons: [], isReadOnly: true });
+  });
+
+  describe("several options", () => {
+    const labels = { ...status, allowMultiple: true };
+    const longList = Array.from({ length: 8 }, (_, i) => ({ key: `o${i}` }));
+
+    it("option checked in a short list joins the value", () =>
+      checkEdit(
+        { field: labels, value: ["active"] },
+        (user) => user.click(screen.getByRole("checkbox", { name: "Draft" })),
+        ["active", "draft"],
+      ));
+
+    it("unchecking the only option leaves no value", () =>
+      checkEdit(
+        { field: labels, value: ["active"] },
+        (user) => user.click(screen.getByRole("checkbox", { name: "active" })),
+        null,
+      ));
+
+    it("stored value outside the options of the field can be unchecked", () =>
+      checkEdit(
+        { field: labels, value: ["archived", "draft"] },
+        (user) =>
+          user.click(screen.getByRole("checkbox", { name: /archived/ })),
+        ["draft"],
+      ));
+
+    it("list of eight options is picked in rows instead of checkboxes", () => {
+      renderField({ field: { ...labels, options: longList }, value: ["o1"] });
+      expect({
+        checkboxes: screen.queryAllByRole("checkbox").length,
+        dropdowns: screen.getAllByRole("combobox").length,
+      }).toEqual({ checkboxes: 0, dropdowns: 1 });
+    });
   });
 
   it("ids are read-only, also as a list", () => {

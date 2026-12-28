@@ -16,7 +16,10 @@ export {
   type Choice,
   ChoiceEditor,
   type ChoiceEditorState,
+  MultiChoiceEditor,
+  type MultiChoiceEditorState,
   useChoiceEditor,
+  useMultiChoiceEditor,
 } from "./choice-editor.tsx";
 export {
   RelationEditor,
@@ -33,3 +36,26 @@ export {
   useListEditor,
 } from "./list-editor.tsx";
 export { validateField } from "./validate-field.ts";
+export type { DataSource, TransactionProposal } from "./data-source.ts";
+export {
+  createRecordDraft,
+  type DraftField,
+  draftToInput,
+  type FieldErrors,
+  getDraftFields,
+  type RecordDraft,
+  setDraftValue,
+  validateDraft,
+} from "./record-draft.ts";
+export {
+  RecordEditor,
+  type RecordEditorOptions,
+  type RecordEditorProps,
+} from "./record-editor.tsx";
+export {
+  TransactionEditor,
+  type TransactionEditorOptions,
+  type TransactionEditorState,
+  type TransactionRecord,
+  useTransactionEditor,
+} from "./transaction-editor.tsx";

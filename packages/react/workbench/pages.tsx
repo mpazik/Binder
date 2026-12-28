@@ -1,4 +1,4 @@
-import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
+import type { ReactElement } from "react";
 import { ok } from "@binder/utils";
 import type { FieldDef } from "@binder/repo/model";
 import {
@@ -6,13 +6,14 @@ import {
   useChoiceEditor,
   useTextEditor,
 } from "../src/index.ts";
-import { Case, Example } from "./case.tsx";
+import { Case, Example, Opened } from "./case.tsx";
 import {
   createField,
   mockFailedSearch,
   mockRecords,
   mockSearch,
 } from "./fixtures.ts";
+import { RecordPage, TransactionPage } from "./record-pages.tsx";
 import type { WorkbenchPath } from "./registry.ts";
 
 const title = createField("Title", "plaintext", {
@@ -31,6 +32,18 @@ const status = createField("Status", "option", {
     { key: "draft", name: "Draft" },
     { key: "active", name: "Active" },
     { key: "complete", name: "Complete" },
+  ],
+});
+const month = createField("Month", "option", {
+  options: [
+    { key: "january", name: "January" },
+    { key: "february", name: "February" },
+    { key: "march", name: "March" },
+    { key: "april", name: "April" },
+    { key: "may", name: "May" },
+    { key: "june", name: "June" },
+    { key: "july", name: "July" },
+    { key: "august", name: "August" },
   ],
 });
 const owner = createField("Owner", "relation", {
@@ -136,18 +149,6 @@ const ChoicesPage = () => (
   </>
 );
 
-const Opened = ({ children }: { children: ReactNode }) => {
-  const container = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    container.current?.querySelector("input")?.click();
-  }, []);
-  return (
-    <div ref={container} className="workbench-open">
-      {children}
-    </div>
-  );
-};
-
 const RelationsPage = () => (
   <>
     <Case title="Record search">
@@ -208,9 +209,13 @@ const SeveralValuesPage = () => (
       />
       <Example field={many(createField("Tags", "plaintext"))} readOnly />
     </Case>
+    <Case title="Options">
+      <Example field={many(status)} value={["active", "archived"]} />
+      <Example field={many(status)} value={["active"]} readOnly />
+      <Example field={many(month)} value={["march", "may"]} />
+    </Case>
     <Case title="Other data types">
       <Example field={many(count)} value={[1, "2x"]} />
-      <Example field={many(status)} value={["draft", "active"]} />
       <Example field={many(owner)} value={[anna, ben]} search={mockSearch} />
       <Example field={many(summary)} value={["First block", "Second block"]} />
     </Case>
@@ -281,4 +286,6 @@ export const pages: Record<WorkbenchPath, () => ReactElement> = {
   "/ui/fields/structured": StructuredPage,
   "/ui/fields/several-values": SeveralValuesPage,
   "/ui/fields/custom-editors": CustomEditorsPage,
+  "/ui/records/record": RecordPage,
+  "/ui/records/transaction": TransactionPage,
 };

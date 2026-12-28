@@ -95,6 +95,59 @@ textarea[data-slot="text-input"] {
   @apply px-2 py-1.5 text-muted;
 }
 
+[data-slot="choice-list"] {
+  @apply flex flex-wrap gap-x-4 gap-y-1.5;
+}
+
+[data-slot="choice"] {
+  @apply flex items-center gap-1.5;
+}
+
+[data-slot="choice-checkbox"] {
+  @apply size-4 accent-accent;
+}
+
+[data-slot="record"],
+[data-slot="transaction"] {
+  @apply flex min-w-0 flex-col gap-4;
+}
+
+[data-slot="stored-value"] {
+  @apply mt-1.5 text-muted;
+
+  & > summary {
+    @apply cursor-pointer text-xs;
+  }
+
+  &[open] {
+    @apply space-y-1.5;
+  }
+}
+
+[data-slot="transaction-record"] {
+  @apply space-y-4 rounded-lg border border-line p-4 focus-visible:outline-2 focus-visible:outline-accent;
+}
+
+[data-slot="transaction-record-header"] {
+  @apply flex items-center justify-between gap-2 font-semibold;
+}
+
+[data-slot="transaction-message"] {
+  @apply flex flex-col gap-1.5 font-medium;
+}
+
+[data-slot="transaction-error"] {
+  @apply text-danger;
+}
+
+[data-slot="transaction-footer"] {
+  @apply flex items-center gap-3;
+}
+
+[data-slot="save"] {
+  @apply h-9 rounded-md bg-accent px-4 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:opacity-50;
+}
+
 [data-slot="list"] {
   @apply flex flex-col items-start gap-2;
 }
@@ -110,6 +163,8 @@ textarea[data-slot="text-input"] {
 [data-slot="list-add"],
 [data-slot="list-move"],
 [data-slot="list-remove"],
+[data-slot="restore"],
+[data-slot="discard"],
 [data-slot="relation-clear"] {
   @apply rounded-md border border-line px-2 py-1 text-xs hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent;
 

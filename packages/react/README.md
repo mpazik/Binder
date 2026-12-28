@@ -1,8 +1,54 @@
 # @binder.do/react
 
-Headless React editors for Binder fields. The components have no styles, and each one is built on a hook that you can use with your own markup.
+Headless React editors for Binder fields, records and transactions.
 
-Status: the package is private and has no build yet. Only this repository can import it. A record editor and a transaction editor are planned.
+Status: the package is private and has no build yet. Only this repository can import it. A data source for `binder http` is planned.
+
+## Edit a transaction
+
+`TransactionEditor` edits one or more records and saves them together. It writes only when the user presses Save.
+
+```tsx
+import { TransactionEditor } from "@binder.do/react";
+
+<TransactionEditor
+  dataSource={dataSource}
+  proposal={{
+    records: [
+      { type: "Person", key: "kim", title: "Kim Lee" },
+      { $ref: "write-copy", owner: "kim" },
+      { $ref: "old-banner", $delete: true },
+    ],
+  }}
+  onSaved={close}
+/>;
+```
+
+- `proposal` uses the format of transaction input. For manual entry, pass `{ records: [{ type: "Task" }] }` or `{ records: [{ $ref: "write-copy" }] }`.
+- The editor loads the proposal once. To show another one, change the React `key`.
+- Records can link to new records of the same transaction by key.
+- Before a save, the editor reads the stored records again. If someone changed the same field, or a new record has a key that is in use, it saves nothing and marks the field. A change that arrives between this check and the save is not detected.
+- Lists that Binder stores on the linked records, such as the tasks of a project, can be set only on a new record. A stored record does not show them. Change the link on the other record instead.
+- An invalid proposal does not open. The editor shows the reason.
+- A proposed change to a list must name a linked record as it is stored. For a `KnowledgeGraph`, that is the UID.
+
+Use `useTransactionEditor` for your own layout. `RecordEditor` edits one draft that the host owns, without a data source.
+
+### Data source
+
+A `DataSource` connects the editor to a backend with four functions: `getRecordSchema`, `fetchEntity`, `search` and `transact`. The backend sets the author. This one uses a `KnowledgeGraph` directly:
+
+```ts
+const dataSource: DataSource = {
+  getRecordSchema: kg.getRecordSchema,
+  fetchEntity: (ref) => kg.fetchEntity(ref),
+  search: (query) => kg.search(query),
+  transact: async (input) => {
+    const result = await kg.update({ author: "kim", ...input });
+    return isErr(result) ? result : okVoid;
+  },
+};
+```
 
 ## Edit a field
 
@@ -35,7 +81,8 @@ Each component has a hook with the same name, such as `useTextEditor` for `TextE
 - **`TextEditor`:** text, numbers, dates, periods, URIs, queries and ids.
 - **`ChoiceEditor`:** `option` and `boolean`.
 - **`RelationEditor`:** `relation`.
-- **`ListEditor`:** any field with `allowMultiple`.
+- **`MultiChoiceEditor`:** `option` with `allowMultiple` and up to seven options, as checkboxes.
+- **`ListEditor`:** any other field with `allowMultiple`, as rows that the user can reorder.
 
 Date and time fields show local time and store UTC.
 
@@ -46,8 +93,14 @@ The relation editor keeps the attributes of a link, such as a role, until the us
 - **Style:** every part has a `data-slot` attribute, such as `data-slot="field-label"`. `workbench/styles.css` is an example.
 - **Replace an editor:** pass `editors` with components by data type. Each component receives `FieldEditorProps` and must respect `readOnly`. In a field with several values, the component edits each value.
 
+- **Replace the editor of one field:** pass `fieldEditors` with components by field key to `RecordEditor` or `TransactionEditor`. The component edits the whole value.
+
 ```tsx
-<Field {...props} editors={{ option: StatusButtons }} />
+<TransactionEditor
+  {...props}
+  editors={{ option: OptionButtons }}
+  fieldEditors={{ status: StatusSteps }}
+/>
 ```
 
 ## Preview and review
