@@ -16,6 +16,12 @@ export * from "./transaction.ts";
 export * from "./namespace.ts";
 export * from "./ref.ts";
 export * from "./query.ts";
+export {
+  isComplexFilter,
+  matchesFilter,
+  matchesFilters,
+} from "./match-filters.ts";
+export { createUid } from "../utils/uid.ts";
 export * from "./query-serial.ts";
 export * from "./transaction-input.ts";
 export * from "./transaction-schema.ts";
