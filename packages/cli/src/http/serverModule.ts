@@ -63,16 +63,25 @@ export const loadServerModule = async (
   return ok(appResult.data);
 };
 
+const READ_PATHS = [
+  "/schema",
+  "/config",
+  "/config/:ref",
+  "/records",
+  "/records/search",
+  "/records/:ref",
+];
+
 /** Paths registered by binder's built-in API. Server module routes matching
  *  these are shadowed (binder wins) and we emit a warning. */
 export const RESERVED_PATHS = [
-  "/api/schema",
-  "/api/config",
-  "/api/config/:ref",
-  "/api/records",
-  "/api/records/search",
-  "/api/records/:ref",
+  ...READ_PATHS.map((path) => `/api${path}`),
+  ...READ_PATHS.map((path) => `/api/stages/:name${path}`),
   "/api/transactions",
+  "/api/stages",
+  "/api/stages/:name",
+  "/api/stages/:name/validate",
+  "/api/stages/:name/apply",
 ];
 
 export const findShadowedRoutes = (

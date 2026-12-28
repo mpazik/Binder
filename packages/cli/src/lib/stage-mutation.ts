@@ -30,10 +30,10 @@ export const stageEdits = async (
   const stages = createStages(ctx);
   const edited = await stages.edit(stage, edits);
   if (isErr(edited)) return edited;
-  const { draft, editTransactions } = edited.data;
+  const { editTransactions } = edited.data;
 
   if (format) {
-    ui.printData(draft, format);
+    ui.printData(edited.data.stage, format);
     return okVoid;
   }
 

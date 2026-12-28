@@ -194,6 +194,39 @@ When your transaction was not saved, read the hash again and send the transactio
 
 If the first attempt was saved and then undone, a second attempt saves it again.
 
+### Stages
+
+A stage is one named transaction that is prepared but not saved to the workspace. Use it to collect changes in several requests, show them to a user, and save them together. The HTTP API and the `--stage` option of the CLI use the same stages.
+
+- `GET /api/stages` — list the stages with their hash, author, message and number of changes.
+- `GET /api/stages/:name` — read the staged transaction. `hash` identifies this content of the stage. `base` has the workspace values that it replaces, by record UID.
+- `PATCH /api/stages/:name` — add changes. Creates the stage if it does not exist, and returns the staged transaction with its new `hash`.
+- `/api/stages/:name/schema`, `/config`, `/config/:ref`, `/records`, `/records/search` and `/records/:ref` — read the workspace as it would be after the stage is applied. Each route works like the one without `/stages/:name`.
+- `POST /api/stages/:name/validate` — check that the stage can be applied. Returns the transaction with its changesets.
+- `POST /api/stages/:name/apply` — save the stage as one transaction and remove the stage. The body has the `hash` of the stage that was reviewed. Returns HTTP `201` and the same body as `POST /api/transactions`.
+- `DELETE /api/stages/:name` — remove the stage without saving it. Returns HTTP `204`. You cannot restore the stage.
+
+The body of `PATCH` has the same shape as `POST /api/transactions`, without `previous`. The first request sets the author, or takes it from the workspace config. Later requests keep the author and message unless they give new ones.
+
+```bash
+curl -X PATCH http://127.0.0.1:4000/api/stages/travel \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"Plan the trip","records":[{"type":"Task","key":"holiday","title":"Plan holiday"}]}'
+curl http://127.0.0.1:4000/api/stages/travel   # has the hash
+curl -X POST http://127.0.0.1:4000/api/stages/travel/apply \
+  -H 'Content-Type: application/json' \
+  -d '{"hash":"<hash>"}'
+```
+
+A request that fails leaves the stage and the workspace unchanged:
+- `400` — a value or the stage name is not valid. `errors` lists the invalid values. With the key `stage-edit-unsupported`, apply the stage first, then make the edit.
+- `404` — the stage (`stage-not-found`) or the record (`entity-not-found`) does not exist.
+- `409` with the key `stage-changed` — the stage changed after the hash was read. Read the stage and review it again.
+- `409` with the key `stage-conflict` — the workspace changed fields that the stage also changes. `errors` names each field. Send the value to keep with `PATCH`, then apply again.
+- `409` with the key `stage-empty` — the stage has no changes to apply.
+
+When you show a stage for review, read it before its records or its validated transaction, and send that `hash` with `apply`. The server then never saves changes that arrived after the review started. If the response to `apply` is lost, read the stage: it is normally removed when the transaction was saved.
+
 ## Serving static files
 
 Resolution order for the static directory:

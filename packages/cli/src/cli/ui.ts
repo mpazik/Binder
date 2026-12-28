@@ -414,9 +414,11 @@ export const formatStagedTransaction = (
   stage: string,
   transaction: Transaction,
   format: "concise" | "full",
+  hash?: string,
 ): string =>
   [
     textInfoBold(`Stage ${stage}`),
+    ...(hash === undefined ? [] : [formatKeyValue("Hash", hash)]),
     formatKeyValue("Author", transaction.author),
     ...formatTransactionBody(transaction, format),
   ].join(EOL);

@@ -156,26 +156,7 @@ List field mutations: `[insert, value]`, `[insert, value, position]`, `[remove, 
 
 ## Stages
 
-A stage is one named transaction that is prepared but not committed. Use it to build a change in several steps, or to show it to the user before it is committed.
-
-```bash
-binder create Task holiday title="Plan holiday" --stage travel   # creates the stage
-binder update holiday status=active --stage travel
-binder tx import changes.yaml --stage travel                     # all entries go into the one transaction
-binder read holiday --stage travel                               # the record as staged
-
-binder stage list
-binder stage show travel             # changes against the workspace
-binder stage validate travel
-binder stage apply travel            # one commit, then the stage is removed
-binder stage discard travel --yes
-```
-
-- `create`, `update`, `delete`, `read`, and `tx import` accept `--stage`. Without it, commands use the workspace. `search` shows only the workspace.
-- An invalid edit fails and leaves the stage unchanged.
-- `apply` refuses with `stage-conflict` when the workspace changed a field that the stage also changes. For each named field, run `update` with `--stage` and the value to keep, then apply again.
-- For `stage-edit-unsupported`, apply the stage first, then make the edit. For example, one transaction cannot rename a record and give its old key to another record.
-- The stage is a transaction file in `.binder/data/staging/<name>.yaml`. Its `base` has the workspace values that the stage replaces, which `apply` uses to find conflicts.
+To build a change in several steps, or to show it to the user before it is committed, follow [Stages](references/stages.md).
 
 ## History
 

@@ -1,11 +1,13 @@
 import { join, relative } from "path";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { csrf } from "hono/csrf";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
   type ErrorObject,
+  fail,
   isErr,
+  ok,
   tryCatch,
   type ResultAsync,
 } from "@binder/utils";
@@ -15,13 +17,18 @@ import {
   TransactionInputSchema,
 } from "@binder/repo";
 import type {
+  EntityRef,
+  Fieldset,
   KnowledgeGraph,
+  Namespace,
+  QueryParams,
   Transaction,
   TransactionHash,
 } from "@binder/repo";
 import { z } from "zod";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { formatReferences } from "../lib/reference.ts";
+import { createStages } from "../lib/stages.ts";
 import { updateWithWarnings } from "../lib/update-with-warnings.ts";
 import type { Logger } from "../log.ts";
 import type { AppConfig } from "../config.ts";
@@ -61,6 +68,21 @@ const TransactionBodySchema = TransactionInputSchema.extend({
     .optional(),
 });
 
+/** Without an author, a stage keeps its own. */
+const StageEditBodySchema = TransactionInputSchema.partial({ author: true });
+
+const StageApplyBodySchema = z.object({ hash: z.string() });
+
+const ERROR_STATUS: Record<string, ContentfulStatusCode> = {
+  "invalid-stage-name": 400,
+  "stage-edit-unsupported": 400,
+  "stage-not-found": 404,
+  "entity-not-found": 404,
+  "stage-changed": 409,
+  "stage-conflict": 409,
+  "stage-empty": 409,
+};
+
 const RESERVED_QUERY_PARAMS = new Set(["limit", "after", "before", "orderBy"]);
 
 type JsonContext = {
@@ -92,6 +114,36 @@ const jsonFailure = (
     status,
   );
 
+const jsonFailureByKey = (c: JsonContext, error: ErrorObject) =>
+  jsonFailure(
+    c,
+    ERROR_STATUS[error.key] ?? (getValidationErrors(error) ? 400 : 500),
+    error,
+  );
+
+type JsonRequest = { json: () => Promise<unknown> };
+
+const readSearchQuery = async (req: JsonRequest): ResultAsync<QueryParams> => {
+  const body = await tryCatch(() => req.json());
+  if (isErr(body)) return fail("invalid-body", "Invalid JSON body");
+  const query = QueryParamsSchema.safeParse(body.data);
+  return query.success
+    ? ok(query.data)
+    : fail("invalid-body", "Invalid query: " + query.error.message);
+};
+
+const readJsonObject = async (req: JsonRequest): ResultAsync<object> => {
+  const body = await tryCatch(() => req.json());
+  if (isErr(body)) return fail("invalid-body", "Invalid JSON body");
+  if (
+    typeof body.data !== "object" ||
+    body.data === null ||
+    Array.isArray(body.data)
+  )
+    return fail("invalid-body", "Request body must be a JSON object");
+  return ok(body.data);
+};
+
 export const createHttpApp = (
   serverConfig: Omit<HttpServerConfig, "staticDir" | "serverModule"> & {
     staticDir: string | null;
@@ -100,7 +152,18 @@ export const createHttpApp = (
   serverApp: Hono | null = null,
 ): Hono => {
   const { kg, log, config } = deps;
+  const stages = createStages(deps);
   const app = new Hono();
+
+  const fetchRecordWithRelationKeys = async (
+    ref: EntityRef,
+  ): ResultAsync<Fieldset> => {
+    const record = await kg.fetchEntity(ref);
+    if (isErr(record)) return record;
+    const schema = await kg.getRecordSchema();
+    if (isErr(schema)) return schema;
+    return formatReferences(record.data as any, schema.data, kg);
+  };
 
   // Registered first so that it also covers server.ts routes and static files.
   if (serverConfig.authToken !== undefined) {
@@ -125,103 +188,88 @@ export const createHttpApp = (
       : rejectForeignOrigin(c, next),
   );
 
-  app.get("/api/schema", async (c) => {
-    const namespace = c.req.query("namespace") ?? "record";
-    const result = await kg.getSchema(namespace as any);
-    if (isErr(result)) return jsonFailure(c, 500, result.error);
-    return c.json(result.data);
-  });
-
   app.get("/api/version", async (c) => {
     const result = await kg.version();
     if (isErr(result)) return jsonFailure(c, 500, result.error);
     return c.json(result.data);
   });
 
-  app.get("/api/config", async (c) => {
-    const result = await kg.search({}, "config");
-    if (isErr(result)) return jsonFailure(c, 500, result.error);
-    return c.json(result.data);
-  });
+  const addReadRoutes = (
+    path: string,
+    readInServedState: <T>(
+      c: Context,
+      read: () => ResultAsync<T>,
+    ) => ResultAsync<T>,
+  ) => {
+    const respond = async (c: Context, read: () => ResultAsync<object>) => {
+      const result = await readInServedState(c, read);
+      if (isErr(result)) return jsonFailureByKey(c, result.error);
+      return c.json(result.data);
+    };
 
-  app.get("/api/config/:ref", async (c) => {
-    const ref = c.req.param("ref");
-    const result = await kg.fetchEntity(ref as any, undefined, "config");
-    if (isErr(result)) return jsonFailure(c, 404, result.error);
-    return c.json(result.data);
-  });
+    app.get(`${path}/schema`, (c) =>
+      respond(c, () =>
+        kg.getSchema((c.req.query("namespace") ?? "record") as Namespace),
+      ),
+    );
 
-  app.get("/api/records", async (c) => {
-    const query = c.req.query();
+    app.get(`${path}/config`, (c) => respond(c, () => kg.search({}, "config")));
 
-    const rawFilters: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(query)) {
-      if (!RESERVED_QUERY_PARAMS.has(k)) rawFilters[k] = v;
-    }
+    app.get(`${path}/config/:ref`, (c) =>
+      respond(c, () =>
+        kg.fetchEntity(c.req.param("ref") as EntityRef, undefined, "config"),
+      ),
+    );
 
-    const filtersResult = FiltersSchema.safeParse(rawFilters);
-    if (!filtersResult.success) {
-      return jsonError(
-        c,
-        400,
-        "Invalid filters: " + filtersResult.error.message,
+    app.get(`${path}/records`, async (c) => {
+      const query = c.req.query();
+
+      const rawFilters: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(query)) {
+        if (!RESERVED_QUERY_PARAMS.has(k)) rawFilters[k] = v;
+      }
+
+      const filters = FiltersSchema.safeParse(rawFilters);
+      if (!filters.success)
+        return jsonError(c, 400, "Invalid filters: " + filters.error.message);
+
+      const limit = query.limit ? parseInt(query.limit, 10) : undefined;
+      const orderBy = query.orderBy ? query.orderBy.split(",") : undefined;
+
+      return respond(c, () =>
+        kg.search({
+          filters: filters.data,
+          pagination: { limit, after: query.after, before: query.before },
+          orderBy,
+        }),
       );
-    }
-
-    const limit = query.limit ? parseInt(query.limit, 10) : undefined;
-    const orderBy = query.orderBy ? query.orderBy.split(",") : undefined;
-
-    const result = await kg.search({
-      filters: filtersResult.data,
-      pagination: { limit, after: query.after, before: query.before },
-      orderBy,
     });
 
-    if (isErr(result)) return jsonFailure(c, 500, result.error);
-    return c.json(result.data);
-  });
+    app.post(`${path}/records/search`, async (c) => {
+      const query = await readSearchQuery(c.req);
+      if (isErr(query)) return jsonError(c, 400, query.error.message!);
+      return respond(c, () => kg.search(query.data));
+    });
 
-  app.post("/api/records/search", async (c) => {
-    const body = await tryCatch(() => c.req.json());
-    if (isErr(body)) return jsonError(c, 400, "Invalid JSON body");
-
-    const query = QueryParamsSchema.safeParse(body.data);
-    if (!query.success)
-      return jsonError(c, 400, "Invalid query: " + query.error.message);
-
-    const result = await kg.search(query.data);
-    if (isErr(result)) return jsonFailure(c, 500, result.error);
-    return c.json(result.data);
-  });
-
-  // Relation uids are formatted to keys so the UI can render them as links.
-  app.get("/api/records/:ref", async (c) => {
-    const ref = c.req.param("ref");
-    const result = await kg.fetchEntity(ref as any);
-    if (isErr(result)) return jsonFailure(c, 404, result.error);
-    const schemaResult = await kg.getRecordSchema();
-    if (isErr(schemaResult)) return jsonFailure(c, 500, schemaResult.error);
-    const formatted = await formatReferences(
-      result.data as any,
-      schemaResult.data,
-      kg,
+    app.get(`${path}/records/:ref`, (c) =>
+      respond(c, () =>
+        fetchRecordWithRelationKeys(c.req.param("ref") as EntityRef),
+      ),
     );
-    if (isErr(formatted)) return jsonFailure(c, 500, formatted.error);
-    return c.json(formatted.data);
-  });
+  };
+
+  addReadRoutes("/api", (_, read) => read());
+  addReadRoutes("/api/stages/:name", (c, read) =>
+    stages.preview(c.req.param("name")!, read),
+  );
 
   app.post("/api/transactions", async (c) => {
-    const bodyResult = await tryCatch(() => c.req.json());
-    if (isErr(bodyResult)) return jsonError(c, 400, "Invalid JSON body");
-
-    const body = bodyResult.data;
-    if (typeof body !== "object" || body === null || Array.isArray(body)) {
-      return jsonError(c, 400, "Request body must be a JSON object");
-    }
+    const body = await readJsonObject(c.req);
+    if (isErr(body)) return jsonError(c, 400, body.error.message!);
 
     const parseResult = TransactionBodySchema.safeParse({
       author: config.author,
-      ...body,
+      ...body.data,
     });
     if (!parseResult.success) {
       return jsonError(
@@ -248,6 +296,59 @@ export const createHttpApp = (
       return jsonFailure(c, status, result.error);
     }
     const { transaction, warnings } = result.data;
+    return c.json({ ...transaction, warnings }, 201);
+  });
+
+  app.get("/api/stages", async (c) => {
+    const summaries = await stages.list();
+    if (isErr(summaries)) return jsonFailureByKey(c, summaries.error);
+    return c.json(summaries.data);
+  });
+
+  app.get("/api/stages/:name", async (c) => {
+    const stage = await stages.read(c.req.param("name"));
+    if (isErr(stage)) return jsonFailureByKey(c, stage.error);
+    return c.json(stage.data);
+  });
+
+  app.patch("/api/stages/:name", async (c) => {
+    const body = await readJsonObject(c.req);
+    if (isErr(body)) return jsonError(c, 400, body.error.message!);
+    const edit = StageEditBodySchema.safeParse(body.data);
+    if (!edit.success)
+      return jsonError(c, 400, "Invalid transaction: " + edit.error.message);
+
+    const edited = await stages.edit(c.req.param("name"), [edit.data]);
+    if (isErr(edited)) return jsonFailureByKey(c, edited.error);
+    return c.json(edited.data.stage);
+  });
+
+  app.delete("/api/stages/:name", async (c) => {
+    const discarded = await stages.discard(c.req.param("name"));
+    if (isErr(discarded)) return jsonFailureByKey(c, discarded.error);
+    return c.body(null, 204);
+  });
+
+  app.post("/api/stages/:name/validate", async (c) => {
+    const transaction = await stages.validate(c.req.param("name"));
+    if (isErr(transaction)) return jsonFailureByKey(c, transaction.error);
+    return c.json(transaction.data);
+  });
+
+  app.post("/api/stages/:name/apply", async (c) => {
+    const body = await readJsonObject(c.req);
+    if (isErr(body)) return jsonError(c, 400, body.error.message!);
+    const reviewed = StageApplyBodySchema.safeParse(body.data);
+    if (!reviewed.success)
+      return jsonError(
+        c,
+        400,
+        "Send the `hash` of the stage that was reviewed. GET /api/stages/:name returns it.",
+      );
+
+    const outcome = await stages.apply(c.req.param("name"), reviewed.data);
+    if (isErr(outcome)) return jsonFailureByKey(c, outcome.error);
+    const { transaction, warnings } = outcome.data;
     return c.json({ ...transaction, warnings }, 201);
   });
 

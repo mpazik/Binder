@@ -1,19 +1,25 @@
 import type { Argv } from "yargs";
-import { fail, findSimilar, isErr, okVoid } from "@binder/utils";
+import { fail, findSimilar, isErr, okVoid, type Result } from "@binder/utils";
 import {
   type EntityKey,
   type EntityType,
   type Namespace,
+  type NamespaceSchema,
   namespacesEditable,
 } from "@binder/repo";
 import {
   type CommandHandlerReadonly,
+  type CommandHandlerWithDb,
+  type GlobalOptions,
+  runtimeWithDb,
   runtimeWithReadonlyRepo,
 } from "../runtime.ts";
 import { renderSchemaPreview } from "../schema/schema-preview.ts";
 import { filterSchema } from "../schema/schema-filter.ts";
 import { types } from "../cli/types.ts";
-import { parseCommaSeparatedList } from "../cli/options.ts";
+import { parseCommaSeparatedList, stageOption } from "../cli/options.ts";
+import type { Ui } from "../cli/ui.ts";
+import { createStages } from "../lib/stages.ts";
 import {
   serializeItemFormats,
   type SerializeItemFormat,
@@ -42,17 +48,19 @@ const validateKeys = (
   return fail(errorKey, `Unknown ${kind} key: ${unknown}`, { suggestion });
 };
 
-export const schemaHandler: CommandHandlerReadonly<{
+type SchemaArgs = {
   namespace: Namespace;
   typeKeys?: EntityType[];
   types?: EntityType[];
   fields?: EntityKey[];
   format?: SerializeItemFormat;
-}> = async ({ kg, ui, args }) => {
-  const schemaResult = await kg.getSchema(args.namespace);
-  if (isErr(schemaResult)) return schemaResult;
-  const schema = schemaResult.data;
+};
 
+const printSchema = (
+  ui: Ui,
+  args: SchemaArgs,
+  schema: NamespaceSchema<Namespace>,
+): Result<void> => {
   const typeKeys = [
     ...new Set([...(args.typeKeys ?? []), ...(args.types ?? [])]),
   ];
@@ -95,6 +103,31 @@ export const schemaHandler: CommandHandlerReadonly<{
   return okVoid;
 };
 
+export const schemaHandler: CommandHandlerReadonly<SchemaArgs> = async ({
+  kg,
+  ui,
+  args,
+}) => {
+  const schema = await kg.getSchema(args.namespace);
+  if (isErr(schema)) return schema;
+  return printSchema(ui, args, schema.data);
+};
+
+const schemaStagedHandler: CommandHandlerWithDb<
+  SchemaArgs & { stage: string }
+> = async (ctx) => {
+  const { kg, ui, args } = ctx;
+  const schema = await createStages(ctx).preview(args.stage, () =>
+    kg.getSchema(args.namespace),
+  );
+  if (isErr(schema)) return schema;
+  return printSchema(ui, args, schema.data);
+};
+
+const runSchema = runtimeWithReadonlyRepo(schemaHandler);
+// A stage is shown by applying it and rolling it back, which needs write access.
+const runStagedSchema = runtimeWithDb(schemaStagedHandler);
+
 export const SchemaCommand = types({
   command: "schema [typeKeys..]",
   describe: "view schema (types and fields in structured format)",
@@ -133,6 +166,10 @@ export const SchemaCommand = types({
           type: "string" as const,
           choices: serializeItemFormats,
         },
+        ...stageOption,
       }),
-  handler: runtimeWithReadonlyRepo(schemaHandler),
+  handler: (args: SchemaArgs & GlobalOptions & { stage?: string }) =>
+    args.stage === undefined
+      ? runSchema(args)
+      : runStagedSchema({ ...args, stage: args.stage }),
 });

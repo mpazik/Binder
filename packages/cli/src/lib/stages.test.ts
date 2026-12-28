@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "bun:test";
-import { isErr, omit, throwIfError } from "@binder/utils";
+import { isErr, ok, omit, throwIfError } from "@binder/utils";
 import "@binder/utils/tests";
 import type { Fieldset, KnowledgeGraph } from "@binder/repo";
 import {
@@ -401,6 +401,24 @@ describe("stages", () => {
     });
   });
 
+  it("stage that changed after its review is refused, and is applied with its new hash", async () => {
+    await stageAll([edit(createHoliday)]);
+    const reviewed = throwIfError(await stages.read("travel"));
+    const { stage } = throwIfError(
+      await stages.edit("travel", [edit({ $ref: "holiday", title: "New" })]),
+    );
+    const version = await getVersion();
+
+    expect(
+      await stages.apply("travel", { hash: reviewed.hash }),
+    ).toBeErrWithKey("stage-changed");
+    expect(await getVersion()).toBe(version);
+    expect(await stages.read("travel")).toEqual(ok(stage));
+
+    expect(await stages.apply("travel", { hash: stage.hash })).toBeOk();
+    expect((await fetchState(ctx.kg))[holidayUid]!.title).toBe("New");
+  });
+
   it("applies a hand-written transaction file without base values", async () => {
     const dir = join(mockConfig.paths.data, "staging");
     throwIfError(await ctx.fs.mkdir(dir, { recursive: true }));
@@ -425,9 +443,16 @@ describe("stages", () => {
     await stageAll([{ ...edit(createHoliday), message: "Trip plan" }]);
     throwIfError(await stages.edit("garden", [edit(createTrip)]));
     expect(throwIfError(await stages.list())).toEqual([
-      { name: "garden", author: "test-user", records: 1, configs: 0 },
+      {
+        name: "garden",
+        hash: throwIfError(await stages.read("garden")).hash,
+        author: "test-user",
+        records: 1,
+        configs: 0,
+      },
       {
         name: "travel",
+        hash: throwIfError(await stages.read("travel")).hash,
         author: "test-user",
         message: "Trip plan",
         records: 1,

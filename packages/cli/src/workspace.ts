@@ -20,8 +20,8 @@ import {
 export { isErr, ok } from "@binder/utils";
 export { createTransactionInput } from "@binder/repo";
 export type {
-  EditedDraft,
-  StageDraft,
+  EditedStage,
+  Stage,
   StageEdit,
   Stages,
   StageSummary,

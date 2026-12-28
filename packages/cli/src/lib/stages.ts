@@ -26,21 +26,28 @@ import {
   type StageDraft,
   type StageEdit,
 } from "./stage-draft.ts";
+import { calculateContentHash } from "./snapshot.ts";
 import {
   type UpdateOutcome,
   updateWithWarnings,
 } from "./update-with-warnings.ts";
 
-export type { EditedDraft, StageDraft, StageEdit } from "./stage-draft.ts";
+export type { StageEdit } from "./stage-draft.ts";
 
 const STAGE_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const STAGE_FILE_SUFFIX = ".yaml";
 const MAX_APPLY_ATTEMPTS = 5;
+const STAGE_HASH_LENGTH = 16;
 
 export const STAGE_WARNING_SOURCE = "stage";
 
+export type Stage = StageDraft & { hash: string };
+
+export type EditedStage = Omit<EditedDraft, "draft"> & { stage: Stage };
+
 export type StageSummary = {
   name: string;
+  hash: string;
   author: string;
   message?: string;
   records: number;
@@ -53,8 +60,8 @@ export type StageSummary = {
  */
 export type Stages = {
   list: () => ResultAsync<StageSummary[]>;
-  read: (name: string) => ResultAsync<StageDraft>;
-  edit: (name: string, edits: StageEdit[]) => ResultAsync<EditedDraft>;
+  read: (name: string) => ResultAsync<Stage>;
+  edit: (name: string, edits: StageEdit[]) => ResultAsync<EditedStage>;
   /**
    * Calls `read` while the workspace shows the staged transaction as applied.
    * Do not commit inside `read`.
@@ -73,12 +80,21 @@ export type Stages = {
    * Commits the staged transaction and removes the stage. Fails with
    * `stage-conflict` when someone changed a field that the stage also changes.
    * `Err` means that nothing was committed.
+   *
+   * Pass the `hash` of the stage that was reviewed. Then a stage that changed
+   * after the review fails with `stage-changed`.
    */
-  apply: (name: string) => ResultAsync<UpdateOutcome>;
+  apply: (
+    name: string,
+    options?: { hash?: string },
+  ) => ResultAsync<UpdateOutcome>;
   discard: (name: string) => ResultAsync<void>;
 };
 
 type StagesCtx = Pick<RuntimeContextWithDb, "fs" | "kg" | "config">;
+
+const hashStage = (content: string): string =>
+  calculateContentHash(content).slice(0, STAGE_HASH_LENGTH);
 
 export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
   const dir = join(config.paths.data, STAGING_DIR);
@@ -99,7 +115,7 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
     name: string,
   ): ResultAsync<{
     path: string;
-    content: string;
+    hash: string;
     draft: StageDraft;
   } | null> => {
     const path = getPath(name);
@@ -110,7 +126,11 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
     const draft = parseDraft(content.data, config.author);
     if (isErr(draft))
       return wrapError(draft, `Stage '${name}' is not valid: ${path.data}`);
-    return ok({ path: path.data, content: content.data, draft: draft.data });
+    return ok({
+      path: path.data,
+      hash: hashStage(content.data),
+      draft: draft.data,
+    });
   };
 
   const load = async (name: string) => {
@@ -123,16 +143,19 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
         });
   };
 
-  const save = async (name: string, draft: StageDraft): ResultAsync<void> => {
+  const save = async (name: string, draft: StageDraft): ResultAsync<Stage> => {
     const path = getPath(name);
     if (isErr(path)) return path;
     const made = await fs.mkdir(dir, { recursive: true });
     if (isErr(made)) return made;
     // Replacing the file in one step keeps the last good draft if the write fails.
     const temporaryPath = `${path.data}.tmp`;
-    const written = await fs.writeFile(temporaryPath, serializeDraft(draft));
+    const content = serializeDraft(draft);
+    const written = await fs.writeFile(temporaryPath, content);
     if (isErr(written)) return written;
-    return fs.renameFile(temporaryPath, path.data);
+    const renamed = await fs.renameFile(temporaryPath, path.data);
+    if (isErr(renamed)) return renamed;
+    return ok({ hash: hashStage(content), ...draft });
   };
 
   const preview: Stages["preview"] = async (name, read) => {
@@ -142,11 +165,11 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
   };
 
   /** An edit that arrived after the commit must not be lost. */
-  const removeApplied = (name: string, content: string): ResultAsync<void> =>
+  const removeApplied = (name: string, hash: string): ResultAsync<void> =>
     withLock(async () => {
       const stage = await loadIfExists(name);
       if (isErr(stage)) return stage;
-      if (stage.data?.content !== content) return okVoid;
+      if (stage.data?.hash !== hash) return okVoid;
       return fs.rm(stage.data.path);
     });
 
@@ -169,6 +192,7 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
         const { author, message, records, configs } = stage.data.draft;
         summaries.push({
           name,
+          hash: stage.data.hash,
           author,
           ...(message && { message }),
           records: records?.length ?? 0,
@@ -179,7 +203,9 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
     },
     read: async (name) => {
       const stage = await load(name);
-      return isErr(stage) ? stage : ok(stage.data.draft);
+      if (isErr(stage)) return stage;
+      const { hash, draft } = stage.data;
+      return ok({ hash, ...draft });
     },
     edit: (name, edits) =>
       withLock(async () => {
@@ -192,8 +218,11 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
           config.author,
         );
         if (isErr(edited)) return edited;
-        const saved = await save(name, edited.data.draft);
-        return isErr(saved) ? saved : edited;
+        const { draft, editTransactions } = edited.data;
+        const saved = await save(name, draft);
+        return isErr(saved)
+          ? saved
+          : ok({ stage: saved.data, editTransactions });
       }),
     preview,
     getSchema: async (name, namespace) => {
@@ -207,13 +236,21 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
       const stage = await load(name);
       return isErr(stage) ? stage : checkDraft(kg, stage.data.draft);
     },
-    apply: async (name) => {
+    apply: async (name, options) => {
       let outcome: Awaited<ResultAsync<UpdateOutcome>> | undefined;
       for (let attempt = 0; attempt < MAX_APPLY_ATTEMPTS; attempt++) {
         const checked = await withLock(async () => {
           const stage = await load(name);
           if (isErr(stage)) return stage;
-          const { draft, content } = stage.data;
+          const { draft, hash } = stage.data;
+          if (options?.hash !== undefined && options.hash !== hash)
+            return fail(
+              "stage-changed",
+              `Stage '${name}' changed: its hash is ${hash}, not ${options.hash}`,
+              {
+                suggestion: `Run 'binder stage show ${name}' to review it again`,
+              },
+            );
           const transaction = await checkDraft(kg, draft);
           if (isErr(transaction)) return transaction;
           const { records, configs } = transaction.data;
@@ -226,10 +263,10 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
           const version = await kg.version();
           if (isErr(version)) return version;
           const input: TransactionInput = draftToTransactionInput(draft);
-          return ok({ input, content, previous: version.data.hash });
+          return ok({ input, hash, previous: version.data.hash });
         });
         if (isErr(checked)) return checked;
-        const { input, content, previous } = checked.data;
+        const { input, hash, previous } = checked.data;
 
         // The check is valid only for this version of the workspace.
         outcome = await updateWithWarnings(kg, input, { previous });
@@ -237,7 +274,7 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
           if (outcome.error.key === "version-mismatch") continue;
           return outcome;
         }
-        const removed = await removeApplied(name, content);
+        const removed = await removeApplied(name, hash);
         if (!isErr(removed)) return outcome;
         return ok({
           ...outcome.data,

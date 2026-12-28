@@ -96,6 +96,8 @@ GET  /api/records/:ref                    # by key, uid, or id; relations render
 POST /api/transactions                    # apply a transaction, returns 201
 ```
 
+If the user must review several changes before they are saved, follow [Stages](references/stages.md).
+
 `orderBy` is comma-separated. Prefix a field with `!` for descending (`orderBy=!createdAt`).
 
 ### Transaction body

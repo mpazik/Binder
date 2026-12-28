@@ -1,15 +1,21 @@
 import type { Argv } from "yargs";
-import { fail, isErr, ok } from "@binder/utils";
+import { fail, isErr, ok, type ResultAsync } from "@binder/utils";
 import {
+  type FieldsetNested,
   type Includes,
   type NamespaceEditable,
   type OrderBy,
+  type PaginationInfo,
   type QueryParams,
   QueryParamsSchema,
   parseSerialFilters,
+  type ReadonlyKnowledgeGraph,
 } from "@binder/repo";
 import {
   type CommandHandlerReadonly,
+  type CommandHandlerWithDb,
+  type GlobalOptions,
+  runtimeWithDb,
   runtimeWithReadonlyRepo,
 } from "../runtime.ts";
 import { types } from "../cli/types.ts";
@@ -19,23 +25,28 @@ import {
   listFormatOption,
   namespaceOption,
   orderByOption,
+  stageOption,
 } from "../cli/options.ts";
+import type { Ui } from "../cli/ui.ts";
 import { type SerializeFormat, flatListFormats } from "../utils/serialize.ts";
 import { applySelection } from "../utils/selection.ts";
 import { isStdinPiped, readStdinAs } from "../cli/stdin.ts";
 import { formatNamespaceReferencesList } from "../lib/reference.ts";
+import { createStages } from "../lib/stages.ts";
 import { tokenizeSearchQuery } from "../cli/search-query.ts";
 
-const searchHandler: CommandHandlerReadonly<{
+type SearchArgs = {
   query: string[];
   namespace: NamespaceEditable;
   format?: SerializeFormat;
   limit?: number;
   fields?: Includes;
   orderBy?: OrderBy;
-}> = async ({ kg, ui, args }) => {
-  let query: QueryParams;
+};
 
+type SearchResult = { items: FieldsetNested[]; pagination: PaginationInfo };
+
+const readQuery = async (args: SearchArgs): ResultAsync<QueryParams> => {
   if (isStdinPiped()) {
     const hasArgs =
       args.query.length > 0 ||
@@ -51,25 +62,31 @@ const searchHandler: CommandHandlerReadonly<{
     const stdinResult = await readStdinAs(QueryParamsSchema);
     if (isErr(stdinResult)) return stdinResult;
 
-    query = {
+    return ok({
       ...stdinResult.data,
       pagination: {
         ...stdinResult.data.pagination,
         limit: args.limit ?? stdinResult.data.pagination?.limit,
       },
-    };
-  } else {
-    const tokens = tokenizeSearchQuery(args.query);
-    if (isErr(tokens)) return tokens;
-    const filters = parseSerialFilters(tokens.data);
-    if (isErr(filters)) return filters;
-    query = {
-      filters: filters.data,
-      includes: args.fields,
-      orderBy: args.orderBy,
-    };
+    });
   }
 
+  const tokens = tokenizeSearchQuery(args.query);
+  if (isErr(tokens)) return tokens;
+  const filters = parseSerialFilters(tokens.data);
+  if (isErr(filters)) return filters;
+  return ok({
+    filters: filters.data,
+    includes: args.fields,
+    orderBy: args.orderBy,
+  });
+};
+
+const searchEntities = async (
+  kg: ReadonlyKnowledgeGraph,
+  args: SearchArgs,
+  query: QueryParams,
+): ResultAsync<SearchResult> => {
   const result = await kg.search(query, args.namespace);
   if (isErr(result)) return result;
 
@@ -80,11 +97,15 @@ const searchHandler: CommandHandlerReadonly<{
     args.namespace,
   );
   if (isErr(formatted)) return formatted;
+  return ok({ ...result.data, items: formatted.data });
+};
 
-  const data = flatListFormats.includes(args.format!)
-    ? formatted.data
-    : { ...result.data, items: formatted.data };
-  ui.printData(data, args.format);
+const printResult = (ui: Ui, args: SearchArgs, result: SearchResult) => {
+  const { items } = result;
+  ui.printData(
+    flatListFormats.includes(args.format!) ? items : result,
+    args.format,
+  );
 
   // query_length only reported for argv queries; stdin payloads are opaque by design.
   const telemetry: Record<string, unknown> = { result_count: items.length };
@@ -93,6 +114,35 @@ const searchHandler: CommandHandlerReadonly<{
   }
   return ok({ telemetry });
 };
+
+const searchHandler: CommandHandlerReadonly<SearchArgs> = async ({
+  kg,
+  ui,
+  args,
+}) => {
+  const query = await readQuery(args);
+  if (isErr(query)) return query;
+  const result = await searchEntities(kg, args, query.data);
+  if (isErr(result)) return result;
+  return printResult(ui, args, result.data);
+};
+
+const searchStagedHandler: CommandHandlerWithDb<
+  SearchArgs & { stage: string }
+> = async (ctx) => {
+  const { kg, ui, args } = ctx;
+  const query = await readQuery(args);
+  if (isErr(query)) return query;
+  const result = await createStages(ctx).preview(args.stage, () =>
+    searchEntities(kg, args, query.data),
+  );
+  if (isErr(result)) return result;
+  return printResult(ui, args, result.data);
+};
+
+const runSearch = runtimeWithReadonlyRepo(searchHandler);
+// A stage is shown by applying it and rolling it back, which needs write access.
+const runStagedSearch = runtimeWithDb(searchStagedHandler);
 
 export const SearchCommand = types({
   command: "search [query..]",
@@ -127,6 +177,10 @@ export const SearchCommand = types({
         ...limitOption,
         ...fieldsOption,
         ...orderByOption,
+        ...stageOption,
       }),
-  handler: runtimeWithReadonlyRepo(searchHandler),
+  handler: (args: SearchArgs & GlobalOptions & { stage?: string }) =>
+    args.stage === undefined
+      ? runSearch(args)
+      : runStagedSearch({ ...args, stage: args.stage }),
 });

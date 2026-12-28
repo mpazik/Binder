@@ -61,11 +61,13 @@ describe("stages", () => {
     await checkError(["read", "holiday"], { stderr: "not found" });
     await check(["read", deletedKey]);
     expect(await readJson(["read", changedKey])).toEqual(original);
+    const { hash } = await readJson(["stage", "show", "travel"]);
     expect(await readJson(["stage", "list"])).toEqual([
-      { name: "travel", author: "test", records: 4, configs: 0 },
+      { name: "travel", hash, author: "test", records: 4, configs: 0 },
     ]);
     await check(["stage", "show", "travel"], {
       stdout: [
+        hash,
         "holiday (Task) created",
         "packing (Task) created",
         `"${original.title}" → "Mine"`,
@@ -81,7 +83,12 @@ describe("stages", () => {
     expect(await countTransactions()).toBe(start + 1);
     await check(["update", changedKey, "title=Mine", ...travel]);
 
-    await check(["stage", "apply", "travel"]);
+    await checkError(["stage", "apply", "travel", "--hash", hash], {
+      stderr: "Stage 'travel' changed",
+    });
+    expect(await countTransactions()).toBe(start + 1);
+    const reviewed = await readJson(["stage", "show", "travel"]);
+    await check(["stage", "apply", "travel", "--hash", reviewed.hash]);
     expect(await countTransactions()).toBe(start + 2);
     expect(await readJson(["read", "holiday"])).toMatchObject({
       title: "Plan",
@@ -129,6 +136,62 @@ describe("stages", () => {
     expect(records.map(({ key }: { key: string }) => key).sort()).toEqual(
       [...keys].sort(),
     );
+  });
+
+  it("search in one of two stages finds records by the values of that stage only", async () => {
+    const searchKeys = async (...args: string[]) =>
+      (await readJson(["search", "type=Task", ...args])).items.map(
+        ({ key }: { key: string }) => key,
+      );
+    const inStage = ["--stage", "found"];
+    const changedKey = "task-implement-auth";
+    const deletedKey = "task-create-api";
+    const before = await searchKeys();
+    expect(before).toContain(deletedKey);
+    await check(["create", "Task", "new-task", "title=Quokka", ...inStage]);
+    await check(["update", changedKey, "title=Quokka", ...inStage]);
+    await check(["delete", deletedKey, ...inStage]);
+    await check([
+      "create",
+      "Task",
+      "other-task",
+      "title=Quokka",
+      "--stage",
+      "other",
+    ]);
+
+    expect((await searchKeys("Quokka", ...inStage)).sort()).toEqual([
+      "new-task",
+      changedKey,
+    ]);
+    expect(await searchKeys(...inStage)).not.toContain(deletedKey);
+    expect(await searchKeys("Quokka")).toEqual([]);
+    expect(await searchKeys()).toEqual(before);
+  });
+
+  it("field added in a stage is in the schema of that stage only", async () => {
+    const inStage = ["--stage", "fields"];
+    await check([
+      "create",
+      "Field",
+      "budget",
+      "dataType=integer",
+      "-n",
+      "config",
+      ...inStage,
+    ]);
+
+    const staged = await readJson(["schema", ...inStage]);
+    expect(staged.fields).toHaveProperty("budget");
+    const workspace = await readJson(["schema"]);
+    expect(workspace.fields).not.toHaveProperty("budget");
+  });
+
+  it("search or schema of a stage that does not exist is refused", async () => {
+    for (const command of ["search", "schema"])
+      await checkError([command, "--stage", "missing"], {
+        stderr: "Stage 'missing' does not exist",
+      });
   });
 
   it("refuses --dry-run together with --stage", () =>

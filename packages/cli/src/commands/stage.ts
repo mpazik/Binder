@@ -37,10 +37,12 @@ const showHandler: CommandHandlerWithDb<{
 }> = async (ctx) => {
   const { kg, ui, args } = ctx;
   const stages = createStages(ctx);
+  // The hash is read first, so it never belongs to a later version than the
+  // changes that are shown.
+  const stage = await stages.read(args.name);
+  if (isErr(stage)) return stage;
   if (args.format) {
-    const draft = await stages.read(args.name);
-    if (isErr(draft)) return draft;
-    ui.printData(draft.data, args.format);
+    ui.printData(stage.data, args.format);
     return okVoid;
   }
 
@@ -48,7 +50,14 @@ const showHandler: CommandHandlerWithDb<{
     ok(await resolveTransactionDisplayKey(kg, staged)),
   );
   if (isErr(transaction)) return transaction;
-  ui.println(formatStagedTransaction(args.name, transaction.data, "full"));
+  ui.println(
+    formatStagedTransaction(
+      args.name,
+      transaction.data,
+      "full",
+      stage.data.hash,
+    ),
+  );
   return okVoid;
 };
 
@@ -62,10 +71,13 @@ const validateHandler: CommandHandlerWithDb<{ name: string }> = async (ctx) => {
 
 const applyHandler: CommandHandlerWithDb<{
   name: string;
+  hash?: string;
   format?: SerializeItemFormat;
 }> = async (ctx) => {
   const { kg, ui, args } = ctx;
-  const outcome = await createStages(ctx).apply(args.name);
+  const outcome = await createStages(ctx).apply(args.name, {
+    hash: args.hash,
+  });
   if (isErr(outcome)) return outcome;
   const { transaction, warnings } = outcome.data;
   await ui.printTransaction(kg, transaction, args.format ?? "concise");
@@ -139,7 +151,16 @@ export const StageCommand = types({
         types({
           command: "apply <name>",
           describe: "commit a stage as one transaction and remove the stage",
-          builder: (yargs: Argv) => withName(yargs).options(itemFormatOption),
+          builder: (yargs: Argv) =>
+            withName(yargs).options({
+              ...itemFormatOption,
+              hash: {
+                describe:
+                  "refuse when the stage no longer has this hash (see binder stage show)",
+                type: "string",
+                requiresArg: true,
+              },
+            }),
           handler: runtimeWithDb(applyHandler),
         }),
       )
