@@ -53,22 +53,26 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
 
   if (isErr(result)) return result;
 
-  const { stop } = result.data;
+  const { port: listeningPort, stop } = result.data;
 
-  const url = `http://${host}:${port}`;
+  const url = `http://${host}:${listeningPort}`;
   log.info(`HTTP server listening on ${url}`);
   ui.info(`Listening on ${url}`);
 
-  await new Promise<void>((resolve) => {
-    const shutdown = async () => {
-      log.info("HTTP server stopping");
-      await stop();
-      resolve();
-    };
+  const { promise: stopRequested, resolve: requestStop } =
+    Promise.withResolvers<void>();
+  const onSignal = () => requestStop();
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  await stopRequested;
 
-    process.on("SIGINT", shutdown);
-    process.on("SIGTERM", shutdown);
-  });
+  log.info("HTTP server stopping");
+  await stop();
+
+  // A second signal must not interrupt the shutdown, but it must be able to end
+  // a process that a request handler keeps alive afterwards.
+  process.off("SIGINT", onSignal);
+  process.off("SIGTERM", onSignal);
 
   return ok(undefined);
 };
@@ -79,7 +83,7 @@ export const HttpCommand = types({
   builder: (yargs: Argv) => {
     return yargs
       .option("port", {
-        describe: `port to listen on (default: ${DEFAULT_PORT})`,
+        describe: `port to listen on, 0 for any free port (default: ${DEFAULT_PORT})`,
         type: "number",
         alias: "p",
       })

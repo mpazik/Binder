@@ -1,8 +1,7 @@
 import { join, relative } from "path";
 import { Hono } from "hono";
-import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
-import { isErr, ok, tryCatch, type ResultAsync } from "@binder/utils";
+import { isErr, tryCatch, type ResultAsync } from "@binder/utils";
 import { FiltersSchema, TransactionInputSchema } from "@binder/repo";
 import type { KnowledgeGraph } from "@binder/repo";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -10,6 +9,7 @@ import { formatReferences } from "../lib/reference.ts";
 import type { Logger } from "../log.ts";
 import type { AppConfig } from "../config.ts";
 import type { FileSystem } from "../lib/filesystem.ts";
+import { listen, type HttpListener } from "./listen.ts";
 import {
   DEFAULT_SERVER_FILES,
   findShadowedRoutes,
@@ -176,7 +176,7 @@ export const createHttpApp = (
 export const startHttpServer = async (
   serverConfig: HttpServerConfig,
   deps: HttpServerDeps,
-): ResultAsync<{ stop: () => Promise<void> }> => {
+): ResultAsync<HttpListener> => {
   const { log, fs, config } = deps;
   const { port, host, staticDir } = serverConfig;
 
@@ -247,17 +247,15 @@ export const startHttpServer = async (
     deps,
     serverApp,
   );
-  const server = serve({ fetch: app.fetch, port, hostname: host });
+  const listening = await listen(app, { port, host });
+  if (isErr(listening)) return listening;
 
   log.info("HTTP server started", {
-    port,
+    port: listening.data.port,
     host,
     staticDir: effectiveStaticDir ?? "disabled",
     serverModule: serverModulePath ?? "none",
   });
 
-  const stop = (): Promise<void> =>
-    new Promise((resolve) => server.close(() => resolve()));
-
-  return ok({ stop });
+  return listening;
 };

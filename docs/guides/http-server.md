@@ -24,7 +24,7 @@ binder http --host 0.0.0.0 --port 4000
 ```
 
 Flags:
-- `--port, -p` — port to bind (default `4000`)
+- `--port, -p` — port to bind (default `4000`). With `0`, the system selects a free port
 - `--host` — host to bind (default `127.0.0.1`)
 - `--static <dir>` — serve static files from `<dir>` instead of the built-in record browser
 - `--no-static` — disable static serving entirely (API-only mode)
@@ -41,6 +41,10 @@ http:
 ```
 
 CLI flags override config values.
+
+`Listening on <url>` appears on stderr when the server accepts requests, and shows the port in use. If the port is not available, the command exits with an error.
+
+On `SIGINT` or `SIGTERM`, the server waits up to 5 seconds for active requests, then closes the remaining connections. A client that loses its connection during a transaction cannot know if the transaction was saved.
 
 ## JSON API
 
