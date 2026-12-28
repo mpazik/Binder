@@ -9,7 +9,6 @@ export type McpContext = {
   log: Logger;
   config: AppConfig;
   fs: FileSystem;
-  takeDivergedPaths: () => string[];
 };
 
 export type McpHandler<TParams = unknown, TResult = unknown> = (

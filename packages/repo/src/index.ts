@@ -10,6 +10,7 @@ export {
   type TransactionHandler,
   type TransactionRollback,
   type Unsubscribe,
+  type UpdateOptions,
   openKnowledgeGraph,
 } from "./knowledge-graph";
 export {

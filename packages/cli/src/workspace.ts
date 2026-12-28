@@ -1,15 +1,23 @@
 import { resolve } from "node:path";
 import process from "node:process";
-import { fail, isErr, ok, type ResultAsync } from "@binder/utils";
-import type { KnowledgeGraph } from "@binder/repo";
+import { fail, isErr, noop, ok, type ResultAsync } from "@binder/utils";
+import type { KnowledgeGraph, TransactionInput } from "@binder/repo";
 import { type AppConfig, findBinderRoot } from "./config.ts";
 import { initializeFullRuntime, initializeMinimalRuntime } from "./runtime.ts";
 import type { LogLevel } from "./log.ts";
+import {
+  type UpdateOutcome,
+  updateWithWarnings,
+} from "./lib/update-with-warnings.ts";
 
 // Minimal re-export surface so scripts importing the bundled entry don't need
 // to resolve @binder/* themselves.
 export { isErr, ok } from "@binder/utils";
 export { createTransactionInput } from "@binder/repo";
+export type {
+  UpdateOutcome,
+  UpdateWarning,
+} from "./lib/update-with-warnings.ts";
 
 export type OpenWorkspaceOptions = {
   cwd?: string;
@@ -27,17 +35,16 @@ export type OpenWorkspaceOptions = {
 // Kebab-case: clientId is used unescaped as both a log filename and tx provenance.
 const CLIENT_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-/**
- * Handle returned by {@link openWorkspace}.
- *
- * - `kg` is the repo knowledge graph. Originated writes (via `update()` /
- *   `process()`) are stamped with `clientId` as their `source` provenance.
- * - `config` is the resolved workspace configuration.
- * - `close()` is idempotent — calling it more than once is safe.
- */
 export type WorkspaceHandle = {
+  /**
+   * `Err` means that nothing was committed. After `Ok`, do not submit the input
+   * again, even when there are warnings.
+   */
+  update: (input: TransactionInput) => ResultAsync<UpdateOutcome>;
+  /** `kg.update()` commits in the same way but does not return the warnings. */
   kg: KnowledgeGraph;
   config: AppConfig;
+  /** Safe to call more than once. */
   close: () => Promise<void>;
 };
 
@@ -87,9 +94,14 @@ export const openWorkspace = async (
   // the interactive cli.log; falls back to a shared library.log when absent.
   minRuntime.logFile = clientId ? `${clientId}.log` : "library.log";
 
-  const fullResult = await initializeFullRuntime(minRuntime, root, undefined, {
-    source: clientId,
-  });
+  const fullResult = await initializeFullRuntime(
+    minRuntime,
+    root,
+    // The default prints to stderr. A library leaves that choice to its caller,
+    // who receives the diverged files as a warning from `update()`.
+    { onFilesDiverged: noop },
+    { source: clientId },
+  );
   if (isErr(fullResult)) {
     closeMinimal();
     return fullResult;
@@ -106,5 +118,10 @@ export const openWorkspace = async (
     closeMinimal();
   };
 
-  return ok({ kg: runtime.kg, config: runtime.config, close });
+  return ok({
+    update: (input) => updateWithWarnings(runtime.kg, input),
+    kg: runtime.kg,
+    config: runtime.config,
+    close,
+  });
 };

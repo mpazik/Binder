@@ -1,7 +1,17 @@
-import { isErr, isObjectEmpty, okVoid, type ResultAsync } from "@binder/utils";
+import {
+  err,
+  isErr,
+  isObjectEmpty,
+  okVoid,
+  type ResultAsync,
+} from "@binder/utils";
 import type { KnowledgeGraph, Transaction } from "@binder/repo";
 import type { BinderCliPlugin } from "../../cli-plugin.ts";
-import { renderDocs, type RenderDocsCtx } from "../../document/repository.ts";
+import {
+  createDivergedError,
+  renderDocs,
+  type RenderDocsCtx,
+} from "../../document/repository.ts";
 import { DocsCommand } from "./commands.ts";
 
 /**
@@ -25,8 +35,8 @@ export type DocsPluginContext = Omit<RenderDocsCtx, "kg" | "force"> & {
 // Writer-side render: re-renders docs after each committed transaction or
 // rollback, in the originating process. Registered after the journal and undo
 // plugins so the transaction log is reconciled before files change on disk.
-// Render failures surface via the repo's subscriber error reporter and never
-// abort the commit/rollback.
+// Render failures and diverged files surface via the repo's subscriber error
+// reporters and never abort the commit/rollback.
 export const docsPlugin = (options?: {
   context?: () => DocsPluginContext;
 }): BinderCliPlugin => ({
@@ -51,18 +61,15 @@ export const docsPlugin = (options?: {
       });
       if (isErr(renderResult)) return renderResult;
 
-      const { divergedPaths } = renderResult.data;
-      if (divergedPaths.length > 0) {
-        ctx.log.warn("Kept files with changes not in the database", {
-          paths: divergedPaths,
-        });
-        ctx.onFilesDiverged?.(divergedPaths);
-      }
+      const { divergedPaths, modifiedPaths } = renderResult.data;
+      if (divergedPaths.length > 0) ctx.onFilesDiverged?.(divergedPaths);
 
-      if (ctx.onFilesUpdated && renderResult.data.modifiedPaths.length > 0) {
-        await ctx.onFilesUpdated(renderResult.data.modifiedPaths);
+      if (ctx.onFilesUpdated && modifiedPaths.length > 0) {
+        await ctx.onFilesUpdated(modifiedPaths);
       }
-      return okVoid;
+      return divergedPaths.length > 0
+        ? err(createDivergedError(divergedPaths))
+        : okVoid;
     };
 
     repo.onCommit(

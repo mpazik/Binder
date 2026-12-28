@@ -89,7 +89,16 @@ export type KnowledgeGraph<
     pagination: PaginationInfo;
   }>;
   version: () => ResultAsync<GraphVersion>;
-  update: (input: TransactionInput) => ResultAsync<Transaction>;
+  /**
+   * Resolves, validates, and commits the input. `Err` means that nothing was
+   * committed. `Ok` means that the transaction is committed, even when
+   * subscribers fail afterwards; pass `onSubscriberError` to receive those
+   * failures for this call.
+   */
+  update: (
+    input: TransactionInput,
+    options?: UpdateOptions,
+  ) => ResultAsync<Transaction>;
   /**
    * Resolve and validate inputs into transactions without persisting them.
    * Each input is applied on top of the previous ones, so later inputs may
@@ -170,6 +179,14 @@ export type SubscriberErrorReporter = (
   error: ErrorObject,
   context: SubscriberErrorContext,
 ) => void;
+
+export type UpdateOptions = {
+  /**
+   * Receives failures of the work that follows this commit, in addition to the
+   * instance-wide reporter. All calls happen before `update()` resolves.
+   */
+  onSubscriberError?: SubscriberErrorReporter;
+};
 
 export type ReadonlyKnowledgeGraph<
   C extends EntitySchema<ConfigDataType> = EntitySchema<ConfigDataType>,
@@ -326,7 +343,7 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
   const transactionHandlers: SubscriberEntry[] = [];
   const rollbackHandlers: RollbackSubscriberEntry[] = [];
 
-  const reportSubscriberError: SubscriberErrorReporter =
+  const instanceReporter: SubscriberErrorReporter =
     options?.onSubscriberError ??
     ((error, context) => {
       const subscriber =
@@ -337,41 +354,66 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
       );
     });
 
+  // Runs after the database commit, so it must never throw: a rejected promise
+  // would make a committed change look like a failed one.
+  const runSubscriber = async (
+    run: () => ReturnType<TransactionHandler>,
+    context: SubscriberErrorContext,
+    callReporter?: SubscriberErrorReporter,
+  ): Promise<void> => {
+    const outcome = await tryCatch(async () => run());
+    const result = isErr(outcome) ? outcome : outcome.data;
+    if (!result || !isErr(result)) return;
+
+    for (const report of [instanceReporter, callReporter]) {
+      if (!report) continue;
+      const reported = await tryCatch(async () =>
+        report(result.error, context),
+      );
+      if (isErr(reported))
+        console.error("Subscriber error reporter failed:", reported.error);
+    }
+  };
+
   const notifyHandlers = async (
     handlers: SubscriberEntry[],
     event: SubscriberErrorContext["event"],
     transaction: Transaction,
+    callReporter?: SubscriberErrorReporter,
   ) => {
     for (const { filter, handler, name } of handlers) {
-      if (filter !== undefined && !filter(transaction)) continue;
-      const outcome = await tryCatch(async () => handler(transaction));
-      const result = isErr(outcome) ? outcome : outcome.data;
-      if (result !== undefined && isErr(result)) {
-        reportSubscriberError(result.error, {
+      await runSubscriber(
+        () =>
+          filter !== undefined && !filter(transaction)
+            ? undefined
+            : handler(transaction),
+        {
           event,
           transactionId: transaction.id,
           ...(name !== undefined && { subscriber: name }),
-        });
-      }
+        },
+        callReporter,
+      );
     }
   };
 
   const notifyRollbackHandlers = async (
     transactions: Transaction[],
     count: number,
+    transactionId: TransactionId,
   ) => {
-    const transactionId = transactions[0]?.id ?? (0 as TransactionId);
     for (const { filter, handler, name } of rollbackHandlers) {
-      if (filter !== undefined && !filter(transactions, count)) continue;
-      const outcome = await tryCatch(async () => handler(transactions, count));
-      const result = isErr(outcome) ? outcome : outcome.data;
-      if (result !== undefined && isErr(result)) {
-        reportSubscriberError(result.error, {
+      await runSubscriber(
+        () =>
+          filter !== undefined && !filter(transactions, count)
+            ? undefined
+            : handler(transactions, count),
+        {
           event: "rollback",
           transactionId,
           ...(name !== undefined && { subscriber: name }),
-        });
-      }
+        },
+      );
     }
   };
 
@@ -407,6 +449,7 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
     prepare: (
       tx: DbTransaction,
     ) => Result<Transaction> | ResultAsync<Transaction>,
+    callReporter?: SubscriberErrorReporter,
   ): ResultAsync<Transaction> => {
     const beforeHookState: { rollback: TransactionRollback | null } = {
       rollback: null,
@@ -452,13 +495,24 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
     }
     const transaction = dbResult.data;
 
-    await notifyHandlers(commitHandlers, "commit", transaction);
+    await notifyHandlers(commitHandlers, "commit", transaction, callReporter);
 
-    if (callbacks?.afterCommit) {
-      await callbacks.afterCommit(transaction);
-    }
+    await runSubscriber(
+      () => callbacks?.afterCommit?.(transaction),
+      {
+        event: "commit",
+        transactionId: transaction.id,
+        subscriber: "afterCommit",
+      },
+      callReporter,
+    );
 
-    await notifyHandlers(transactionHandlers, "transaction", transaction);
+    await notifyHandlers(
+      transactionHandlers,
+      "transaction",
+      transaction,
+      callReporter,
+    );
 
     return ok(transaction);
   };
@@ -618,7 +672,7 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
         });
       }),
     version: () => db.transaction((tx) => getVersion(tx)),
-    update: (input: TransactionInput) =>
+    update: (input: TransactionInput, updateOptions?: UpdateOptions) =>
       prepareApplyAndNotify(async (tx) => {
         // Always reload inside the reserved write transaction. A cached schema
         // may be stale after another process commits config changes.
@@ -631,7 +685,7 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
           recordSchemaResult.data,
           configSchema,
         );
-      }),
+      }, updateOptions?.onSubscriberError),
     process: async (inputs: TransactionInput[]) => {
       const processAndApply = async (
         tx: DbTransaction,
@@ -692,11 +746,14 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
       );
       if (isErr(dbResult)) return dbResult;
 
-      await notifyRollbackHandlers(dbResult.data, count);
+      const transactions = dbResult.data;
+      const transactionId = transactions[0]?.id ?? (0 as TransactionId);
+      await notifyRollbackHandlers(transactions, count, transactionId);
 
-      if (callbacks?.afterRollback) {
-        await callbacks.afterRollback(dbResult.data, count);
-      }
+      await runSubscriber(
+        () => callbacks?.afterRollback?.(transactions, count),
+        { event: "rollback", transactionId, subscriber: "afterRollback" },
+      );
       return okVoid;
     },
     getRecordSchema,

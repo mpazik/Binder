@@ -6,7 +6,7 @@ import {
   type RuntimeContextWithDb,
   runtimeWithDb,
 } from "../../runtime";
-import { renderDocs } from "../../document/repository";
+import { createDivergedError, renderDocs } from "../../document/repository";
 import { extractModifiedFileChanges } from "../../document/change-extractor";
 import {
   findNavigationItemByPath,
@@ -26,13 +26,8 @@ import { types } from "../../cli/types";
 import { resolveTransactionDisplayKey, type Ui } from "../../cli/ui";
 
 export const warnDivergedFiles = (ui: Ui, paths: string[]): void => {
-  ui.warning(
-    [
-      `Kept ${paths.length} file(s) with changes that are not in the database:`,
-      ...paths.map((path) => `  ${path}`),
-      "Run 'binder docs sync' to import the changes, or 'binder docs render --force' to replace them with the database state.",
-    ].join("\n"),
-  );
+  const { message, suggestion } = createDivergedError(paths);
+  ui.warning(`${message}\n${suggestion}`);
 };
 
 export const docsRenderHandler: CommandHandlerWithDb<{

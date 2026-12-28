@@ -7,6 +7,7 @@ import {
   isJsonRpcRequest,
   JSONRPC_ERRORS,
   type JsonRpcResponse,
+  noop,
   ok,
   tryCatch,
 } from "@binder/utils";
@@ -19,13 +20,6 @@ import { types } from "../cli/types.ts";
 const respond = (response: JsonRpcResponse) => {
   process.stdout.write(JSON.stringify(response) + "\n");
 };
-
-// An MCP client does not read the server's stderr, so the paths of the files
-// that a render kept are collected here and `transact` reports them in its
-// result. Concurrent `transact` calls share the list: the first call to finish
-// reports all collected paths.
-const divergedPaths: string[] = [];
-const takeDivergedPaths = (): string[] => divergedPaths.splice(0);
 
 const mcpHandler: CommandHandlerWithDb = async ({
   kg,
@@ -84,10 +78,7 @@ const mcpHandler: CommandHandlerWithDb = async ({
       return;
     }
 
-    const response = await processMcpRequest(
-      { kg, log, config, fs, takeDivergedPaths },
-      request,
-    );
+    const response = await processMcpRequest({ kg, log, config, fs }, request);
 
     if (request.method === "tools/call") {
       const params = request.params as { name?: unknown } | null;
@@ -163,6 +154,8 @@ AVAILABLE TOOLS:
   handler: runtimeWithDb(
     mcpHandler,
     { logFile: "mcp.log", telemetryNotice: false, telemetryInterface: "mcp" },
-    { onFilesDiverged: (paths) => divergedPaths.push(...paths) },
+    // An MCP client does not read the server's stderr. `transact` reports the
+    // diverged files in its result instead.
+    { onFilesDiverged: noop },
   ),
 });

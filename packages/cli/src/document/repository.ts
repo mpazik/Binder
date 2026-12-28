@@ -1,4 +1,5 @@
 import {
+  createError,
   type ErrorObject,
   fail,
   isErr,
@@ -20,6 +21,20 @@ export type RenderDocsResult = {
   modifiedPaths: string[];
   divergedPaths: string[];
 };
+
+export const createDivergedError = (paths: string[]): ErrorObject =>
+  createError(
+    "docs-diverged",
+    [
+      `Kept ${paths.length} file(s) with changes that are not in the database:`,
+      ...paths.map((path) => `  ${path}`),
+    ].join("\n"),
+    {
+      suggestion:
+        "Run 'binder docs sync' to import the changes, or 'binder docs render --force' to replace them with the database state.",
+      data: { paths },
+    },
+  );
 
 export type RenderDocsCtx = Pick<
   RuntimeContextWithDb,
@@ -87,12 +102,26 @@ export const renderDocs = async (
   const configResult = await renderNamespace("config", CONFIG_NAVIGATION_ITEMS);
   if (isErr(configResult)) return configResult;
 
+  const divergedPaths = [
+    ...recordResult.data.divergedPaths,
+    ...configResult.data.divergedPaths,
+  ];
   const errors = [...recordResult.data.errors, ...configResult.data.errors];
   if (errors.length > 0) {
     return fail(
       "render-partial",
-      `Render completed with ${errors.length} error(s)`,
-      { data: { errors } },
+      [
+        `Render completed with ${errors.length} error(s):`,
+        ...errors.map((error) => `  ${error.message}`),
+        ...(divergedPaths.length > 0
+          ? [createDivergedError(divergedPaths).message]
+          : []),
+      ].join("\n"),
+      {
+        suggestion:
+          "Fix the reported errors, then run 'binder docs render' to update the files.",
+        data: { errors, divergedPaths },
+      },
     );
   }
 
@@ -102,9 +131,6 @@ export const renderDocs = async (
       ...recordResult.data.modifiedPaths,
       ...configResult.data.modifiedPaths,
     ],
-    divergedPaths: [
-      ...recordResult.data.divergedPaths,
-      ...configResult.data.divergedPaths,
-    ],
+    divergedPaths,
   });
 };

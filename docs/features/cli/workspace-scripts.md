@@ -62,7 +62,8 @@ const result = await openWorkspace({ clientId: "my-report-script" });
 if (isErr(result)) throw result.error;
 
 const { kg, config, close } = result.data;
-// kg is the repo knowledge graph — use kg.update() / kg.search() etc.
+// kg is the repo knowledge graph — use kg.search(), kg.fetchEntity() etc.
+// Use result.data.update() to commit changes, see below.
 // Transactions originated through this handle are stamped with
 // source: "my-report-script" for provenance tracking.
 
@@ -86,6 +87,7 @@ Resolves the workspace from `BINDER_WORKSPACE`, then by walking up from `options
 | `logLevel` | `string`  | `"info"`        | Log verbosity (`debug`, `info`, `warn`, `error`).                                                                                                                                                                                                                                                   |
 
 Returns a `Result<WorkspaceHandle>`, where the handle exposes:
+- **`update(input)`** — commits a change and returns the transaction with its warnings (see [Commit outcomes](#commit-outcomes)).
 - **`kg`** — the repo knowledge graph, opened with full `binder update` parity: writes run migrations and fire the journal, undo, and docs plugins, so committed transactions are journaled, remain undoable, and re-render their Markdown files just as a CLI write would.
 - **`config`** — resolved workspace configuration (paths, author, etc.).
 - **`close()`** — async, idempotent teardown.
@@ -93,6 +95,37 @@ Returns a `Result<WorkspaceHandle>`, where the handle exposes:
 When `clientId` is given, the workspace logs to `<workspace>/.binder/logs/<clientId>.log`; otherwise to a shared `library.log` (separate from the interactive `cli.log`).
 
 Concurrency is handled by SQLite WAL mode with `busy_timeout`; there is no file lock.
+
+#### Commit outcomes
+
+Binder commits a transaction first. Then it updates the transaction log, renders Markdown files, and runs plugins. That later work can fail, but it never reverts the commit. `update()` keeps the two cases apart:
+
+```ts
+const result = await workspace.update({ author: "me", records });
+if (isErr(result)) {
+  // Nothing was committed. Correct the input before you submit it again.
+  throw new Error(result.error.message);
+}
+const { transaction, warnings } = result.data;
+// The transaction is committed. Do not submit the input again.
+for (const { subscriber, error } of warnings)
+  console.warn(subscriber, error.key, error.message, error.suggestion);
+```
+
+Binder reports these values of `error.key`:
+- **`docs-diverged`**: Binder kept files that have changes the database does not contain.
+  - Details: `error.data.paths` lists the files.
+  - Repair: run `binder docs sync` to import the changes, or `binder docs render --force` to replace them.
+- **`render-partial`**: some files were not rendered.
+  - Details: `error.data` contains `errors` and the `divergedPaths` found in the same render.
+  - Repair: correct the reported errors, then run `binder docs render`.
+- **`journal-sync-failed`**: the transaction log does not match the database.
+  - Details: `error.cause` contains the reason.
+  - Repair: run `binder journal repair`.
+
+Other keys are possible, because plugins can report their own errors. Shell hooks from the workspace config do not produce warnings: Binder ignores their exit codes. Each render covers all documents, so a warning can name a file that an earlier transaction changed.
+
+`kg.update()` commits in the same way, but it returns only the transaction. Its warnings go only to the workspace log. Neither method prints warnings to stderr.
 
 #### Library resolution
 

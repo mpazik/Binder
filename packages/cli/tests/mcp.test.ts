@@ -182,8 +182,10 @@ describe("MCP", () => {
       expect(res).not.toHaveProperty("error");
       const result = (res as any).result as {
         content: { text: string }[];
+        structuredContent: { warnings: unknown[] };
       };
       expect(result.content[0]!.text).toContain("1 record(s)");
+      expect(result.structuredContent.warnings).toEqual([]);
 
       const search = await client.send("tools/call", {
         name: "search",
@@ -232,9 +234,22 @@ describe("MCP", () => {
       expect(res).not.toHaveProperty("error");
       const result = (res as any).result as {
         content: { text: string }[];
+        structuredContent: { warnings: unknown[] };
       };
+      expect(result.structuredContent.warnings).toEqual([
+        {
+          subscriber: "docs",
+          error: expect.objectContaining({
+            key: "docs-diverged",
+            data: { paths: [docPath] },
+          }),
+        },
+      ]);
       expect(result.content[0]!.text).toContain(
         `Kept 1 file(s) with changes that are not in the database:\n  ${docPath}`,
+      );
+      expect(result.content[0]!.text).toContain(
+        "The transaction is committed. Do not submit it again.",
       );
       expect(await readFile(fullPath, "utf-8")).toBe(edited);
     });

@@ -1,9 +1,17 @@
 import { z } from "zod";
-import { isErr, ok } from "@binder/utils";
+import { type ErrorObject, isErr, ok } from "@binder/utils";
 import { TransactionInputSchema } from "@binder/repo";
+import { updateWithWarnings } from "../../lib/update-with-warnings.ts";
 import { defineTool } from "./types.ts";
 
 export const transactToolName = "transact";
+
+const formatWarning = ({ message, cause, suggestion }: ErrorObject): string =>
+  [
+    `warning: ${message}`,
+    ...(cause ? [`  cause: ${cause.message}`] : []),
+    ...(suggestion ? [suggestion] : []),
+  ].join("\n");
 
 export const transactTool = defineTool({
   name: transactToolName,
@@ -97,27 +105,29 @@ Call the 'schema' tool first to understand available types, fields, and data typ
     readOnly: false,
     idempotent: false,
   },
-  async execute(args, { kg, config, takeDivergedPaths }) {
+  async execute(args, { kg, config }) {
     const input = TransactionInputSchema.parse({
       author: config.author,
       records: args.records,
       configs: args.configs,
     });
 
-    const updateResult = await kg.update(input);
+    const updateResult = await updateWithWarnings(kg, input);
     if (isErr(updateResult)) return updateResult;
 
-    const transaction = updateResult.data;
+    const { transaction, warnings } = updateResult.data;
     const recordCount = Object.keys(transaction.records).length;
     const configCount = Object.keys(transaction.configs).length;
-    const divergedPaths = takeDivergedPaths();
 
     const summary = `Transaction ${transaction.id} applied: ${recordCount} record(s), ${configCount} config(s) affected`;
-    const divergedWarning = [
-      `warning: Kept ${divergedPaths.length} file(s) with changes that are not in the database:`,
-      ...divergedPaths.map((path) => `  ${path}`),
-      "These files do not show the database state. Run 'binder docs sync' to import their changes, or 'binder docs render --force' to replace them with the database state.",
-    ].join("\n");
+    const output =
+      warnings.length === 0
+        ? summary
+        : [
+            summary,
+            "The transaction is committed. Do not submit it again.",
+            ...warnings.map(({ error }) => formatWarning(error)),
+          ].join("\n");
 
     return ok({
       metadata: {
@@ -125,11 +135,10 @@ Call the 'schema' tool first to understand available types, fields, and data typ
         transactionHash: transaction.hash,
         recordCount,
         configCount,
-        divergedPaths,
+        warnings,
       },
-      output:
-        divergedPaths.length > 0 ? `${summary}\n${divergedWarning}` : summary,
-      structuredData: transaction,
+      output,
+      structuredData: { ...transaction, warnings },
     });
   },
 });
