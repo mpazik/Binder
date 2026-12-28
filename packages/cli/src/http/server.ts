@@ -17,6 +17,7 @@ import {
 import type { KnowledgeGraph } from "@binder/repo";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { formatReferences } from "../lib/reference.ts";
+import { updateWithWarnings } from "../lib/update-with-warnings.ts";
 import type { Logger } from "../log.ts";
 import type { AppConfig } from "../config.ts";
 import type { FileSystem } from "../lib/filesystem.ts";
@@ -216,12 +217,13 @@ export const createHttpApp = (
       configs: parseResult.data.configs?.length ?? 0,
     });
 
-    const result = await kg.update(parseResult.data);
+    const result = await updateWithWarnings(kg, parseResult.data);
     if (isErr(result)) {
       const status = getValidationErrors(result.error) ? 400 : 500;
       return jsonFailure(c, status, result.error);
     }
-    return c.json(result.data, 201);
+    const { transaction, warnings } = result.data;
+    return c.json({ ...transaction, warnings }, 201);
   });
 
   // Mount user routes from server.ts after binder's /api/* so binder wins on

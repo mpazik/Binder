@@ -1,9 +1,16 @@
 import { type ChildProcess } from "node:child_process";
+import { chmod } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import { createHttpDataSource } from "@binder.do/react";
 import type { EntityRef } from "@binder/repo";
 import { isErr, throwIfError } from "@binder/utils";
-import { setupWorkspace, spawnBinder, teardownWorkspace } from "./setup.ts";
+import {
+  binderDir,
+  setupWorkspace,
+  spawnBinder,
+  teardownWorkspace,
+} from "./setup.ts";
 import { stopServer, waitForServer } from "./http-helpers.ts";
 const PORT = 17_007;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -129,8 +136,10 @@ describe("HTTP server", () => {
       const tx = (await res.json()) as {
         id: number;
         records: Record<string, unknown>;
+        warnings: unknown[];
       };
       expect(tx.id).toBeGreaterThan(0);
+      expect(tx.warnings).toEqual([]);
       expect(Object.keys(tx.records).length).toBe(1);
     });
 
@@ -148,6 +157,24 @@ describe("HTTP server", () => {
       const res = await fetch(`${BASE}/api/records/http-created`);
       const body = (await res.json()) as { title: string };
       expect(body.title).toBe("Updated via HTTP");
+    });
+
+    it("transaction that cannot be written to the log is saved and returned with a warning", async () => {
+      const logFile = join(dir, binderDir, "data", "transactions.jsonl");
+      await chmod(logFile, 0o444);
+      const res = await post("/api/transactions", {
+        records: [{ type: "Task", key: "not-in-log", title: "Not in the log" }],
+      });
+      await chmod(logFile, 0o644);
+
+      expect(res.status).toBe(201);
+      expect(await res.json()).toMatchObject({
+        warnings: [
+          { subscriber: "journal", error: { key: "journal-sync-failed" } },
+        ],
+      });
+      const record = await fetch(`${BASE}/api/records/not-in-log`);
+      expect(record.status).toBe(200);
     });
 
     it("returns 400 for invalid body", async () => {

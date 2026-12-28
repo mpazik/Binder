@@ -119,6 +119,25 @@ curl -X POST http://127.0.0.1:4000/api/transactions \
 
 Returns the transaction result with changesets and HTTP `201`.
 
+`warnings` lists the problems that occurred after the transaction was saved, for example a Markdown file that could not be written. It is empty when there are none. Do not send the transaction again because of a warning: the change is already saved.
+
+```json
+{
+  "id": 42,
+  "records": { "...": {} },
+  "warnings": [
+    {
+      "subscriber": "journal",
+      "error": {
+        "key": "journal-sync-failed",
+        "message": "The transaction log does not match the database",
+        "suggestion": "Run 'binder journal repair' to sync the log from the database."
+      }
+    }
+  ]
+}
+```
+
 When a value is not valid, nothing is saved. The response has HTTP `400` and lists the `errors`. `index` is the position of the record in the request:
 
 ```json
