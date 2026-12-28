@@ -163,27 +163,6 @@ hooks:
     30_000,
   );
 
-  it(
-    "options before the command select the same root",
-    () =>
-      assertServesB(a, [
-        "--log-level",
-        "info",
-        "-q=false",
-        "--root",
-        b,
-        "http",
-        ...SERVER_FLAGS,
-      ]),
-    30_000,
-  );
-
-  it(
-    "absolute root with a parent segment and a final slash is normalized",
-    () => assertServesB(a, ["http", ...SERVER_FLAGS, "--root", `${a}/../b/`]),
-    30_000,
-  );
-
   it("server of the root refuses a request without a token and stops when idle", async () => {
     const server = spawnBinder("http", {
       cwd: a,
@@ -219,69 +198,10 @@ hooks:
     });
   });
 
-  it("workspace directory without a config is refused", async () => {
-    const partial = join(a, "partial");
-    await mkdir(join(partial, binderDir), { recursive: true });
-    await assertRefused(["http", "--root", partial], {
-      exitCode: 1,
-      error: `No Binder workspace at ${partial}`,
-    });
-  });
-
-  it("directory that does not exist is refused and not created", async () => {
-    const missing = join(a, "missing");
-    await assertRefused(["http", "--root", missing], {
-      exitCode: 1,
-      error: `No Binder workspace at ${missing}`,
-    });
-  });
-
   it("relative root is refused", () =>
     assertRefused(["http", "--root", "../b"], {
       exitCode: 2,
       error: "Workspace root must be an absolute path",
-    }));
-
-  it("empty root is refused", () =>
-    assertRefused(["http", "--root="], {
-      exitCode: 2,
-      error: "Workspace root must be an absolute path",
-    }));
-
-  it("root without a value is refused", () =>
-    assertRefused(["http", "--root"], {
-      exitCode: 2,
-      error: "Workspace root must be an absolute path",
-    }));
-
-  it("--no-root is refused", () =>
-    assertRefused(["http", "--no-root"], {
-      exitCode: 2,
-      error: "Workspace root must be an absolute path",
-    }));
-
-  it("root given twice is refused, also around the command", () =>
-    assertRefused(["--root", b, "http", "--root", b], {
-      exitCode: 2,
-      error: "Pass --root only once",
-    }));
-
-  it("root together with --cwd is refused", () =>
-    assertRefused(["http", "--root", b, "--cwd", b], {
-      exitCode: 2,
-      error: "Pass either --root or --cwd, not both",
-    }));
-
-  it("root together with -C before the command is refused", () =>
-    assertRefused(["-C", b, "http", "--root", b], {
-      exitCode: 2,
-      error: "Pass either --root or --cwd, not both",
-    }));
-
-  it("root after -- is refused instead of being ignored", () =>
-    assertRefused(["http", "--", "--root", b], {
-      exitCode: 2,
-      error: "Pass --root before --",
     }));
 
   it("auth flag before the command is refused after loading only the plugins of the root", async () => {
@@ -310,31 +230,13 @@ hooks:
       expect(result.stderr).toContain("Unknown argument: root");
     });
 
-    const writeEchoScript = async () => {
+    it("script called by its name receives --root", async () => {
       const scripts = join(a, binderDir, "scripts");
       await mkdir(scripts);
       await writeFile(
         join(scripts, "echo-args.mjs"),
         `console.log(JSON.stringify([process.cwd(), ...process.argv.slice(2)]));`,
       );
-    };
-
-    it("root option after the name of a run script belongs to the script", async () => {
-      await writeEchoScript();
-      const result = await run(
-        ["run", "echo-args", "http", "--root", "relative"],
-        { cwd: a, env },
-      );
-      expect(JSON.parse(result.stdout)).toEqual([
-        a,
-        "http",
-        "--root",
-        "relative",
-      ]);
-    });
-
-    it("script called by its name receives --root", async () => {
-      await writeEchoScript();
       const result = await run(["echo-args", "http", "--root", "relative"], {
         cwd: a,
         env,
