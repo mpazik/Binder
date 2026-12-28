@@ -29,7 +29,6 @@ import {
 } from "../cli/options.ts";
 import type { Ui } from "../cli/ui.ts";
 import { type SerializeFormat, flatListFormats } from "../utils/serialize.ts";
-import { applySelection } from "../utils/selection.ts";
 import { isStdinPiped, readStdinAs } from "../cli/stdin.ts";
 import { formatNamespaceReferencesList } from "../lib/reference.ts";
 import { createStages } from "../lib/stages.ts";
@@ -79,6 +78,7 @@ const readQuery = async (args: SearchArgs): ResultAsync<QueryParams> => {
     filters: filters.data,
     includes: args.fields,
     orderBy: args.orderBy,
+    pagination: { limit: args.limit },
   });
 };
 
@@ -90,10 +90,9 @@ const searchEntities = async (
   const result = await kg.search(query, args.namespace);
   if (isErr(result)) return result;
 
-  const items = applySelection(result.data.items, { limit: args.limit });
   const formatted = await formatNamespaceReferencesList(
     kg,
-    items,
+    result.data.items,
     args.namespace,
   );
   if (isErr(formatted)) return formatted;
@@ -178,7 +177,12 @@ export const SearchCommand = types({
         ...fieldsOption,
         ...orderByOption,
         ...stageOption,
-      }),
+      })
+      .check(({ limit }) =>
+        limit === undefined || (Number.isInteger(limit) && limit > 0)
+          ? true
+          : "Expected a positive whole number for 'limit'",
+      ),
   handler: (args: SearchArgs & GlobalOptions & { stage?: string }) =>
     args.stage === undefined
       ? runSearch(args)

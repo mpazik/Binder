@@ -126,6 +126,84 @@ describe("CLI", () => {
     });
   });
 
+  describe("search limit", () => {
+    let limitDir: string;
+    const taskCount = 63;
+
+    beforeAll(async () => {
+      limitDir = await setupWorkspace();
+      const file = join(limitDir, "many-tasks.json");
+      const records = Array.from({ length: taskCount }, (_, index) => ({
+        key: `task-limit-${index + 1}`,
+        type: "Task",
+        title: `Limit task ${index + 1}`,
+        priority: "low",
+      }));
+      await writeFile(file, JSON.stringify([{ author: "test", records }]));
+      const result = await run(["tx", "import", file, "-q"], { cwd: limitDir });
+      expect(result.exitCode).toBe(0);
+    });
+
+    afterAll(async () => {
+      await teardownWorkspace(limitDir);
+    });
+
+    const checkLimit = async (
+      args: string[],
+      expected: { count: number; hasNext: boolean },
+    ) => {
+      const result = await run(
+        ["search", "priority=low", ...args, "--format", "json"],
+        { cwd: limitDir },
+      );
+      expect(result.exitCode).toBe(0);
+      const { items, pagination } = JSON.parse(result.stdout);
+      expect({
+        keys: items.map((item: { key: string }) => item.key),
+        hasNext: pagination.hasNext,
+        nextCursor: pagination.nextCursor,
+      }).toEqual({
+        keys: Array.from(
+          { length: expected.count },
+          (_, index) => `task-limit-${index + 1}`,
+        ),
+        hasNext: expected.hasNext,
+        nextCursor: expected.hasNext ? String(items.at(-1).id) : null,
+      });
+    };
+
+    it("returns 50 items without a limit", () =>
+      checkLimit([], { count: 50, hasNext: true }));
+
+    it("reports more items for a limit below the default", () =>
+      checkLimit(["--limit", "5"], { count: 5, hasNext: true }));
+
+    it("returns more than the default for a higher limit", () =>
+      checkLimit(["--limit", "60"], { count: 60, hasNext: true }));
+
+    it("returns every match when the limit is above the match count", () =>
+      checkLimit(["--limit", "200"], { count: taskCount, hasNext: false }));
+
+    const checkInvalidLimit = async (limit: string) => {
+      const result = await run(["search", `--limit=${limit}`], {
+        cwd: limitDir,
+      });
+      expect(result.exitCode).toBe(2);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(
+        "error: Expected a positive whole number for 'limit'",
+      );
+    };
+
+    it("rejects zero because it can never return an item", () =>
+      checkInvalidLimit("0"));
+
+    it("rejects a negative limit", () => checkInvalidLimit("-1"));
+
+    it("rejects a fraction before it reaches the database", () =>
+      checkInvalidLimit("1.5"));
+  });
+
   describe("range search", () => {
     it("applies both bounds through the CLI", async () => {
       await check(
