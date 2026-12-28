@@ -29,6 +29,7 @@ Flags:
 - `--static <dir>` — serve static files from `<dir>` instead of the built-in record browser
 - `--no-static` — disable static serving entirely (API-only mode)
 - `--auth` — generate a token that every request must send. See [Authentication](#authentication)
+- `--idle-timeout <time>` — stop the server after this long without requests, for example `30s`, `10m` or `1h`. Without it, the server runs until you stop it
 
 If no `--static` is given and `.binder/web/` exists, it is used automatically. Otherwise the built-in record browser is served.
 
@@ -47,6 +48,8 @@ CLI flags override config values.
 
 On `SIGINT` or `SIGTERM`, the server waits up to 5 seconds for active requests, then closes the remaining connections. A client that loses its connection during a transaction cannot know if the transaction was saved.
 
+With `--idle-timeout`, the server stops in the same way and exits with code `0`. The time starts again when a request completes, and an active request never counts as idle. All requests count, also those without a valid token.
+
 ## Authentication
 
 By default, the server accepts every request. With `--auth`, it generates a new token at each start and rejects requests that do not send it. The flag takes no value, so the token does not appear in the process list.
@@ -54,8 +57,10 @@ By default, the server accepts every request. With `--auth`, it generates a new 
 Use it when another program starts the server:
 
 ```bash
-binder http --auth --host 127.0.0.1 --port 0 --no-static
+binder http --auth --host 127.0.0.1 --port 0 --no-static --idle-timeout 10m
 ```
+
+With `--idle-timeout`, no server stays behind if the other program crashes. That program must start the server again when it has stopped, and use the new URL and token.
 
 When the server accepts requests, it prints one JSON line to stdout:
 

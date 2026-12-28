@@ -14,12 +14,37 @@ const SHUTDOWN_TIMEOUT_MS = 5_000;
 
 export type HttpListener = {
   port: number;
+  idle: Promise<void>;
   stop: () => Promise<void>;
 };
 
+const waitForIdle = (server: Server, timeoutMs: number): Promise<void> =>
+  new Promise((resolve) => {
+    let activeRequests = 0;
+    let timer: NodeJS.Timeout;
+    const startTimer = () => {
+      timer = setTimeout(resolve, timeoutMs);
+      // The timer must not keep the process alive after a shutdown by signal.
+      timer.unref();
+    };
+    server.on("request", (_request, response) => {
+      activeRequests += 1;
+      clearTimeout(timer);
+      response.once("close", () => {
+        activeRequests -= 1;
+        if (activeRequests === 0) startTimer();
+      });
+    });
+    startTimer();
+  });
+
 export const listen = async (
   app: Hono,
-  { port, host }: { port: number; host: string },
+  {
+    port,
+    host,
+    idleTimeoutMs,
+  }: { port: number; host: string; idleTimeoutMs?: number },
 ): ResultAsync<HttpListener> => {
   const server = createAdaptorServer({
     fetch: app.fetch,
@@ -45,6 +70,10 @@ export const listen = async (
 
   return ok({
     port: (server.address() as AddressInfo).port,
+    idle:
+      idleTimeoutMs === undefined
+        ? new Promise(() => {})
+        : waitForIdle(server, idleTimeoutMs),
     stop: () =>
       new Promise((resolve) => {
         const deadline = setTimeout(() => {

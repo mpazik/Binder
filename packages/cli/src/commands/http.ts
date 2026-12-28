@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { resolve } from "path";
 import type { Argv } from "yargs";
-import { isErr, ok } from "@binder/utils";
+import { fail, isErr, ok, type Result } from "@binder/utils";
 import { runtimeWithDb, type CommandHandlerWithDb } from "../runtime.ts";
 import { types } from "../cli/types.ts";
 import { startHttpServer } from "../http/index.ts";
@@ -9,12 +9,27 @@ import { startHttpServer } from "../http/index.ts";
 const DEFAULT_PORT = 4000;
 const DEFAULT_HOST = "127.0.0.1";
 
+const UNIT_MS = { s: 1_000, m: 60_000, h: 3_600_000 };
+// setTimeout() fires immediately when the delay is longer.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+const parseIdleTimeout = (value: string): Result<number> => {
+  const [, amount, unit] = /^(\d+)([smh])$/.exec(value) ?? [];
+  const ms = Number(amount) * UNIT_MS[unit as keyof typeof UNIT_MS];
+  if (ms > 0 && ms <= MAX_TIMER_MS) return ok(ms);
+  return fail(
+    "invalid-idle-timeout",
+    `Invalid --idle-timeout '${value}'. Use a number with s, m or h, for example 10m (maximum 596h)`,
+  );
+};
+
 type HttpArgs = {
   port?: number;
   host?: string;
   // string = path, false = --no-static (yargs negation), undefined = not set
   static?: string | false;
   auth?: boolean;
+  idleTimeout?: string;
 };
 
 const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
@@ -25,6 +40,12 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
   ui,
   args,
 }) => {
+  const idleTimeout =
+    args.idleTimeout === undefined
+      ? ok(undefined)
+      : parseIdleTimeout(args.idleTimeout);
+  if (isErr(idleTimeout)) return idleTimeout;
+
   const userConfig = (config as Record<string, unknown>).http as
     { port?: number; host?: string; static?: string } | undefined;
 
@@ -53,13 +74,13 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
     : undefined;
 
   const result = await startHttpServer(
-    { port, host, staticDir, authToken },
+    { port, host, staticDir, authToken, idleTimeoutMs: idleTimeout.data },
     { kg, log, config, fs },
   );
 
   if (isErr(result)) return result;
 
-  const { port: listeningPort, stop } = result.data;
+  const { port: listeningPort, idle, stop } = result.data;
 
   const url = `http://${host}:${listeningPort}`;
   log.info(`HTTP server listening on ${url}`);
@@ -72,6 +93,10 @@ const httpHandler: CommandHandlerWithDb<HttpArgs> = async ({
   const onSignal = () => requestStop();
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
+  void idle.then(() => {
+    ui.info(`Stopping after ${args.idleTimeout} without requests`);
+    requestStop();
+  });
   await stopRequested;
 
   log.info("HTTP server stopping");
@@ -108,6 +133,11 @@ export const HttpCommand = types({
         describe:
           "generate a token that every request must send, and print it with the URL as JSON",
         type: "boolean",
+      })
+      .option("idle-timeout", {
+        describe:
+          "stop the server after this long without requests, for example 10m",
+        type: "string",
       });
     // --no-static is the yargs auto-negation of --static (sets static: false)
   },

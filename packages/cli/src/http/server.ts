@@ -44,6 +44,7 @@ export type HttpServerConfig = {
    */
   staticDir: string | null | undefined;
   authToken?: string;
+  idleTimeoutMs?: number;
 };
 
 export type HttpServerDeps = {
@@ -276,7 +277,7 @@ export const startHttpServer = async (
   deps: HttpServerDeps,
 ): ResultAsync<HttpListener> => {
   const { log, fs, config } = deps;
-  const { port, host, staticDir, authToken } = serverConfig;
+  const { port, host, staticDir, authToken, idleTimeoutMs } = serverConfig;
 
   // Resolve effective static dir.
   //   null              → static serving disabled
@@ -347,7 +348,7 @@ export const startHttpServer = async (
     deps,
     serverApp,
   );
-  const listening = await listen(app, { port, host });
+  const listening = await listen(app, { port, host, idleTimeoutMs });
   if (isErr(listening)) return listening;
 
   log.info("HTTP server started", {
