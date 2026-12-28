@@ -321,17 +321,24 @@ export const getNameFieldKey = (
 export const getDraftFields = (
   schema: RecordSchema,
   draft: RecordDraft,
+  addedKeys: readonly FieldKey[] = [],
 ): DraftField[] => {
   const values = getDraftValues(draft);
   const typeFields = getTypeFields(schema, draft.type).filter(
     ({ field }) => !identityKeys.includes(field.key),
   );
   const typeKeys = typeFields.map(({ field }) => field.key as string);
-  const extraFields = Object.keys(values).flatMap((key) => {
+  const extraKeys = [
+    ...Object.keys(values).filter((key) => !addedKeys.includes(key)),
+    ...addedKeys,
+  ];
+  const extraFields = extraKeys.flatMap((key) => {
     const field = schema.fields[key];
     const isListed = typeKeys.includes(key) || identityKeys.includes(key);
     const isUsed =
-      !isSameValue(values[key], null) || isFieldChanged(draft, key);
+      addedKeys.includes(key) ||
+      !isSameValue(values[key], null) ||
+      isFieldChanged(draft, key);
     const isShown =
       field &&
       !isListed &&
@@ -382,6 +389,23 @@ export const getDraftFields = (
         matchesWhen(schema, field, draft, values),
     );
 };
+
+export const getAddableFields = (
+  schema: RecordSchema,
+  draft: RecordDraft,
+  shownKeys: readonly FieldKey[],
+): FieldDef[] =>
+  Object.values(schema.fields as Record<FieldKey, FieldDef>)
+    .filter(
+      (field) =>
+        !shownKeys.includes(field.key) &&
+        !identityKeys.includes(field.key) &&
+        !field.userReadonly &&
+        (draft.kind === "create" ||
+          (!field.immutable && !isStoredOnLinkedRecords(schema, field))) &&
+        matchesWhen(schema, field, draft, getDraftValues(draft)),
+    )
+    .toSorted((a, b) => a.name.localeCompare(b.name));
 
 const isFieldProposed = (
   schema: RecordSchema,

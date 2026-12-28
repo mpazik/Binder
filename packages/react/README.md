@@ -64,6 +64,7 @@ import { FieldsetDisplay } from "@binder.do/react";
 - `fields` picks the fields to show and their order. Without it, all fields of the type are shown. `TransactionEditor` takes the fields by record type, such as `fields={{ Task: ["title", "status"] }}`. They limit the form, and the review shows them also when they do not change.
 - The field that names the record, `title` or `name`, comes first unless `fields` sets another order. `FieldsetEditor` shows it as the heading.
 - An editor also shows other fields that have a change or an error. The user must not save a change without seeing it.
+- At the end of a form, Add field lists the other fields of the schema that the user can set. With `fields`, it is left out.
 - `FieldsetDisplay` leaves out empty fields. To show them, pass `showEmpty`. A list that is stored on the linked records is always shown, because only a search finds out if it is empty.
 - `search` finds the titles of linked records. Without it, their UID or key is shown, and lists that are stored on the linked records are left out.
 - `getRecordHref` makes linked records into links.

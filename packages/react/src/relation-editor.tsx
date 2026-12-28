@@ -19,6 +19,7 @@ import {
   toMatch,
   useLinkedRecord,
 } from "./linked-record.ts";
+import { ResultList } from "./result-list.tsx";
 import { TextEditor } from "./text-editor.tsx";
 
 const RESULT_LIMIT = 20;
@@ -174,43 +175,20 @@ const RelationSearch = (
           </a>
         )}
       </div>
-      <Autocomplete.Portal>
-        <Autocomplete.Positioner
-          data-slot="binder-popup-position"
-          align="start"
-          sideOffset={4}
-        >
-          <Autocomplete.Popup data-slot="binder-relation-results">
-            <Autocomplete.List aria-label={props.field.name}>
-              {(match: RelationMatch) => (
-                <Autocomplete.Item
-                  key={match.ref}
-                  value={match}
-                  data-slot="binder-relation-option"
-                  onClick={() => select(match)}
-                >
-                  <span data-slot="binder-relation-option-label">
-                    {match.label}
-                  </span>
-                  {match.type && (
-                    <span data-slot="binder-relation-option-type">
-                      {match.type}
-                    </span>
-                  )}
-                </Autocomplete.Item>
-              )}
-            </Autocomplete.List>
-            <Autocomplete.Status data-slot="binder-relation-status">
-              {results.status === "loading" && "Searching…"}
-              {results.status === "failed" &&
-                `Search failed: ${results.message}`}
-              {results.status === "ready" &&
-                matches.length === 0 &&
-                "No records"}
-            </Autocomplete.Status>
-          </Autocomplete.Popup>
-        </Autocomplete.Positioner>
-      </Autocomplete.Portal>
+      <ResultList
+        name={props.field.name}
+        getKey={(match: RelationMatch) => match.ref}
+        getLabel={(match) => match.label}
+        getHint={(match) => match.type}
+        onPick={select}
+        status={
+          <>
+            {results.status === "loading" && "Searching…"}
+            {results.status === "failed" && `Search failed: ${results.message}`}
+            {results.status === "ready" && matches.length === 0 && "No records"}
+          </>
+        }
+      />
     </Autocomplete.Root>
   );
 };

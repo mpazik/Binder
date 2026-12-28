@@ -17,6 +17,7 @@ import type { EntityRef, FieldChangesetInput } from "@binder/repo/model";
 import {
   getTestDatabase,
   mockProjectKey,
+  mockProjectUid,
   mockTask1Key,
   mockTask1Uid,
   mockTask2Key,
@@ -638,6 +639,51 @@ describe("transaction editor", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["New task", mockTask2Record.title]);
+  });
+
+  describe("added field", () => {
+    const getAddField = () =>
+      screen.queryByRole("combobox", { name: "Add field" });
+    const addField = async (user: UserEvent, name: string) => {
+      await user.type(getAddField()!, name);
+      await user.click(await screen.findByRole("option", { name }));
+    };
+
+    it("task without a project gets one, and the new field has the focus", async () => {
+      const { user, getRecord } = await setup({
+        records: [{ $ref: mockTask1Key }],
+      });
+      const before = screen.queryByRole("combobox", { name: "Project" });
+      await addField(user, "Project");
+      const project = screen.getByRole("combobox", { name: "Project" });
+      const isFocused = document.activeElement === project;
+      await user.type(project, "binder");
+      await user.click(await screen.findByRole("option", { name: /Binder/ }));
+      await user.click(save());
+      await screen.findByText("Saved");
+      expect({
+        before,
+        isFocused,
+        saved: await getRecord(mockTask1Key, ["project"]),
+      }).toEqual({
+        before: null,
+        isFocused: true,
+        saved: { project: mockProjectUid },
+      });
+    });
+
+    it("field that stays empty is nothing to save", async () => {
+      const { user } = await setup({ records: [{ $ref: mockTask1Key }] });
+      await addField(user, "Project");
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    });
+
+    it("host that picks the fields gets no other ones", async () => {
+      await setup({ records: [{ $ref: mockTask1Key }] }, undefined, {
+        Task: ["title"],
+      });
+      expect(getAddField()).toBeNull();
+    });
   });
 
   it("saved record is shown as text", async () => {

@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import type { FieldKey, FieldValue, RecordSchema } from "@binder/repo/model";
+import { AddField } from "./add-field.tsx";
 import {
   type FieldEditorProps,
   getItems,
@@ -20,6 +21,7 @@ import { UndoIcon } from "./icons.tsx";
 import {
   excludeItems,
   type FieldErrors,
+  getAddableFields,
   getDraftFields,
   getNameFieldKey,
   pickFieldsAndAddChangedOrInvalid,
@@ -136,11 +138,11 @@ export const FieldsetEditor = ({
   const setValue = (key: FieldKey, value: FieldValue) =>
     onChange(setDraftValue(schema, draft, key, value));
 
-  const focusIdAfterUndo = useRef<string | null>(null);
+  const focusIdAfterRender = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!focusIdAfterUndo.current) return;
-    const editor = document.getElementById(focusIdAfterUndo.current);
-    focusIdAfterUndo.current = null;
+    if (!focusIdAfterRender.current) return;
+    const editor = document.getElementById(focusIdAfterRender.current);
+    focusIdAfterRender.current = null;
     const controls = "input, select, textarea, button";
     const control = editor?.matches(controls)
       ? editor
@@ -154,7 +156,14 @@ export const FieldsetEditor = ({
   const shownKeys = pickedKeys && [...new Set([...pickedKeys, ...addedKeys])];
   const fields = shownKeys
     ? pickFieldsAndAddChangedOrInvalid(schema, draft, shownKeys, errors)
-    : getDraftFields(schema, draft);
+    : getDraftFields(schema, draft, addedKeys);
+  const addableFields = pickedKeys
+    ? []
+    : getAddableFields(
+        schema,
+        draft,
+        fields.map(({ field }) => field.key),
+      );
   const newKeys = fields
     .map(({ field }) => field.key)
     .filter((key) => shownKeys && !shownKeys.includes(key));
@@ -206,7 +215,7 @@ export const FieldsetEditor = ({
                   isReadOnly
                     ? undefined
                     : () => {
-                        focusIdAfterUndo.current = fieldId;
+                        focusIdAfterRender.current = fieldId;
                         setValue(field.key, stored ?? null);
                       }
                 }
@@ -215,6 +224,16 @@ export const FieldsetEditor = ({
           </div>
         );
       })}
+      {addableFields.length > 0 && (
+        <AddField
+          schema={schema}
+          fields={addableFields}
+          onAdd={(key) => {
+            focusIdAfterRender.current = `${id}-${key}`;
+            setAddedKeys([...addedKeys, key]);
+          }}
+        />
+      )}
     </div>
   );
 };

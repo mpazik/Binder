@@ -16,7 +16,7 @@ import {
   setDraftValue,
   validateDraft,
 } from "./index.ts";
-import { getDraftValues } from "./record-draft.ts";
+import { getAddableFields, getDraftValues } from "./record-draft.ts";
 
 const createDraft = (input: FieldChangesetInput, base?: Fieldset) =>
   throwIfError(createRecordDraft(mockRecordSchema, input, base));
@@ -222,6 +222,40 @@ describe("record draft", () => {
         ({ field }) => field.key === "tasks",
       );
       expect(tasks).toMatchObject({ isReadOnly: false, relatedTo: undefined });
+    });
+
+    it("stored project does not offer shown, read-only, conditional or linked fields", () => {
+      const draft = createDraft({ $ref: mockProjectUid }, mockProjectRecord);
+      const shown = getDraftFields(mockRecordSchema, draft).map(
+        ({ field }) => field.key,
+      );
+      const addable = getAddableFields(mockRecordSchema, draft, shown).map(
+        ({ key }) => key as string,
+      );
+      expect({
+        dueDate: addable.includes("dueDate"),
+        others: [
+          "title",
+          "uid",
+          "createdAt",
+          "completedAt",
+          "children",
+          "tasks",
+        ].filter((key) => addable.includes(key)),
+      }).toEqual({ dueDate: true, others: [] });
+    });
+
+    it("added field keeps its place when it gets a value", () => {
+      const draft = setDraftValue(
+        mockRecordSchema,
+        createDraft({ type: "Task" }),
+        "email",
+        "a@example.com",
+      );
+      const keys = getDraftFields(mockRecordSchema, draft, ["project", "email"])
+        .map(({ field }) => field.key as string)
+        .slice(-2);
+      expect(keys).toEqual(["project", "email"]);
     });
 
     it("stored value outside the type stays visible", () =>
