@@ -1,0 +1,46 @@
+{
+  "name": "@binder.do/react",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 47121 --strictPort --bypass-lock",
+    "visual:capture": "ui-visual capture",
+    "visual:stop": "ui-visual stop",
+    "format": "bun prettier --write --ignore-path ../../.prettierignore .",
+    "lint": "bun eslint . --fix",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "check": "bun lint && bun format && bun typecheck && bun test"
+  },
+  "dependencies": {
+    "@binder/repo": "workspace:*",
+    "@binder/utils": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "ui-visual": "workspace:*",
+    "vite": "^8.4.6"
+  }
+}

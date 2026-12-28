@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+/* Example styling. The library ships no styles; hosts target data-slot. */
+
+@theme {
+  --color-page: light-dark(#ffffff, #141416);
+  --color-surface: light-dark(#f4f4f5, #232326);
+  --color-ink: light-dark(#18181b, #ededf0);
+  --color-muted: light-dark(#5f5f6b, #a3a3ad);
+  --color-line: light-dark(#d9d9de, #3a3a40);
+  --color-accent: light-dark(#2558c7, #3f74e8);
+  --color-danger: light-dark(#b42318, #ff8a7a);
+}
+
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  @apply bg-page text-sm text-ink;
+}
+
+[data-slot="field"] {
+  @apply flex min-w-0 flex-col gap-1.5;
+}
+
+[data-slot="field-label"] {
+  @apply font-medium;
+}
+
+[data-slot="field-description"],
+[data-slot="list-empty"],
+[data-slot="relation-option-type"] {
+  @apply text-muted;
+}
+
+[data-slot="field-required"],
+[data-slot="field-errors"] {
+  @apply text-danger;
+}
+
+[data-slot="text-input"],
+[data-slot="choice-select"],
+[data-slot="relation-input"] {
+  @apply h-9 w-full min-w-0 rounded-md border border-line bg-page px-2.5 focus-visible:outline-2 focus-visible:outline-accent;
+
+  &[aria-invalid="true"] {
+    @apply border-danger outline-danger;
+  }
+
+  &:read-only:not(select),
+  &:disabled {
+    @apply bg-surface opacity-100;
+  }
+}
+
+textarea[data-slot="text-input"] {
+  @apply field-sizing-content h-auto min-h-20 py-2;
+}
+
+[data-slot="relation"] {
+  @apply relative flex w-full min-w-0 gap-2;
+}
+
+[data-slot="relation-results"] {
+  @apply absolute inset-x-0 top-full z-10 mt-1 max-h-60 overflow-y-auto rounded-md border border-line bg-page p-1 shadow-lg;
+
+  .workbench-open & {
+    @apply static mt-0;
+  }
+}
+
+/* Results take part in the layout, so a capture includes them. */
+.workbench-open [data-slot="relation"] {
+  @apply flex-wrap;
+
+  & > input {
+    @apply w-auto flex-1;
+  }
+
+  & > [data-slot="relation-results"] {
+    @apply w-full;
+  }
+}
+
+[data-slot="relation-option"] {
+  @apply flex cursor-pointer justify-between rounded px-2 py-1.5;
+
+  &[aria-selected="true"] {
+    @apply bg-line;
+  }
+}
+
+[data-slot="relation-status"]:not(:empty) {
+  @apply px-2 py-1.5 text-muted;
+}
+
+[data-slot="list"] {
+  @apply flex flex-col items-start gap-2;
+}
+
+[data-slot="list-row"] {
+  @apply flex w-full items-start gap-2;
+}
+
+[data-slot="list-actions"] {
+  @apply flex shrink-0 gap-1 pt-1;
+}
+
+[data-slot="list-add"],
+[data-slot="list-move"],
+[data-slot="list-remove"],
+[data-slot="relation-clear"] {
+  @apply rounded-md border border-line px-2 py-1 text-xs hover:bg-surface focus-visible:outline-2 focus-visible:outline-accent;
+
+  &[aria-disabled="true"] {
+    @apply cursor-default text-muted opacity-60;
+  }
+}

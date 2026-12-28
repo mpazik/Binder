@@ -94,7 +94,8 @@ export default ts.config(
     },
   },
   {
-    files: ["examples/**/*.ts", "workflow/**/*.ts"],
+    // packages/visual is copied tooling, so it keeps its own error style.
+    files: ["examples/**/*.ts", "workflow/**/*.ts", "packages/visual/**/*.ts"],
     rules: {
       "no-restricted-syntax": "off",
       "no-console": "off",

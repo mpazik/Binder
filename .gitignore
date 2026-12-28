@@ -21,6 +21,10 @@ docs/*
 !docs/guides/
 !docs/screenshots/
 
+# UI visual review output that is not reviewed in Git
+**/snapshots/previews/
+**/snapshots/logs/
+
 # Dependency directories
 node_modules/
 jspm_packages/

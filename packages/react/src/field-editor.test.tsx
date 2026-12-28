@@ -1,0 +1,407 @@
+import { afterAll, afterEach, describe, expect, it } from "bun:test";
+import { useState } from "react";
+import type { UserEvent } from "@testing-library/user-event";
+import type { FieldAttrDef, FieldDef, FieldValue } from "@binder/repo/model";
+import {
+  createField,
+  mockFailedSearch,
+  mockSearch,
+} from "../workbench/fixtures.ts";
+import {
+  cleanup,
+  render,
+  screen,
+  unregisterDom,
+  userEvent,
+  within,
+} from "./dom.mock.ts";
+import {
+  Field,
+  type FieldEditorProps,
+  type FieldEditors,
+  type RecordSearch,
+  useChoiceEditor,
+  validateField,
+} from "./index.ts";
+
+const title = createField("Title", "plaintext");
+const count = createField("Count", "integer");
+const ratio = createField("Ratio", "decimal");
+const status = createField("Status", "option", {
+  options: [{ key: "draft", name: "Draft" }, { key: "active" }],
+});
+const owner = createField("Owner", "relation", {
+  range: ["Person"] as FieldDef["range"],
+});
+const tags = createField("Tags", "plaintext", { allowMultiple: true });
+
+type Scenario = {
+  field: FieldDef;
+  attrs?: FieldAttrDef;
+  value?: FieldValue;
+  readOnly?: boolean;
+  search?: RecordSearch;
+  editors?: FieldEditors;
+};
+
+const renderField = (scenario: Scenario) => {
+  const changes: FieldValue[] = [];
+  const Host = () => {
+    const [value, setValue] = useState(scenario.value);
+    return (
+      <Field
+        {...scenario}
+        value={value}
+        onChange={(next) => {
+          changes.push(next);
+          setValue(next);
+        }}
+        errors={validateField(scenario.field, value, scenario.attrs)}
+      />
+    );
+  };
+  render(<Host />);
+  return { user: userEvent.setup(), changes };
+};
+
+const checkEdit = async (
+  scenario: Scenario,
+  act: (user: UserEvent) => Promise<void>,
+  expected: FieldValue,
+) => {
+  const { user, changes } = renderField(scenario);
+  await act(user);
+  expect(changes.at(-1)).toEqual(expected);
+};
+
+const getValue = (label: string) =>
+  screen.getByLabelText<HTMLInputElement>(label).value;
+
+const getErrors = () =>
+  screen.queryAllByRole("listitem").map((item) => item.textContent);
+
+describe("field editors", () => {
+  afterEach(cleanup);
+  afterAll(unregisterDom);
+
+  describe("text", () => {
+    it("text typed into an empty field is stored as written", () =>
+      checkEdit(
+        { field: title },
+        (user) => user.type(screen.getByLabelText("Title"), "Launch"),
+        "Launch",
+      ));
+
+    it("cleared text becomes no value", () =>
+      checkEdit(
+        { field: title, value: "Launch" },
+        (user) => user.clear(screen.getByLabelText("Title")),
+        null,
+      ));
+
+    it("line breaks of a single-line field stay visible", () => {
+      renderField({ field: title, value: "First\nSecond" });
+      expect(getValue("Title")).toBe("First\nSecond");
+    });
+
+    it("query written as JSON is stored as a structured value", () =>
+      checkEdit(
+        { field: createField("Query", "query"), value: { limit: 1 } },
+        async (user) => {
+          await user.clear(screen.getByLabelText("Query"));
+          await user.paste('{ "filters": { "type": "Task" } }');
+        },
+        { filters: { type: "Task" } },
+      ));
+  });
+
+  describe("numbers", () => {
+    it("digits typed into an integer field are stored as a number", () =>
+      checkEdit(
+        { field: count },
+        (user) => user.type(screen.getByLabelText("Count"), "12"),
+        12,
+      ));
+
+    it("unfinished decimal that ends in a point keeps the point visible", async () => {
+      const { user, changes } = renderField({ field: ratio });
+      await user.type(screen.getByLabelText("Ratio"), "1.");
+      expect({ text: getValue("Ratio"), changes }).toEqual({
+        text: "1.",
+        changes: [1],
+      });
+    });
+
+    it("text that is not a number stays visible with an error", async () => {
+      const { user, changes } = renderField({ field: count });
+      await user.type(screen.getByLabelText("Count"), "12a");
+      expect({
+        text: getValue("Count"),
+        value: changes.at(-1),
+        errors: getErrors(),
+      }).toEqual({
+        text: "12a",
+        value: "12a",
+        errors: ['"12a" is not a whole number'],
+      });
+    });
+
+    it("integer too large to store exactly is refused and stays visible", async () => {
+      const { user } = renderField({ field: count });
+      await user.type(screen.getByLabelText("Count"), "9007199254740993");
+      expect({ text: getValue("Count"), errors: getErrors() }).toEqual({
+        text: "9007199254740993",
+        errors: ['"9007199254740993" is too large to store exactly'],
+      });
+    });
+  });
+
+  describe("dates", () => {
+    it("date that a date control cannot show appears as text", () => {
+      renderField({ field: createField("Due", "date"), value: "2024-02-30" });
+      const input = screen.getByLabelText<HTMLInputElement>("Due");
+      expect({ type: input.type, value: input.value }).toEqual({
+        type: "text",
+        value: "2024-02-30",
+      });
+    });
+
+    it("timestamp edited in a time zone ahead of UTC is stored in UTC", async () => {
+      const { TZ } = process.env;
+      process.env.TZ = "Europe/Warsaw";
+      const { user, changes } = renderField({
+        field: createField("Done", "datetime"),
+        value: "2024-01-15T10:30:00.000Z",
+      });
+      const shown = getValue("Done");
+      await user.clear(screen.getByLabelText("Done"));
+      await user.type(screen.getByLabelText("Done"), "2024-07-15T11:30");
+      process.env.TZ = TZ ?? "UTC";
+      expect({ shown, stored: changes.at(-1) }).toEqual({
+        shown: "2024-01-15T11:30",
+        stored: "2024-07-15T09:30:00.000Z",
+      });
+    });
+
+    it("timestamp with an impossible date appears as text", () => {
+      const value = "2024-02-30T10:00:00.000Z";
+      renderField({ field: createField("Done", "datetime"), value });
+      expect(getValue("Done")).toBe(value);
+    });
+  });
+
+  describe("choices", () => {
+    it("option picked by its name is stored by its key", () =>
+      checkEdit(
+        { field: status, value: "active" },
+        (user) => user.selectOptions(screen.getByLabelText("Status"), "Draft"),
+        "draft",
+      ));
+
+    it("'No' is stored as false, not as no value", () =>
+      checkEdit(
+        { field: createField("Public", "boolean") },
+        (user) => user.selectOptions(screen.getByLabelText("Public"), "No"),
+        false,
+      ));
+
+    it("only the options that the type allows are offered", () => {
+      renderField({ field: status, attrs: { only: ["active"] } });
+      const options = screen.getAllByRole("option");
+      expect(options.map((it) => it.textContent)).toEqual([
+        "Not set",
+        "active",
+      ]);
+    });
+
+    it("stored value outside the options of the field stays selected", () => {
+      renderField({ field: status, value: "archived" });
+      expect(getValue("Status")).toBe("archived");
+    });
+  });
+
+  describe("relations", () => {
+    it("record found by title is linked by its uid", () =>
+      checkEdit(
+        { field: owner, search: mockSearch },
+        async (user) => {
+          await user.type(screen.getByLabelText("Owner"), "ben");
+          await screen.findByRole("option", { name: /Ben Clarke/ });
+          await user.keyboard("{Enter}");
+        },
+        "0bbbbbbbbbb",
+      ));
+
+    it("relation limited to people does not offer projects", async () => {
+      const { user } = renderField({ field: owner, search: mockSearch });
+      await user.click(screen.getByLabelText("Owner"));
+      const options = await screen.findAllByRole("option");
+      expect(options.map((it) => it.textContent)).toEqual([
+        "Anna NowakPerson",
+        "Ben ClarkePerson",
+      ]);
+    });
+
+    it("record linked by its key is shown by its title", async () => {
+      renderField({ field: owner, value: "anna", search: mockSearch });
+      expect(await screen.findByDisplayValue("Anna Nowak")).toBeDefined();
+    });
+
+    it("abandoned search keeps the linked record", async () => {
+      const { user, changes } = renderField({
+        field: owner,
+        value: "anna",
+        search: mockSearch,
+      });
+      await screen.findByDisplayValue("Anna Nowak");
+      await user.type(screen.getByLabelText("Owner"), "ben");
+      await user.keyboard("{Escape}");
+      expect({ text: getValue("Owner"), changes }).toEqual({
+        text: "Anna Nowak",
+        changes: [],
+      });
+    });
+
+    it("picking the linked record again keeps its attributes", async () => {
+      const { user, changes } = renderField({
+        field: owner,
+        value: ["anna", { role: "lead" }],
+        search: mockSearch,
+      });
+      await screen.findByDisplayValue("Anna Nowak");
+      await user.click(screen.getByLabelText("Owner"));
+      await user.click(await screen.findByRole("option", { name: /Anna/ }));
+      expect(changes).toEqual([]);
+    });
+
+    it("Enter without a search keeps the linked record", async () => {
+      const { user, changes } = renderField({
+        field: owner,
+        value: "ben",
+        search: mockSearch,
+      });
+      await user.click(screen.getByLabelText("Owner"));
+      await screen.findAllByRole("option");
+      await user.keyboard("{Enter}");
+      expect(changes).toEqual([]);
+    });
+
+    it("failed search tells the reason", async () => {
+      const { user } = renderField({ field: owner, search: mockFailedSearch });
+      await user.click(screen.getByLabelText("Owner"));
+      expect(
+        await screen.findByText("Search failed: The server does not respond"),
+      ).toBeDefined();
+    });
+
+    it("reference is typed when the host has no search", () =>
+      checkEdit(
+        { field: owner },
+        (user) => user.type(screen.getByLabelText("Owner"), "anna"),
+        "anna",
+      ));
+  });
+
+  describe("several values", () => {
+    it("added row receives the typing and joins the value once filled", async () => {
+      const { user, changes } = renderField({ field: tags, value: ["web"] });
+      await user.click(screen.getByRole("button", { name: "Add: Tags" }));
+      const beforeTyping = [...changes];
+      await user.keyboard("ui");
+      expect({ beforeTyping, value: changes.at(-1) }).toEqual({
+        beforeTyping: [],
+        value: ["web", "ui"],
+      });
+    });
+
+    it("moved value changes the order", () =>
+      checkEdit(
+        { field: tags, value: ["a", "b", "c"] },
+        (user) =>
+          user.click(screen.getByRole("button", { name: "Move up: Tags 3" })),
+        ["a", "c", "b"],
+      ));
+
+    it("move past the end does not take the focus later", () =>
+      checkEdit(
+        { field: tags, value: ["a", "b"] },
+        async (user) => {
+          await user.click(
+            screen.getByRole("button", { name: "Move up: Tags 1" }),
+          );
+          await user.type(screen.getByLabelText("Tags 2"), "xyz");
+        },
+        ["a", "bxyz"],
+      ));
+
+    it("added row does not change an empty list", async () => {
+      const { user, changes } = renderField({ field: tags, value: [] });
+      await user.click(screen.getByRole("button", { name: "Add: Tags" }));
+      expect(changes).toEqual([]);
+    });
+
+    it("same invalid number in two rows is reported once", () => {
+      renderField({
+        field: { ...count, allowMultiple: true },
+        value: ["2x", "2x"],
+      });
+      expect(getErrors()).toEqual(['"2x" is not a whole number']);
+    });
+
+    it("removing the only value of a list leaves no value", () =>
+      checkEdit(
+        { field: tags, value: ["web"] },
+        (user) =>
+          user.click(screen.getByRole("button", { name: "Remove: Tags 1" })),
+        null,
+      ));
+
+    it("each value uses the editor of the data type", () =>
+      checkEdit(
+        { field: { ...count, allowMultiple: true }, value: [1, 2] },
+        (user) => user.type(screen.getByLabelText("Count 2"), "0"),
+        [1, 20],
+      ));
+  });
+
+  it("read-only field offers no way to change the value", () => {
+    renderField({ field: tags, value: ["web"], readOnly: true });
+    expect({
+      buttons: screen.queryAllByRole("button"),
+      isReadOnly: screen.getByLabelText<HTMLInputElement>("Tags 1").readOnly,
+    }).toEqual({ buttons: [], isReadOnly: true });
+  });
+
+  it("ids are read-only, also as a list", () => {
+    renderField({
+      field: createField("Ids", "uid", { allowMultiple: true }),
+      value: ["0aaaaaaaaaa"],
+    });
+    expect(screen.queryAllByRole("button")).toEqual([]);
+  });
+
+  it("missing required value is described on its control", () => {
+    renderField({ field: title, attrs: { required: true } });
+    const errorsId = screen
+      .getByRole("textbox")
+      .getAttribute("aria-describedby");
+    const errors = document.getElementById(errorsId!)!;
+    expect(within(errors).getByText("A value is required")).toBeDefined();
+  });
+
+  it("option picked in a custom editor from the host is stored", () => {
+    const StatusButtons = (props: FieldEditorProps) => {
+      const { choices, select } = useChoiceEditor(props);
+      return choices.map(({ key, name }) => (
+        <button key={key} onClick={() => select(key)}>
+          {name}
+        </button>
+      ));
+    };
+    return checkEdit(
+      { field: status, editors: { option: StatusButtons } },
+      (user) => user.click(screen.getByRole("button", { name: "Draft" })),
+      "draft",
+    );
+  });
+});
