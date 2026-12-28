@@ -37,6 +37,7 @@ import {
   TransactionEditor,
   type TransactionEditorProps,
   type TransactionProposal,
+  type UnsavedChanges,
   useTransactionEditor,
 } from "./index.ts";
 
@@ -310,6 +311,90 @@ describe("transaction editor", () => {
     await user.click(save());
     const errors = await screen.findAllByText("Another record has this key");
     expect([errors.length, await countTransactions()]).toEqual([2, 0]);
+  });
+
+  describe("unsaved changes", () => {
+    const setupReports = async (
+      proposal: TransactionProposal,
+      transact?: DataSource["transact"],
+    ) => {
+      const kg = openKnowledgeGraph(getTestDatabase());
+      throwIfError(await kg.update(mockTransactionInitInput));
+      const source = createSource(kg);
+      const reports: (UnsavedChanges | null)[] = [];
+      const { unmount } = render(
+        <TransactionEditor
+          dataSource={{ ...source, transact: transact ?? source.transact }}
+          proposal={proposal}
+          onUnsavedChange={(unsaved) => reports.push(unsaved)}
+        />,
+      );
+      await screen.findByRole("form", { name: "Changes" });
+      return { user: userEvent.setup(), reports, unmount };
+    };
+    const task = { records: [{ $ref: mockTask1Key }] };
+
+    it("text typed and deleted again leaves nothing to lose", async () => {
+      const { user, reports } = await setupReports(task);
+      await user.type(getInput("Title"), "ab");
+      await user.keyboard("{Backspace}{Backspace}");
+      expect(reports).toEqual(["edited", null]);
+    });
+
+    it("proposal and new record that nobody touched are not reported", async () => {
+      const { reports } = await setupReports({
+        message: "Plan",
+        records: [
+          { $ref: mockTask1Key, title: "Proposed" },
+          { type: "Task", title: "New" },
+        ],
+      });
+      expect(reports).toEqual([]);
+    });
+
+    it("discarding a record of a proposal counts as an edit", async () => {
+      const { user, reports } = await setupReports({
+        records: [
+          { $ref: mockTask1Key, title: "Proposed" },
+          { type: "Task", title: "New" },
+        ],
+      });
+      await user.click(
+        screen.getByRole("button", { name: "Discard: New Task: New" }),
+      );
+      expect(reports).toEqual(["edited"]);
+    });
+
+    it("save is unconfirmed until its answer arrives", async () => {
+      const { promise, resolve } =
+        Promise.withResolvers<Awaited<ReturnType<DataSource["transact"]>>>();
+      const { user, reports } = await setupReports(task, () => promise);
+      await user.type(getInput("Title"), "!");
+      await user.click(save());
+      const beforeAnswer = [...reports];
+      resolve(ok({ warnings: [] }));
+      await screen.findByText("Saved");
+      expect({ beforeAnswer, afterAnswer: reports.at(-1) }).toEqual({
+        beforeAnswer: ["edited", "unconfirmed"],
+        afterAnswer: null,
+      });
+    });
+
+    it("editor closed during a save reports nothing to lose and ignores the later failure", async () => {
+      const { promise, resolve } =
+        Promise.withResolvers<Awaited<ReturnType<DataSource["transact"]>>>();
+      const { user, reports, unmount } = await setupReports(
+        task,
+        () => promise,
+      );
+      await user.type(getInput("Title"), "!");
+      await user.click(save());
+      unmount();
+      resolve(fail("connection-failed", "No connection"));
+      await promise;
+      await new Promise((done) => setTimeout(done, 20));
+      expect(reports).toEqual(["edited", "unconfirmed", null]);
+    });
   });
 
   it("changes and saves made in one event are all kept and saved once", async () => {

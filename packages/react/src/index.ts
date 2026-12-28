@@ -83,5 +83,6 @@ export {
   type TransactionEditorState,
   type TransactionRecord,
   type TransactionStatus,
+  type UnsavedChanges,
   useTransactionEditor,
 } from "./transaction-editor.tsx";

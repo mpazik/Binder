@@ -67,7 +67,9 @@ const renderTypeList = (types) => {
     )
     .join("");
   el.querySelectorAll(".type-item").forEach((item) =>
-    item.addEventListener("click", () => selectType(item.dataset.type)),
+    item.addEventListener("click", async () => {
+      if (await canCloseEditor()) await selectType(item.dataset.type);
+    }),
   );
 };
 
@@ -239,7 +241,9 @@ const renderRecordList = (items) => {
     })
     .join("");
   el.querySelectorAll(".record-item").forEach((item) =>
-    item.addEventListener("click", () => openByRef(item.dataset.uid)),
+    item.addEventListener("click", async () => {
+      if (await canCloseEditor()) await openByRef(item.dataset.uid);
+    }),
   );
 };
 
@@ -251,11 +255,19 @@ const setHeader = (text) => {
   document.getElementById("detail-header").textContent = text;
 };
 
-const editor = mountRecordEditor(
-  document.getElementById("detail-content"),
-  async (uid, hasWarnings) => {
+let unsaved = null;
+
+const editor = mountRecordEditor(document.getElementById("detail-content"), {
+  onUnsavedChange: (next) => {
+    unsaved = next;
+  },
+  onSaved: async (uid, { hasWarnings, isClosed }) => {
     records = await fetchRecords(activeType);
     renderFilterBar();
+    if (isClosed) {
+      refreshList();
+      return;
+    }
     if (hasWarnings) {
       // The saved editor shows the warnings. A new one would remove them.
       activeUid = uid;
@@ -267,7 +279,48 @@ const editor = mountRecordEditor(
     // The pressed save button disappears with the saved editor.
     document.getElementById("detail-status").focus();
   },
-);
+});
+
+const leaveDialog = document.getElementById("leave-dialog");
+const leaveDialogTexts = {
+  edited: {
+    title: "Discard your changes?",
+    text: "The changes to this record are not saved.",
+    stay: "Keep editing",
+    leave: "Discard",
+  },
+  unconfirmed: {
+    title: "Leave before the save is confirmed?",
+    text: "The server has not answered yet, so it is not known if your changes were saved. If you leave, you cannot try again.",
+    stay: "Stay",
+    leave: "Leave",
+  },
+};
+
+const canCloseEditor = async () => {
+  if (!unsaved) return true;
+  const { title, text, stay, leave } = leaveDialogTexts[unsaved];
+  document.getElementById("leave-title").textContent = title;
+  document.getElementById("leave-text").textContent = text;
+  document.getElementById("stay").textContent = stay;
+  document.getElementById("leave").textContent = leave;
+  // Escape closes the dialog without a new value.
+  leaveDialog.returnValue = "stay";
+  leaveDialog.showModal();
+  await new Promise((resolve) => {
+    leaveDialog.onclose = () => {
+      // The event of an earlier question can arrive while this one is open.
+      if (!leaveDialog.open) resolve();
+    };
+  });
+  if (leaveDialog.returnValue !== "leave") return false;
+  unsaved = null;
+  return true;
+};
+
+window.addEventListener("beforeunload", (event) => {
+  if (unsaved) event.preventDefault();
+});
 
 const closeDetail = (message) => {
   activeUid = null;
@@ -276,15 +329,17 @@ const closeDetail = (message) => {
   editor.clear();
 };
 
-document.getElementById("detail-content").addEventListener("click", (event) => {
+const detailContent = document.getElementById("detail-content");
+detailContent.addEventListener("click", async (event) => {
   const link = event.target.closest('a[href^="/records/"]');
   const opensNewTab = event.metaKey || event.ctrlKey || event.shiftKey;
   if (!link || opensNewTab) return;
   event.preventDefault();
-  openByRef(getRefFromPath(link.pathname));
+  if (await canCloseEditor()) await openByRef(getRefFromPath(link.pathname));
 });
 
-document.getElementById("new-record").addEventListener("click", () => {
+document.getElementById("new-record").addEventListener("click", async () => {
+  if (!(await canCloseEditor())) return;
   activeUid = null;
   refreshList();
   setHeader("");
@@ -297,9 +352,14 @@ const getRefFromPath = (path) => {
   return m ? decodeURIComponent(m[1]) : null;
 };
 
+let historyIndex = history.state?.index ?? 0;
+history.replaceState({ index: historyIndex }, "");
+
 const pushUrl = (ref) => {
   const url = "/records/" + encodeURIComponent(ref);
-  if (location.pathname !== url) history.pushState(null, "", url);
+  if (location.pathname === url) return;
+  historyIndex += 1;
+  history.pushState({ index: historyIndex }, "", url);
 };
 
 const openByRef = async (ref) => {
@@ -320,9 +380,31 @@ const openByRef = async (ref) => {
   editor.showStored(record.uid);
 };
 
-window.addEventListener("popstate", () => {
+let finishReturn = null;
+
+const returnInHistory = (steps) =>
+  new Promise((resolve) => {
+    finishReturn = resolve;
+    history.go(steps);
+  });
+
+window.addEventListener("popstate", async (event) => {
+  if (finishReturn) {
+    finishReturn();
+    finishReturn = null;
+    return;
+  }
+  const index = event.state?.index ?? 0;
   const ref = getRefFromPath(location.pathname);
-  if (ref) openByRef(ref);
+  if (!ref || !unsaved) {
+    historyIndex = index;
+    if (ref) await openByRef(ref);
+    return;
+  }
+  // The browser changes the address before it sends this event.
+  const steps = index - historyIndex;
+  await returnInHistory(-steps);
+  if (!leaveDialog.open && (await canCloseEditor())) history.go(steps);
 });
 
 const loadType = async (type) => {

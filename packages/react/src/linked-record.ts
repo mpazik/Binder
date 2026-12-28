@@ -7,6 +7,7 @@ import {
   resolveEntityRefType,
 } from "@binder/repo/model";
 import type { RecordSearch } from "./editor.ts";
+import { useLatest } from "./use-latest.ts";
 
 export type RelationMatch = { ref: string; label: string; type?: string };
 
@@ -15,16 +16,6 @@ export const toMatch = (record: Fieldset): RelationMatch => ({
   label: String(record.title ?? record.name ?? record.key ?? record.uid),
   type: typeof record.type === "string" ? record.type : undefined,
 });
-
-// Hosts may pass a new function on every render. Only a changed reference
-// starts a search.
-const useLatest = <T>(value: T) => {
-  const latest = useRef(value);
-  useEffect(() => {
-    latest.current = value;
-  });
-  return latest;
-};
 
 export const useLinkedRecords = (
   refs: readonly string[],

@@ -196,7 +196,8 @@ body {
   border-color: var(--accent);
 }
 
-#new-record {
+#new-record,
+#leave-actions button {
   background: transparent;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -206,11 +207,13 @@ body {
   cursor: pointer;
 }
 
-#new-record:hover {
+#new-record:hover,
+#leave-actions button:hover {
   background: var(--surface);
 }
 
-#new-record:focus-visible {
+#new-record:focus-visible,
+#leave-actions button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -218,6 +221,48 @@ body {
 #new-record:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+#leave-dialog {
+  margin: auto;
+  width: min(400px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+#leave-dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+#leave-title {
+  font-size: 15px;
+}
+
+#leave-text {
+  margin: 6px 0 18px;
+  color: var(--muted);
+}
+
+#leave-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+#leave-actions button {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+#leave-actions button:hover {
+  background: var(--border);
+}
+
+#leave-actions #leave {
+  color: var(--error);
 }
 
 #record-list {

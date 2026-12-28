@@ -1,5 +1,9 @@
 import { createRoot } from "react-dom/client";
-import { createHttpDataSource, TransactionEditor } from "@binder.do/react";
+import {
+  createHttpDataSource,
+  TransactionEditor,
+  type UnsavedChanges,
+} from "@binder.do/react";
 import { createUid, type FieldChangesetInput } from "@binder/repo/model";
 
 const dataSource = createHttpDataSource();
@@ -7,23 +11,40 @@ const dataSource = createHttpDataSource();
 const getRecordHref = (uidOrKey: string): string =>
   `/records/${encodeURIComponent(uidOrKey)}`;
 
+type RecordEditorOptions = {
+  onSaved: (
+    uid: string,
+    result: { hasWarnings: boolean; isClosed: boolean },
+  ) => void;
+  onUnsavedChange: (unsaved: UnsavedChanges | null) => void;
+};
+
 export const mountRecordEditor = (
   container: HTMLElement,
-  onSaved: (uid: string, hasWarnings: boolean) => void,
+  { onSaved, onUnsavedChange }: RecordEditorOptions,
 ) => {
   const root = createRoot(container);
-  let editorCount = 0;
+  let openedId = 0;
 
-  const show = (uid: string, record: FieldChangesetInput) =>
+  const show = (uid: string, record: FieldChangesetInput) => {
+    openedId += 1;
+    const id = openedId;
     root.render(
       <TransactionEditor
-        key={editorCount++}
+        key={id}
         dataSource={dataSource}
         proposal={{ records: [record] }}
         getRecordHref={getRecordHref}
-        onSaved={({ warnings }) => onSaved(uid, warnings.length > 0)}
+        onSaved={({ warnings }) =>
+          onSaved(uid, {
+            hasWarnings: warnings.length > 0,
+            isClosed: id !== openedId,
+          })
+        }
+        onUnsavedChange={onUnsavedChange}
       />,
     );
+  };
 
   return {
     showStored: (uid: string) => show(uid, { $ref: uid }),
@@ -31,6 +52,9 @@ export const mountRecordEditor = (
       const uid = createUid();
       show(uid, { type, uid });
     },
-    clear: () => root.render(null),
+    clear: () => {
+      openedId += 1;
+      root.render(null);
+    },
   };
 };

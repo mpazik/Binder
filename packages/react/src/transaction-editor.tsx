@@ -8,6 +8,7 @@ import {
 import {
   type ErrorObject,
   fail,
+  isEqual,
   isErr,
   ok,
   type ResultAsync,
@@ -49,6 +50,7 @@ import {
   saveTransaction,
 } from "./save-transaction.ts";
 import { TransactionRecordEditor } from "./transaction-record-editor.tsx";
+import { useLatest } from "./use-latest.ts";
 
 export type TransactionRecord = {
   id: number;
@@ -218,17 +220,63 @@ const withoutKeys = (errors: FieldErrors, keys: FieldKey[]): FieldErrors =>
     Object.entries(errors).filter(([key]) => !keys.includes(key)),
   );
 
+const getContent = ({ schema, records, message }: LoadedTransaction) => ({
+  inputs: records.map(({ draft }) => draftToInput(schema, draft)),
+  message,
+});
+
+/** After `unconfirmed`, only this editor can find out if the save arrived. */
+export type UnsavedChanges = "edited" | "unconfirmed";
+
+const getUnsavedChanges = (
+  state: TransactionState,
+  loadedContent: unknown,
+): UnsavedChanges | null => {
+  if (state.status === "saving" || state.status === "unconfirmed")
+    return "unconfirmed";
+  return state.status === "editing" &&
+    !isEqual(getContent(state), loadedContent)
+    ? "edited"
+    : null;
+};
+
 export type TransactionEditorOptions = {
   dataSource: DataSource;
   /** The initial changes. To load another proposal, change the React key. */
   proposal: TransactionProposal;
   onSaved?: (saved: SavedTransaction) => void;
+  /** Receives `null` when nothing is lost, also when the editor closes. */
+  onUnsavedChange?: (unsaved: UnsavedChanges | null) => void;
+};
+
+const useReportUnsaved = (
+  onUnsavedChange: TransactionEditorOptions["onUnsavedChange"],
+) => {
+  const latestCallback = useLatest(onUnsavedChange);
+  const reported = useRef<UnsavedChanges | null>(null);
+  const isClosed = useRef(false);
+  const report = (unsaved: UnsavedChanges | null) => {
+    // A save can end after the host has opened another editor.
+    if (isClosed.current || unsaved === reported.current) return;
+    reported.current = unsaved;
+    latestCallback.current?.(unsaved);
+  };
+  const latestReport = useLatest(report);
+  useEffect(() => {
+    isClosed.current = false;
+    return () => {
+      latestReport.current(null);
+      isClosed.current = true;
+    };
+  }, [latestReport]);
+  return report;
 };
 
 export const useTransactionEditor = ({
   dataSource,
   proposal,
   onSaved,
+  onUnsavedChange,
 }: TransactionEditorOptions): TransactionEditorState => {
   const [state, setRenderedState] = useState<TransactionState>({
     status: "loading",
@@ -237,9 +285,12 @@ export const useTransactionEditor = ({
   // Several calls can come before the next render. Each one must see the
   // result of the previous call, or a save could run twice.
   const latest = useRef(state);
+  const loadedContent = useRef<unknown>(null);
+  const reportUnsaved = useReportUnsaved(onUnsavedChange);
   const setState = (next: TransactionState) => {
     latest.current = next;
     setRenderedState(next);
+    reportUnsaved(getUnsavedChanges(next, loadedContent.current));
   };
 
   // Loads once. A host that passes new objects on every render must not reset
@@ -251,6 +302,7 @@ export const useTransactionEditor = ({
       initial.current.proposal,
     ).then((result) => {
       if (!isCurrent) return;
+      if (!isErr(result)) loadedContent.current = getContent(result.data);
       setState(
         isErr(result) ? { status: "failed", error: result.error } : result.data,
       );

@@ -36,6 +36,7 @@ import "@binder.do/react/styles.css";
 - Before a save, the editor reads the stored records again. If someone changed the same field, or a new record has a key that is in use, it saves nothing and marks the field. When any transaction arrives between this check and the save, the editor checks again.
 - When the answer to a save is lost, the editor sends the same transaction again. It is saved at most once. If the server still does not answer, the records stay locked until the user presses Try again.
 - After a save, the editor shows `warnings`, such as a file that could not be written. `onSaved` receives them too. Keep the editor open when there are any, or show them yourself.
+- `onUnsavedChange` tells you what the user would lose if you close the editor. It receives `edited` after a change, `unconfirmed` while the answer to a save is missing, and `null` when nothing is lost. An untouched proposal and changes that the user has undone count as nothing. Ask the user before you close an editor with unsaved changes.
 - An invalid proposal does not open. The editor shows the reason.
 - A proposed change to a list must name a linked record as it is stored. For a `KnowledgeGraph`, that is the UID.
 
