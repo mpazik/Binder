@@ -1,7 +1,7 @@
 import type { CommandModule } from "yargs";
 import { isErr, tryCatch } from "@binder/utils";
 import { loadWorkspaceConfig } from "@binder/repo/local";
-import { findBinderRoot } from "../config.ts";
+import { BINDER_DIR, findBinderRoot } from "../config.ts";
 
 // Loads yargs commands from user plugins declared in the workspace config.
 // Runs at CLI parse time (before logging exists) so help output shows plugin
@@ -17,7 +17,9 @@ export const loadWorkspacePluginCommands = async (): Promise<
   }
   if (!rootResult.data) return [];
 
-  const cfgResult = await loadWorkspaceConfig(rootResult.data);
+  const cfgResult = await loadWorkspaceConfig(rootResult.data, {
+    binderDir: BINDER_DIR,
+  });
   if (isErr(cfgResult)) {
     console.warn(`[plugins] config load failed: ${cfgResult.error}`);
     return [];

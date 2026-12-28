@@ -70,11 +70,6 @@ hooks:
     command: echo "${name} $(pwd) $BINDER_WORKSPACE" >> '${hookLog}'
 `;
     await appendFile(join(root, binderDir, "config.yaml"), config);
-    // The CLI run from source reads plugin commands from `.binder` only.
-    if (binderDir !== ".binder") {
-      await mkdir(join(root, ".binder"));
-      await writeFile(join(root, ".binder", "config.yaml"), config);
-    }
     return root;
   };
 
