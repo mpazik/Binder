@@ -8,6 +8,7 @@ import {
 import type { FieldEditorProps } from "./editor.ts";
 import { ListEditor } from "./list-editor.tsx";
 import { RelationEditor } from "./relation-editor.tsx";
+import { isTagField, TagEditor } from "./tag-editor.tsx";
 import { TextEditor } from "./text-editor.tsx";
 
 export type FieldEditors = Partial<
@@ -58,6 +59,8 @@ export const FieldEditor = ({
   if (!allowMultiple) return <Editor key={key} {...editorProps} />;
   if (Editor === ChoiceEditor && fitsCheckboxes(props.field, props.attrs))
     return <MultiChoiceEditor key={key} {...editorProps} />;
+  if (Editor === TextEditor && isTagField(props.field))
+    return <TagEditor key={key} {...editorProps} />;
   return <ListEditor key={key} {...editorProps} item={Editor} />;
 };
 

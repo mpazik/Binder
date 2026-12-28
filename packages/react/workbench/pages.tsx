@@ -50,6 +50,10 @@ const owner = createField("Owner", "relation", {
   range: ["Person" as NonNullable<FieldDef["range"]>[number]],
 });
 const query = createField("Query", "query");
+const steps = createField("Steps", "plaintext");
+const tag = createField("Tags", "plaintext", {
+  plaintextFormat: "identifier",
+});
 const anna = String(mockRecords[0]!.uid);
 const ben = String(mockRecords[1]!.uid);
 const many = (field: FieldDef): FieldDef => ({ ...field, allowMultiple: true });
@@ -197,17 +201,20 @@ const StructuredPage = () => (
 const SeveralValuesPage = () => (
   <>
     <Case title="Text list" mobile>
-      <Example field={many(createField("Tags", "plaintext"))} />
+      <Example field={many(steps)} />
+      <Example field={many(steps)} value={["Write the copy", "Publish"]} />
       <Example
-        field={many(createField("Tags", "plaintext"))}
-        value={["website", "launch"]}
-      />
-      <Example
-        field={many(createField("Tags", "plaintext"))}
-        value={["website", "launch"]}
+        field={many(steps)}
+        value={["Write the copy", "Publish"]}
         readOnly
       />
-      <Example field={many(createField("Tags", "plaintext"))} readOnly />
+      <Example field={many(steps)} readOnly />
+    </Case>
+    <Case title="Tags" mobile dark>
+      <Example field={many(tag)} />
+      <Example field={many(tag)} value={["website", "launch", "design"]} />
+      <Example field={many(tag)} value={["website", "new site"]} />
+      <Example field={many(tag)} value={["website", "launch"]} readOnly />
     </Case>
     <Case title="Options">
       <Example field={many(status)} value={["active", "archived"]} />

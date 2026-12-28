@@ -148,6 +148,26 @@ textarea[data-slot="text-input"] {
   @apply h-9 rounded-md bg-accent px-4 text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-disabled:opacity-50;
 }
 
+[data-slot="tags"] {
+  @apply flex min-h-9 flex-wrap items-center gap-1.5;
+}
+
+[data-slot="tag"] {
+  @apply inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5;
+
+  &[data-invalid] {
+    @apply border-danger;
+  }
+}
+
+[data-slot="tag-remove"] {
+  @apply -mr-1 size-5 rounded text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-accent;
+}
+
+[data-slot="tag-input"] {
+  @apply h-7 w-28 min-w-0 flex-1 rounded-md border border-line bg-page px-2 focus-visible:outline-2 focus-visible:outline-accent;
+}
+
 [data-slot="list"] {
   @apply flex flex-col items-start gap-2;
 }

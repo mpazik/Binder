@@ -369,6 +369,68 @@ describe("field editors", () => {
       ));
   });
 
+  describe("tags", () => {
+    const labels = { ...tags, plaintextFormat: "identifier" } as FieldDef;
+    const input = () => screen.getByLabelText<HTMLInputElement>("Tags");
+
+    it("typed tag joins the others on Enter and empties the input", async () => {
+      const { user, changes } = renderField({ field: labels, value: ["web"] });
+      await user.type(input(), "ui{Enter}");
+      expect({
+        value: changes.at(-1),
+        text: input().value,
+        chip: screen.queryByText("ui") !== null,
+      }).toEqual({ value: ["web", "ui"], text: "", chip: true });
+    });
+
+    it("tag is part of the value before Enter", () =>
+      checkEdit(
+        { field: labels, value: ["web"] },
+        (user) => user.type(input(), "ui"),
+        ["web", "ui"],
+      ));
+
+    it("pasted list becomes one tag per value without repeats", () =>
+      checkEdit(
+        { field: labels, value: ["web"] },
+        async (user) => {
+          await user.click(input());
+          await user.paste("ui, web, , launch");
+          await user.keyboard("{Enter}");
+        },
+        ["web", "ui", "launch"],
+      ));
+
+    it("removing the last tag leaves no value and returns to the input", async () => {
+      const { user, changes } = renderField({ field: labels, value: ["web"] });
+      await user.click(screen.getByRole("button", { name: "Remove: web" }));
+      expect({
+        changes,
+        isFocused: document.activeElement === input(),
+      }).toEqual({ changes: [null], isFocused: true });
+    });
+
+    it("text that is not an identifier stays visible with an error", async () => {
+      const { user, changes } = renderField({ field: labels });
+      await user.type(input(), "new site{Enter}");
+      expect({ value: changes.at(-1), errorCount: getErrors().length }).toEqual(
+        {
+          value: ["new site"],
+          errorCount: 1,
+        },
+      );
+    });
+
+    it("editor from the host edits each value instead", () => {
+      renderField({
+        field: labels,
+        value: ["web", "ui"],
+        editors: { plaintext: ({ value }) => <b>{String(value)}!</b> },
+      });
+      expect(screen.getByText("ui!")).toBeDefined();
+    });
+  });
+
   it("read-only field offers no way to change the value", () => {
     renderField({ field: tags, value: ["web"], readOnly: true });
     expect({

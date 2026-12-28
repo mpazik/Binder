@@ -35,6 +35,7 @@ export {
   type ListRow,
   useListEditor,
 } from "./list-editor.tsx";
+export { TagEditor, type TagEditorState, useTagEditor } from "./tag-editor.tsx";
 export { validateField } from "./validate-field.ts";
 export type { DataSource, TransactionProposal } from "./data-source.ts";
 export {

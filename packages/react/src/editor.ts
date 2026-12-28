@@ -31,6 +31,13 @@ export type FieldEditorProps = {
   "aria-describedby"?: string;
 };
 
+export const getItems = (
+  value: FieldValue | undefined,
+): readonly FieldValue[] => {
+  if (value === null || value === undefined) return [];
+  return Array.isArray(value) ? value : [value];
+};
+
 type LabelProps = Pick<
   FieldEditorProps,
   "id" | "aria-label" | "aria-labelledby" | "aria-describedby"

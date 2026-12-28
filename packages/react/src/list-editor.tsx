@@ -5,7 +5,7 @@ import {
   useRef,
 } from "react";
 import type { FieldValue } from "@binder/repo/model";
-import { type FieldEditorProps, getLabelProps } from "./editor.ts";
+import { type FieldEditorProps, getItems, getLabelProps } from "./editor.ts";
 import { validateField } from "./validate-field.ts";
 import { useView } from "./view.ts";
 
@@ -19,14 +19,8 @@ export type ListEditorState = {
   move: (from: number, to: number) => void;
 };
 
-const toRows = (value: FieldValue): ListRow[] => {
-  const items: readonly FieldValue[] = Array.isArray(value)
-    ? value
-    : value === null
-      ? []
-      : [value];
-  return items.map((item, id) => ({ id, value: item }));
-};
+const toRows = (value: FieldValue): ListRow[] =>
+  getItems(value).map((item, id) => ({ id, value: item }));
 
 const fromRows = (rows: ListRow[]): FieldValue => {
   const values = rows.map(({ value }) => value).filter((it) => it !== null);

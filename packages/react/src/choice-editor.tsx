@@ -2,13 +2,13 @@ import type { ReactElement } from "react";
 import {
   type FieldAttrDef,
   type FieldDef,
-  type FieldValue,
   getOptionDefsForFieldRef,
   type OptionDef,
 } from "@binder/repo/model";
 import {
   type FieldEditorProps,
   getControlProps,
+  getItems,
   getLabelProps,
 } from "./editor.ts";
 
@@ -109,13 +109,8 @@ export type MultiChoiceEditorState = {
 export const useMultiChoiceEditor = (
   props: FieldEditorProps,
 ): MultiChoiceEditorState => {
-  const { value = null, onChange } = props;
-  const items: readonly FieldValue[] = Array.isArray(value)
-    ? value
-    : value === null
-      ? []
-      : [value];
-  const selected = items.map(String);
+  const { value, onChange } = props;
+  const selected = getItems(value).map(String);
   return {
     choices: getChoices(props, selected),
     selected,
