@@ -15,7 +15,7 @@ import {
   type ResultAsync,
 } from "@binder/utils";
 
-type ReferenceMap = Map<string, { uid: string; key: string }>;
+type ReferenceMap = Map<string, { uid: string; key: string | null }>;
 
 type TransformMode = "normalized" | "formatted";
 
@@ -60,9 +60,9 @@ const addToReferenceMap = (
 ): void => {
   for (const entity of entities) {
     const uid = entity.uid as string;
-    const key = entity.key as string;
+    const key = (entity.key ?? null) as string | null;
     map.set(uid, { uid, key });
-    map.set(key, { uid, key });
+    if (key !== null) map.set(key, { uid, key });
   }
 };
 
@@ -114,7 +114,7 @@ const resolveRef = (
 ): string => {
   const ref = refMap.get(value);
   if (!ref) return value;
-  return mode === "normalized" ? ref.uid : ref.key;
+  return mode === "normalized" ? ref.uid : (ref.key ?? ref.uid);
 };
 
 const transformValue = (

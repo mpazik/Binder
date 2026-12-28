@@ -1,17 +1,25 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { throwIfError } from "@binder/utils";
 import "@binder/utils/tests";
-import { type FieldsetNested, type KnowledgeGraph } from "@binder/repo";
 import {
+  changesetInputForNewEntity,
+  type FieldsetNested,
+  type KnowledgeGraph,
+} from "@binder/repo";
+import {
+  mockAssignedToField,
   mockRecordSchema,
   mockProjectField,
   mockProjectKey,
   mockProjectRecord,
   mockProjectUid,
+  mockRelatedToFieldKey,
   mockTask2Record,
   mockTask3Record,
   mockTasksField,
   mockTransactionInitInput,
+  mockUserRecord,
+  mockUserUid,
 } from "@binder/repo/mocks";
 import { createMockRuntimeContextWithDb } from "../runtime.mock";
 import { mockDocumentTransactionInput } from "../document/document.mock";
@@ -132,6 +140,22 @@ describe("reference", () => {
       await check(
         { title: "Test Task", [mockProjectField.key]: mockProjectKey },
         { title: "Test Task", [mockProjectField.key]: mockProjectKey },
+      );
+    });
+
+    it("keeps the uid of a record without a key", async () => {
+      const userRecord = changesetInputForNewEntity(mockUserRecord);
+      throwIfError(await kg.update({ author: "test", records: [userRecord] }));
+
+      await check(
+        {
+          [mockAssignedToField.key]: mockUserUid,
+          [mockRelatedToFieldKey]: [mockUserUid],
+        },
+        {
+          [mockAssignedToField.key]: mockUserUid,
+          [mockRelatedToFieldKey]: [mockUserUid],
+        },
       );
     });
 

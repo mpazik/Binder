@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { stringify } from "yaml";
+import { parse, stringify } from "yaml";
 import {
   mockProjectKey,
   mockProjectRecord,
@@ -9,6 +9,7 @@ import {
   mockProjectTypeKey,
   mockTask1Key,
   mockTask1Record,
+  mockTask2Key,
   mockTaskTypeKey,
 } from "@binder/repo/mocks";
 import {
@@ -427,6 +428,86 @@ describe("Doc Sync — relation projection creates entity with only constraint",
         });
       },
     );
+  });
+});
+
+describe("Doc Sync — links to records without a key", () => {
+  let dir: string;
+  const { check } = createRunHelpers(() => dir);
+  const projectUid = "_projNoKey0";
+  const taskUid = "_taskNoKey0";
+
+  beforeAll(async () => {
+    dir = await setupWorkspace({ docs: true });
+    const setup = stringify([
+      {
+        author: "test",
+        configs: [
+          {
+            key: "nav-task-links",
+            type: "Navigation",
+            path: "task-links/{key}",
+            where: { type: mockTaskTypeKey },
+            includes: {
+              key: true,
+              title: true,
+              project: true,
+              relatedTo: true,
+            },
+          },
+        ],
+        records: [
+          {
+            uid: projectUid,
+            type: mockProjectTypeKey,
+            title: "No key project",
+          },
+          { uid: taskUid, type: mockTaskTypeKey, title: "No key task" },
+        ],
+      },
+      {
+        author: "test",
+        records: [
+          {
+            key: mockTask1Key,
+            project: projectUid,
+            relatedTo: [taskUid, mockTask2Key],
+          },
+        ],
+      },
+    ]);
+    const file = join(dir, "links-setup.yaml");
+    await writeFile(file, setup);
+    await check(["tx", "import", file, "-q"]);
+    await check(["docs", "render"]);
+  });
+
+  afterAll(async () => {
+    await teardownWorkspace(dir);
+  });
+
+  it("keeps the links when another field is edited", async () => {
+    const path = join(dir, "docs", "task-links", `${mockTask1Key}.yaml`);
+    const original = await readFile(path, "utf-8");
+    expect(parse(original)).toMatchObject({
+      project: projectUid,
+      relatedTo: [taskUid, mockTask2Key],
+    });
+
+    await writeFile(
+      path,
+      original.replace(mockTask1Record.title, "Edited title"),
+    );
+    await check(["docs", "sync"], "Synchronized");
+
+    for (const link of [`project=${projectUid}`, `relatedTo=${taskUid}`]) {
+      const { stdout } = await run(["search", link, "--format", "json"], {
+        cwd: dir,
+      });
+      expect(JSON.parse(stdout).items).toMatchObject([
+        { key: mockTask1Key, title: "Edited title", project: projectUid },
+      ]);
+    }
   });
 });
 
