@@ -1,7 +1,9 @@
+import type { ComponentType } from "react";
 import type { ResultAsync } from "@binder/utils";
 import type {
   FieldAttrDef,
   FieldDef,
+  FieldKey,
   Fieldset,
   FieldValue,
   QueryParams,
@@ -11,7 +13,25 @@ export type RecordSearch = (
   query: QueryParams,
 ) => ResultAsync<{ items: Fieldset[] }>;
 
-export type FieldEditorProps = {
+export type RecordItemProps = {
+  record: Fieldset;
+  label: string;
+  href?: string;
+  linkAttributes: Fieldset;
+};
+
+export type RelationLayout = "inline" | "block";
+
+export type RecordLinkOptions = {
+  search?: RecordSearch;
+  getRecordHref?: (uidOrKey: string) => string;
+  recordItems?: {
+    [recordType: string]: ComponentType<RecordItemProps> | undefined;
+  };
+  relationLayouts?: Partial<Record<FieldKey, RelationLayout>>;
+};
+
+export type FieldEditorProps = RecordLinkOptions & {
   field: FieldDef;
   attrs?: FieldAttrDef;
   value: FieldValue | undefined;
@@ -22,8 +42,6 @@ export type FieldEditorProps = {
    */
   onChange: (value: FieldValue) => void;
   errors?: readonly string[];
-  search?: RecordSearch;
-  getRecordHref?: (uidOrKey: string) => string;
   placeholder?: string;
   autoFocus?: boolean;
   id?: string;

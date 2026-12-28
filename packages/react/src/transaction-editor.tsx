@@ -123,7 +123,7 @@ const loadTransaction = async (
   );
   const drafts: RecordDraft[] = [];
   const uids = new Set<unknown>();
-  const uidsByNewKey = new Map<unknown, string>();
+  const uidsByKey = new Map<unknown, string>();
   for (const [index, proposed] of proposal.records.entries()) {
     const base = bases[index]!;
     if (isErr(base)) return base;
@@ -139,15 +139,15 @@ const loadTransaction = async (
     const draft = createRecordDraft(schema.data, input, base.data);
     if (isErr(draft)) return draft;
     drafts.push(draft.data);
-    if (draft.data.kind === "create" && proposed.key)
-      uidsByNewKey.set(proposed.key, uid);
+    const key = base.data ? base.data.key : proposed.key;
+    if (key) uidsByKey.set(key, uid);
   }
   return ok({
     status: "editing",
     schema: schema.data,
     records: drafts.map((draft, id) => ({
       id,
-      draft: replaceDraftRefs(schema.data, draft, uidsByNewKey),
+      draft: replaceDraftRefs(schema.data, draft, uidsByKey),
       hasProposedValues: hasProposedValues(
         schema.data,
         draft,
@@ -406,6 +406,8 @@ export const TransactionEditor = ({
   editors,
   fieldEditors,
   getRecordHref,
+  recordItems,
+  relationLayouts,
   fields,
   ...options
 }: TransactionEditorProps): ReactElement => {
@@ -472,6 +474,8 @@ export const TransactionEditor = ({
             editors={editors}
             fieldEditors={fieldEditors}
             getRecordHref={getRecordHref}
+            recordItems={recordItems}
+            relationLayouts={relationLayouts}
           />
         ))}
       </div>

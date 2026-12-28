@@ -1,4 +1,10 @@
-export type { FieldEditorProps, RecordSearch } from "./editor.ts";
+export type {
+  FieldEditorProps,
+  RecordItemProps,
+  RecordLinkOptions,
+  RecordSearch,
+  RelationLayout,
+} from "./editor.ts";
 export {
   defaultEditors,
   Field,
@@ -37,11 +43,11 @@ export {
   useListEditor,
 } from "./list-editor.tsx";
 export { TagEditor, type TagEditorState, useTagEditor } from "./tag-editor.tsx";
+export { FieldDisplay, type FieldDisplayProps } from "./field-display.tsx";
 export {
-  FieldDisplay,
-  type FieldDisplayProps,
-  type RecordLinkOptions,
-} from "./field-display.tsx";
+  RelationDisplay,
+  type RelationDisplayProps,
+} from "./relation-display.tsx";
 export {
   FieldsetDisplay,
   type FieldsetDisplayProps,

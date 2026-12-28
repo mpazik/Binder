@@ -5,17 +5,21 @@ import {
   getItems,
   type RecordSearch,
 } from "./editor.ts";
-import { FieldDisplay } from "./field-display.tsx";
 import { RemoveIcon } from "./icons.tsx";
+import { useLinkedRecords } from "./linked-record.ts";
+import { LinkedRecordItem } from "./relation-display.tsx";
 import { RelationEditor } from "./relation-editor.tsx";
 
 export const RelationListEditor = (
   props: FieldEditorProps & { search: RecordSearch },
 ): ReactElement => {
-  const { field, value, onChange, search, getRecordHref } = props;
+  const { field, value, onChange, search, getRecordHref, recordItems } = props;
   const container = useRef<HTMLDivElement>(null);
   const items = getItems(value);
-  const itemField = { ...field, allowMultiple: false };
+  const records = useLinkedRecords(
+    items.flatMap((item) => getRelationRef(item) ?? []),
+    search,
+  );
   const name = props["aria-label"] ?? field.name;
 
   const add = (added: FieldValue) => {
@@ -31,14 +35,18 @@ export const RelationListEditor = (
   };
 
   return (
-    <div ref={container} data-slot="tags">
+    <div
+      ref={container}
+      data-slot="tags"
+      data-layout={props.relationLayouts?.[field.key]}
+    >
       {items.map((item, index) => (
         <span key={getRelationRef(item) ?? index} data-slot="tag">
-          <FieldDisplay
-            field={itemField}
-            value={item}
-            search={search}
+          <LinkedRecordItem
+            link={item}
+            record={records.get(getRelationRef(item) ?? "")}
             getRecordHref={getRecordHref}
+            recordItems={recordItems}
           />
           <button
             type="button"
@@ -52,7 +60,7 @@ export const RelationListEditor = (
       ))}
       <RelationEditor
         {...props}
-        field={itemField}
+        field={{ ...field, allowMultiple: false }}
         value={null}
         onChange={add}
         placeholder="Add…"

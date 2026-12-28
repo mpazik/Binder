@@ -5,8 +5,8 @@ import type {
   FieldValue,
   RecordSchema,
 } from "@binder/repo/model";
-import { getItems } from "./editor.ts";
-import { FieldDisplay, type RecordLinkOptions } from "./field-display.tsx";
+import { getItems, type RecordLinkOptions } from "./editor.ts";
+import { FieldDisplay } from "./field-display.tsx";
 import { ArrowIcon, UndoIcon } from "./icons.tsx";
 import {
   type DraftField,
@@ -18,7 +18,7 @@ import {
   validateDraft,
 } from "./record-draft.ts";
 
-type ChangeProps = RecordLinkOptions & {
+type ChangeProps = Omit<RecordLinkOptions, "relationLayouts"> & {
   field: FieldDef;
   stored: FieldValue | undefined;
   value: FieldValue | undefined;
@@ -76,6 +76,7 @@ export type ReviewedValueProps = RecordLinkOptions & {
   field: FieldDef;
   draft: RecordDraft;
   value: FieldValue | undefined;
+  relatedTo?: string;
   onUndo?: (key: FieldKey, stored: FieldValue) => void;
 };
 
@@ -83,13 +84,23 @@ export const ReviewedValue = ({
   field,
   draft,
   value,
+  relatedTo,
   onUndo,
+  relationLayouts,
   ...links
 }: ReviewedValueProps): ReactElement => {
   const stored = draft.kind === "update" ? draft.base[field.key] : undefined;
   const isChanged = draft.kind === "update" && !isSameValue(stored, value);
   if (!isChanged)
-    return <FieldDisplay field={field} value={value} {...links} />;
+    return (
+      <FieldDisplay
+        field={field}
+        value={value}
+        relatedTo={relatedTo}
+        relationLayouts={relationLayouts}
+        {...links}
+      />
+    );
 
   const undo = (event: MouseEvent<HTMLElement>) => {
     // The focused button disappears with its change.
@@ -113,7 +124,10 @@ export const ReviewedValue = ({
   );
 };
 
-export type RecordChangesProps = Omit<ReviewedValueProps, "field" | "value"> & {
+export type RecordChangesProps = Omit<
+  ReviewedValueProps,
+  "field" | "value" | "relatedTo"
+> & {
   schema: RecordSchema;
   alwaysShownFields?: readonly FieldKey[];
 };
@@ -137,7 +151,7 @@ export const RecordChanges = ({
   if (rows.length === 0) return null;
   return (
     <dl data-slot="record-changes">
-      {rows.map(({ field, value }) => (
+      {rows.map(({ field, value, relatedTo }) => (
         <div key={field.key} data-slot="record-change">
           <dt data-slot="field-label">{field.name}</dt>
           <dd>
@@ -148,6 +162,7 @@ export const RecordChanges = ({
                 field={field}
                 draft={draft}
                 value={value}
+                relatedTo={relatedTo}
                 {...props}
               />
             )}

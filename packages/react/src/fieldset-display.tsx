@@ -5,8 +5,8 @@ import type {
   Fieldset,
   RecordSchema,
 } from "@binder/repo/model";
-import { getItems } from "./editor.ts";
-import { FieldDisplay, type RecordLinkOptions } from "./field-display.tsx";
+import { getItems, type RecordLinkOptions } from "./editor.ts";
+import { FieldDisplay } from "./field-display.tsx";
 import { getDraftFields, pickFieldsInKeyOrder } from "./record-draft.ts";
 
 export type FieldsetDisplayProps = RecordLinkOptions & {
@@ -34,8 +34,10 @@ export const FieldsetDisplay = ({
   return (
     <dl data-slot="fieldset-display">
       {fields
-        .filter(({ value }) => showEmpty || getItems(value).length > 0)
-        .map(({ field, value }) => (
+        .filter(({ value, relatedTo }) =>
+          relatedTo ? links.search : showEmpty || getItems(value).length > 0,
+        )
+        .map(({ field, value, relatedTo }) => (
           <div
             key={field.key}
             data-slot="display-field"
@@ -43,7 +45,12 @@ export const FieldsetDisplay = ({
           >
             <dt data-slot="field-label">{field.name}</dt>
             <dd>
-              <FieldDisplay field={field} value={value} {...links} />
+              <FieldDisplay
+                field={field}
+                value={value}
+                relatedTo={relatedTo}
+                {...links}
+              />
             </dd>
           </div>
         ))}

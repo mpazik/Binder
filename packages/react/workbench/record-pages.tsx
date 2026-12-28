@@ -11,6 +11,7 @@ import {
   FieldsetDisplay,
   FieldsetEditor,
   type FieldsetEditorOptions,
+  type RecordItemProps,
   TransactionEditor,
   useChoiceEditor,
   validateDraft,
@@ -19,6 +20,8 @@ import { Case } from "./case.tsx";
 import { mockSearch } from "./fixtures.ts";
 import {
   mockDataSource,
+  mockLinkedSearch,
+  mockProject,
   mockProposal,
   mockSchema,
   mockTask,
@@ -42,7 +45,7 @@ const EditorExample = ({
       draft={draft}
       onChange={setDraft}
       errors={validateDraft(mockSchema, draft)}
-      search={mockSearch}
+      search={mockLinkedSearch}
       {...options}
     />
   );
@@ -67,6 +70,13 @@ const StatusSteps = (props: FieldEditorProps) => {
   );
 };
 
+const TaskItem = ({ record, label, href }: RecordItemProps) => (
+  <span className="flex flex-wrap items-baseline gap-x-2">
+    <a href={href}>{label}</a>
+    <span className="text-xs opacity-60">{String(record.status)}</span>
+  </span>
+);
+
 const linkOptions = {
   search: mockSearch,
   getRecordHref: (ref: string) => `#${ref}`,
@@ -84,6 +94,28 @@ export const FieldsetPage = (): ReactElement => (
         schema={mockSchema}
         values={{ type: "Task", title: "Only a title" }}
         showEmpty
+      />
+    </Case>
+    <Case title="Linked records" mobile dark>
+      <EditorExample
+        input={{ $ref: "launch" }}
+        base={mockProject}
+        getRecordHref={linkOptions.getRecordHref}
+      />
+      <EditorExample
+        input={{ $ref: "launch" }}
+        base={mockProject}
+        getRecordHref={linkOptions.getRecordHref}
+        recordItems={{ Task: TaskItem }}
+        relationLayouts={{ members: "block" }}
+      />
+      <FieldsetDisplay
+        schema={mockSchema}
+        values={mockProject}
+        {...linkOptions}
+        search={mockLinkedSearch}
+        recordItems={{ Task: TaskItem }}
+        relationLayouts={{ tasks: "inline" }}
       />
     </Case>
     <Case title="Picked fields">

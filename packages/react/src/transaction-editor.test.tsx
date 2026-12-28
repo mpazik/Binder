@@ -16,12 +16,21 @@ import {
 import type { EntityRef, FieldChangesetInput } from "@binder/repo/model";
 import {
   getTestDatabase,
+  mockProjectKey,
   mockTask1Key,
   mockTask1Uid,
   mockTask2Key,
+  mockTask2Record,
   mockTransactionInitInput,
 } from "@binder/repo/mocks";
-import { render, screen, setupDom, userEvent, waitFor } from "./dom.mock.ts";
+import {
+  render,
+  screen,
+  setupDom,
+  userEvent,
+  waitFor,
+  within,
+} from "./dom.mock.ts";
 import {
   type DataSource,
   setDraftValue,
@@ -526,6 +535,22 @@ describe("transaction editor", () => {
         "Saved, but a step after it failed:Cannot write task.md.Check the folder.",
       );
     });
+  });
+
+  it("project lists its stored task and a new task of the same transaction", async () => {
+    await setup({
+      records: [
+        { $ref: mockProjectKey },
+        { type: "Task", title: "New task", project: mockProjectKey },
+      ],
+    });
+    const list = await screen.findByRole("group", { name: "Tasks" });
+    await within(list).findByText("New task");
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["New task", mockTask2Record.title]);
   });
 
   it("saved record is shown as text", async () => {

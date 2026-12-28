@@ -2,6 +2,7 @@ import { fail, ok } from "@binder/utils";
 import {
   createSchema,
   type EntityId,
+  type EntityKey,
   type EntityType,
   type Fieldset,
   GENESIS_VERSION,
@@ -10,7 +11,12 @@ import {
   type TypeDef,
 } from "@binder/repo/model";
 import type { DataSource, TransactionProposal } from "../src/index.ts";
-import { createField, mockRecords, mockSearch } from "./fixtures.ts";
+import {
+  createField,
+  createSearch,
+  mockRecords,
+  mockSearch,
+} from "./fixtures.ts";
 
 const fields = [
   createField("Key", "plaintext", { plaintextFormat: "identifier" }),
@@ -37,6 +43,16 @@ const fields = [
     ],
   }),
   createField("Owner", "relation", { range: ["Person" as EntityType] }),
+  createField("Project", "relation", { range: ["Project" as EntityType] }),
+  createField("Members", "relation", {
+    allowMultiple: true,
+    range: ["Person" as EntityType],
+  }),
+  createField("Tasks", "relation", {
+    allowMultiple: true,
+    inverseOf: "project" as EntityKey,
+    range: ["Task" as EntityType],
+  }),
 ] as RecordFieldDef[];
 
 const createType = (name: string, typeFields: TypeDef["fields"]): TypeDef => ({
@@ -56,6 +72,7 @@ export const mockSchema = createSchema(fields, [
     "owner",
   ]),
   createType("Person", [["title", { required: true }]]),
+  createType("Project", [["title", { required: true }], "members", "tasks"]),
 ]) as RecordSchema;
 
 export const mockTask: Fieldset = {
@@ -78,6 +95,25 @@ const mockOldTask: Fieldset = {
   due: "2024-02-01",
   owner: "0bbbbbbbbbb",
 };
+
+export const mockProject: Fieldset = {
+  ...mockRecords.find(({ key }) => key === "launch"),
+  members: ["0aaaaaaaaaa", ["0bbbbbbbbbb", { role: "lead" }]],
+};
+
+const projectTasks: Fieldset[] = [
+  ["0ffffffffff", "Choose a domain name", "complete"],
+  ["0ggggggggg0", "Move the pages of the old site", "active"],
+  ["0hhhhhhhhhh", "Tell the customers", "draft"],
+].map(([uid, title, status]) => ({
+  uid: uid!,
+  type: "Task",
+  title: title!,
+  status: status!,
+  project: mockProject.uid!,
+}));
+
+export const mockLinkedSearch = createSearch([...mockRecords, ...projectTasks]);
 
 const stored = [...mockRecords, mockTask, mockOldTask];
 

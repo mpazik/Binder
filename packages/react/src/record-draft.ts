@@ -51,6 +51,11 @@ export type DraftField = {
   value: FieldValue | undefined;
   isChanged: boolean;
   isReadOnly: boolean;
+  /**
+   * The UID of this stored record, for a list that Binder stores on the linked
+   * records. `value` is then not the list. A search finds it.
+   */
+  relatedTo?: string;
 };
 
 const identityKeys = ["$ref", "id", "uid", "key", "type", "txIds"];
@@ -327,10 +332,19 @@ export const getDraftFields = (
     const isListed = typeKeys.includes(key) || identityKeys.includes(key);
     const isUsed =
       !isSameValue(values[key], null) || isFieldChanged(draft, key);
-    return field && !isListed && isUsed ? [{ field, attrs: undefined }] : [];
+    const isShown =
+      field &&
+      !isListed &&
+      isUsed &&
+      (draft.kind === "create" || !isStoredOnLinkedRecords(schema, field));
+    return isShown ? [{ field, attrs: undefined }] : [];
   });
   const keyField = schema.fields.key;
   const nameKey = getNameFieldKey(schema, draft.type);
+  const storedUid =
+    draft.kind !== "create" && draft.base.uid
+      ? String(draft.base.uid)
+      : undefined;
 
   return [
     ...typeFields.filter(({ field }) => field.key === nameKey),
@@ -340,18 +354,27 @@ export const getDraftFields = (
   ]
     .filter(
       ({ field }) =>
-        draft.kind === "create" || !isStoredOnLinkedRecords(schema, field),
+        draft.kind === "create" ||
+        storedUid ||
+        !isStoredOnLinkedRecords(schema, field),
     )
-    .map(({ field, attrs }) => ({
-      field,
-      attrs,
-      value: values[field.key],
-      isChanged: isFieldChanged(draft, field.key),
-      isReadOnly:
-        draft.kind === "delete" ||
-        (draft.kind === "update" && field.immutable === true) ||
-        attrs?.value !== undefined,
-    }))
+    .map(({ field, attrs }) => {
+      const relatedTo = isStoredOnLinkedRecords(schema, field)
+        ? storedUid
+        : undefined;
+      return {
+        field,
+        attrs,
+        value: values[field.key],
+        isChanged: isFieldChanged(draft, field.key),
+        isReadOnly:
+          draft.kind === "delete" ||
+          relatedTo !== undefined ||
+          (draft.kind === "update" && field.immutable === true) ||
+          attrs?.value !== undefined,
+        relatedTo,
+      };
+    })
     .filter(
       ({ field, value, isChanged }) =>
         isChanged ||
@@ -408,10 +431,9 @@ export const validateDraft = (
     ]),
   );
 
-  for (const { field, attrs, value, isChanged } of getDraftFields(
-    schema,
-    draft,
-  )) {
+  for (const it of getDraftFields(schema, draft)) {
+    const { field, attrs, value, isChanged } = it;
+    if (it.relatedTo) continue;
     const becameRequired =
       field.when !== undefined &&
       matchesWhen(schema, field, draft, checkedValues);

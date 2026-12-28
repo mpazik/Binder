@@ -11,14 +11,11 @@ import type { FieldKey, FieldValue, RecordSchema } from "@binder/repo/model";
 import {
   type FieldEditorProps,
   getItems,
+  type RecordLinkOptions,
   type RecordSearch,
 } from "./editor.ts";
 import { Field, type FieldEditors } from "./field-editor.tsx";
-import {
-  FieldDisplay,
-  type FieldDisplayProps,
-  type RecordLinkOptions,
-} from "./field-display.tsx";
+import { FieldDisplay, type FieldDisplayProps } from "./field-display.tsx";
 import { UndoIcon } from "./icons.tsx";
 import {
   excludeItems,
@@ -30,10 +27,9 @@ import {
   setDraftValue,
 } from "./record-draft.ts";
 
-export type FieldsetEditorOptions = {
+export type FieldsetEditorOptions = Omit<RecordLinkOptions, "search"> & {
   editors?: FieldEditors;
   fieldEditors?: Partial<Record<FieldKey, ComponentType<FieldEditorProps>>>;
-  getRecordHref?: RecordLinkOptions["getRecordHref"];
 };
 
 export type FieldsetEditorProps = FieldsetEditorOptions & {
@@ -132,6 +128,8 @@ export const FieldsetEditor = ({
   editors,
   fieldEditors = {},
   getRecordHref,
+  recordItems,
+  relationLayouts,
 }: FieldsetEditorProps): ReactElement => {
   const id = useId();
   const nameKey = getNameFieldKey(schema, draft.type);
@@ -164,7 +162,10 @@ export const FieldsetEditor = ({
 
   return (
     <div data-slot="fieldset" data-kind={draft.kind}>
-      {fields.map(({ field, attrs, value, isChanged, isReadOnly }, index) => {
+      {fields.map((draftField, index) => {
+        const { field, attrs, value, isChanged, isReadOnly } = draftField;
+        const { relatedTo } = draftField;
+        if (relatedTo && !search) return null;
         const isHeading = index === 0 && field.key === nameKey;
         const isUpdated = draft.kind === "update" && isChanged;
         const fieldId = `${id}-${field.key}`;
@@ -184,9 +185,12 @@ export const FieldsetEditor = ({
               onChange={(next) => setValue(field.key, next)}
               errors={errors[field.key]}
               readOnly={isReadOnly}
+              relatedTo={relatedTo}
               placeholder={isHeading ? field.name : undefined}
               search={search}
               getRecordHref={getRecordHref}
+              recordItems={recordItems}
+              relationLayouts={relationLayouts}
               editors={editors}
               editor={fieldEditors[field.key]}
             />
@@ -197,6 +201,7 @@ export const FieldsetEditor = ({
                 current={value}
                 search={search}
                 getRecordHref={getRecordHref}
+                recordItems={recordItems}
                 onRestore={
                   isReadOnly
                     ? undefined

@@ -190,6 +190,28 @@ textarea[data-slot="text-input"] {
   }
 }
 
+[data-slot="tags"][data-layout="block"] {
+  flex-direction: column;
+  align-items: stretch;
+
+  & > [data-slot="tag"] {
+    justify-content: space-between;
+    padding-inline: 0;
+    border-inline-width: 0;
+    background: none;
+    font-size: inherit;
+  }
+
+  & [data-slot="tag-remove"] {
+    margin-right: 0;
+  }
+
+  & > [data-slot="relation"] {
+    margin-left: -9px;
+    width: calc(100% + 9px);
+  }
+}
+
 [data-slot="tags"] > :is([data-slot="tag-input"], [data-slot="relation"]) {
   flex: 1;
   width: auto;
@@ -614,6 +636,18 @@ textarea[data-slot="text-input"] {
 [data-slot="value-list"]:has(> [data-slot="value-item"]) {
   flex-direction: column;
   align-items: flex-start;
+}
+
+[data-slot="value-list"] > li:focus {
+  outline: none;
+}
+
+[data-slot="show-more"]:hover {
+  color: var(--binder-text);
+}
+
+[data-slot="value-failed"] {
+  color: var(--binder-danger);
 }
 
 [data-slot="fieldset-display"] {

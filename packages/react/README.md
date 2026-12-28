@@ -32,9 +32,8 @@ import "@binder.do/react/styles.css";
   - **Form** shows all fields. The user opens it with Edit. It also opens when a save finds an error. A record without proposed values, such as `{ type: "Task" }`, is always a form.
 - A deletion shows the name of the record. The user can show its values.
 - The editor loads the proposal once. To show another one, change the React `key`.
-- Records can link to new records of the same transaction by key.
+- Records can link to other records of the same transaction by key.
 - Before a save, the editor reads the stored records again. If someone changed the same field, or a new record has a key that is in use, it saves nothing and marks the field. When any transaction arrives between this check and the save, the editor checks again.
-- Lists that Binder stores on the linked records, such as the tasks of a project, can be set only on a new record. A stored record does not show them. Change the link on the other record instead.
 - When the answer to a save is lost, the editor sends the same transaction again. It is saved at most once. If the server still does not answer, the records stay locked until the user presses Try again.
 - After a save, the editor shows `warnings`, such as a file that could not be written. `onSaved` receives them too. Keep the editor open when there are any, or show them yourself.
 - An invalid proposal does not open. The editor shows the reason.
@@ -64,10 +63,47 @@ import { FieldsetDisplay } from "@binder.do/react";
 - `fields` picks the fields to show and their order. Without it, all fields of the type are shown. `TransactionEditor` takes the fields by record type, such as `fields={{ Task: ["title", "status"] }}`. They limit the form, and the review shows them also when they do not change.
 - The field that names the record, `title` or `name`, comes first unless `fields` sets another order. `FieldsetEditor` shows it as the heading.
 - An editor also shows other fields that have a change or an error. The user must not save a change without seeing it.
-- `FieldsetDisplay` leaves out empty fields. To show them, pass `showEmpty`.
-- `search` finds the titles of linked records. Without it, their UID or key is shown.
+- `FieldsetDisplay` leaves out empty fields. To show them, pass `showEmpty`. A list that is stored on the linked records is always shown, because only a search finds out if it is empty.
+- `search` finds the titles of linked records. Without it, their UID or key is shown, and lists that are stored on the linked records are left out.
 - `getRecordHref` makes linked records into links.
 - Dates use the locale of the browser. Rich text is shown as written.
+
+## Show linked records
+
+`RelationDisplay` shows the value of a relation field. The fieldset and transaction components use it too.
+
+```tsx
+import { RelationDisplay, type RecordItemProps } from "@binder.do/react";
+
+const TaskItem = ({ record, label, href }: RecordItemProps) => (
+  <>
+    <a href={href}>{label}</a> {String(record.status)}
+  </>
+);
+
+<RelationDisplay
+  field={schema.fields.tasks}
+  relatedTo={project.uid}
+  search={dataSource.search}
+  layout="block"
+  item={TaskItem}
+/>;
+```
+
+- `value` is the stored value. For a list that Binder stores on the linked records, such as the tasks of a project, pass `relatedTo` with the UID of this record instead. A form can set such a list only on a new record.
+- `layout` is `inline`, small chips that wrap, or `block`, one row for each record. Lists with `relatedTo` are blocks by default. All others are inline.
+- `item` shows one record. By default, that is its title as a link. It receives the complete record, its `label`, its `href` and the `linkAttributes`, such as a role. A record that is not found is shown by its UID or key, without `item`.
+- The list shows 20 records at first. Show more adds the next 20.
+
+In a form, choose the component by the type of the linked record and the layout by field key. The editor of a list uses both, and adds a button that removes the record. The editor of a single link always shows the title.
+
+```tsx
+<TransactionEditor
+  {...props}
+  recordItems={{ Task: TaskItem }}
+  relationLayouts={{ members: "block" }}
+/>
+```
 
 ## Data source
 

@@ -41,8 +41,9 @@ export const TransactionRecordEditor = ({
   onDiscard,
   ...props
 }: TransactionRecordEditorProps): ReactElement => {
-  const { schema, fields: pickedKeys, onChange, search, getRecordHref } = props;
-  const links = { search, getRecordHref };
+  const { schema, fields: pickedKeys, onChange } = props;
+  const { search, getRecordHref, recordItems, relationLayouts } = props;
+  const links = { search, getRecordHref, recordItems, relationLayouts };
   const isDelete = draft.kind === "delete";
   const isSaved = status === "saved";
   const hasErrors = Object.keys(errors).length > 0;

@@ -1,23 +1,14 @@
 import type { ReactElement } from "react";
-import {
-  type FieldDef,
-  type FieldValue,
-  getRelationRef,
-  isRelationTuple,
-} from "@binder/repo/model";
-import { getItems, type RecordSearch } from "./editor.ts";
-import { useLinkedRecord } from "./linked-record.ts";
+import type { FieldDef, FieldValue } from "@binder/repo/model";
+import { getItems, type RecordLinkOptions } from "./editor.ts";
+import { RelationDisplay } from "./relation-display.tsx";
 import { isTagField } from "./tag-editor.tsx";
 import { isCalendarDate, isCalendarTimestamp } from "./text-editor.tsx";
-
-export type RecordLinkOptions = {
-  search?: RecordSearch;
-  getRecordHref?: (uidOrKey: string) => string;
-};
 
 export type FieldDisplayProps = RecordLinkOptions & {
   field: FieldDef;
   value: FieldValue | undefined;
+  relatedTo?: string;
 };
 
 const formatText = (field: FieldDef, value: FieldValue): string => {
@@ -46,33 +37,13 @@ const formatTime = (
     : undefined;
 };
 
-const LinkedRecord = ({
+const SingleValue = ({
+  field,
   value,
-  search,
-  getRecordHref,
-}: FieldDisplayProps & { value: FieldValue }): ReactElement => {
-  const ref = getRelationRef(value);
-  const { match } = useLinkedRecord(ref, search);
-  if (!ref) return <span data-slot="value">{JSON.stringify(value)}</span>;
-  const label = match?.label ?? ref;
-  const attributes = isRelationTuple(value) ? Object.entries(value[1]) : [];
-  return (
-    <span data-slot="value">
-      {getRecordHref ? <a href={getRecordHref(ref)}>{label}</a> : label}
-      {attributes.length > 0 && (
-        <span data-slot="value-attributes">
-          {` (${attributes.map(([key, it]) => `${key}: ${String(it)}`).join(", ")})`}
-        </span>
-      )}
-    </span>
-  );
-};
-
-const SingleValue = (
-  props: FieldDisplayProps & { value: FieldValue },
-): ReactElement => {
-  const { field, value } = props;
-  if (field.dataType === "relation") return <LinkedRecord {...props} />;
+}: {
+  field: FieldDef;
+  value: FieldValue;
+}): ReactElement => {
   const time = formatTime(field, value);
   if (time !== undefined)
     return (
@@ -97,16 +68,17 @@ const SingleValue = (
 
 export const FieldDisplay = (props: FieldDisplayProps): ReactElement => {
   const { field, value } = props;
+  if (field.dataType === "relation") return <RelationDisplay {...props} />;
   const items = getItems(value);
   if (value === null || value === undefined || items.length === 0)
     return <span data-slot="value-empty">Not set</span>;
-  if (!field.allowMultiple) return <SingleValue {...props} value={value} />;
+  if (!field.allowMultiple) return <SingleValue field={field} value={value} />;
   const isTagList = isTagField(field) || field.dataType === "option";
   return (
     <ul data-slot="value-list">
       {items.map((item, index) => (
         <li key={index} data-slot={isTagList ? "tag" : "value-item"}>
-          <SingleValue {...props} value={item} />
+          <SingleValue field={field} value={item} />
         </li>
       ))}
     </ul>

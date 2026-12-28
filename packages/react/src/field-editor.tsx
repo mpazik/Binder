@@ -49,26 +49,31 @@ export type FieldEditorOptions = {
   editors?: FieldEditors;
   editor?: ComponentType<FieldEditorProps>;
   readOnly?: boolean;
+  relatedTo?: string;
 };
 
 export const FieldEditor = ({
   editors,
   editor: CustomEditor,
   readOnly,
+  relatedTo,
   ...props
 }: FieldEditorProps & FieldEditorOptions): ReactElement => {
   const { key, dataType, allowMultiple, userReadonly } = props.field;
   const allEditors: FieldEditors = { ...defaultEditors, ...editors };
   const Editor = allEditors[dataType] ?? TextEditor;
   const isAssignedByBinder = dataType === "seqId" || dataType === "uid";
-  if (readOnly || userReadonly || isAssignedByBinder)
+  if (readOnly || relatedTo || userReadonly || isAssignedByBinder)
     return (
       <div {...getLabelProps(props)} role="group" data-slot="read-only">
         <FieldDisplay
           field={props.field}
           value={props.value}
+          relatedTo={relatedTo}
           search={props.search}
           getRecordHref={props.getRecordHref}
+          recordItems={props.recordItems}
+          relationLayouts={props.relationLayouts}
         />
       </div>
     );

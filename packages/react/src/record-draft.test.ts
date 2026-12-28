@@ -205,9 +205,23 @@ describe("record draft", () => {
       );
     });
 
-    it("tasks field of a stored project is hidden", () => {
-      const input = { $ref: mockProjectUid };
-      expect(getFieldKeys(input, mockProjectRecord)).not.toContain("tasks");
+    it("tasks of a stored project are read-only and found by its UID", () => {
+      const draft = createDraft({ $ref: mockProjectUid }, mockProjectRecord);
+      const tasks = getDraftFields(mockRecordSchema, draft).find(
+        ({ field }) => field.key === "tasks",
+      );
+      expect(tasks).toMatchObject({
+        isReadOnly: true,
+        relatedTo: mockProjectUid,
+      });
+    });
+
+    it("tasks of a new project can be set", () => {
+      const draft = createDraft({ type: "Project" });
+      const tasks = getDraftFields(mockRecordSchema, draft).find(
+        ({ field }) => field.key === "tasks",
+      );
+      expect(tasks).toMatchObject({ isReadOnly: false, relatedTo: undefined });
     });
 
     it("stored value outside the type stays visible", () =>
