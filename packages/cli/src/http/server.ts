@@ -1,6 +1,7 @@
 import { join, relative } from "path";
 import { Hono } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
+import { csrf } from "hono/csrf";
 import { serveStatic } from "@hono/node-server/serve-static";
 import {
   type ErrorObject,
@@ -99,6 +100,16 @@ export const createHttpApp = (
       }),
     );
   }
+
+  // Browsers send form and plain text writes to other origins without a CORS
+  // preflight. They always add Origin, so requests without it are not from a
+  // foreign page, and csrf() would reject them.
+  const rejectForeignOrigin = csrf();
+  app.use((c, next) =>
+    c.req.header("origin") === undefined
+      ? next()
+      : rejectForeignOrigin(c, next),
+  );
 
   app.get("/api/schema", async (c) => {
     const namespace = c.req.query("namespace") ?? "record";

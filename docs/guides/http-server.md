@@ -202,6 +202,7 @@ See the [Hono documentation](https://hono.dev) for routing, middleware, validati
 ## Limits
 
 - **No authentication by default.** Bind to `127.0.0.1` (the default). `--auth` does not encrypt traffic, so do not expose the server to the network without a reverse proxy that handles TLS and auth.
+- **No writes from other websites.** Form and plain text writes with a foreign `Origin` get HTTP `403`, also on `server.ts` routes. Browsers block cross-origin JSON writes, because the server does not approve their CORS preflight. Requests without `Origin`, such as `curl` or webhooks, are not affected.
 - **No CORS by default.** If you need it, add Hono's `cors` middleware in `server.ts`.
 - **No streaming responses yet.** Endpoints buffer full results.
 - API surface may change before 1.0.

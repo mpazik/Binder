@@ -167,6 +167,63 @@ describe("HTTP server", () => {
     });
   });
 
+  describe("writes from web pages", () => {
+    const FOREIGN_ORIGIN = "https://other-site.example";
+
+    const postTask = (key: string, headers: Record<string, string>) =>
+      fetch(`${BASE}/api/transactions`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ records: [{ type: "Task", key, title: key }] }),
+      });
+
+    const recordStatus = async (key: string) =>
+      (await fetch(`${BASE}/api/records/${key}`)).status;
+
+    it("write from a foreign or opaque origin without a preflight is rejected and not saved", async () => {
+      for (const Origin of [FOREIGN_ORIGIN, "null"]) {
+        for (const type of [
+          "text/plain",
+          "application/x-www-form-urlencoded",
+        ]) {
+          const res = await postTask("foreign-write", {
+            Origin,
+            "Content-Type": type,
+          });
+          expect(res.status).toBe(403);
+        }
+      }
+      expect(await recordStatus("foreign-write")).toBe(404);
+    });
+
+    it("preflight for a JSON write from a foreign origin is not approved", async () => {
+      const res = await fetch(`${BASE}/api/transactions`, {
+        method: "OPTIONS",
+        headers: {
+          Origin: FOREIGN_ORIGIN,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+        },
+      });
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    });
+
+    it("write from the origin of the server is accepted", async () => {
+      const res = await postTask("same-origin-write", {
+        Origin: BASE,
+        "Content-Type": "text/plain",
+      });
+      expect(res.status).toBe(201);
+    });
+
+    it("write without an origin is accepted, as curl sends it", async () => {
+      const res = await postTask("curl-write", {
+        "Content-Type": "application/x-www-form-urlencoded",
+      });
+      expect(res.status).toBe(201);
+    });
+  });
+
   describe("POST /api/records/search", () => {
     it("query with an unknown filter operator is rejected", async () => {
       const res = await post("/api/records/search", {
