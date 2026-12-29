@@ -279,6 +279,26 @@ export default mod;
 
 → See [HTTP server docs](docs/guides/http-server.md) for the full reference.
 
+### React
+
+Add Binder's editors to your own web app. The record browser uses the same components. Install them with `npm install @binder.do/react react react-dom`:
+
+```tsx
+import { createHttpDataSource, TransactionEditor } from "@binder.do/react";
+import "@binder.do/react/styles.css";
+
+const dataSource = createHttpDataSource(); // the `binder http` server of this page
+
+export const NewTask = () => (
+  <TransactionEditor
+    dataSource={dataSource}
+    proposal={{ records: [{ type: "Task" }] }}
+  />
+);
+```
+
+→ See [`@binder.do/react`](packages/react/README.md) for single fields, stages, your own styles and other backends.
+
 ### Hooks
 
 Run a shell command on every committed transaction. The transaction is piped to stdin as JSON. Declare them in `.binder/config.yaml`:
