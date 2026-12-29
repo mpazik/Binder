@@ -1,18 +1,44 @@
 {
   "name": "@binder.do/react",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.4.4",
+  "description": "Headless React editors for Binder fields, records and transactions",
+  "license": "MIT",
+  "author": "Marek Pazik",
+  "homepage": "https://binder.do",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mpazik/binder.git",
+    "directory": "packages/react"
+  },
+  "keywords": [
+    "binder",
+    "react",
+    "headless",
+    "editor",
+    "form"
+  ],
   "type": "module",
-  "main": "./src/index.ts",
-  "types": "./src/index.ts",
   "exports": {
     ".": {
-      "types": "./src/index.ts",
-      "default": "./src/index.ts"
+      "binder-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     },
     "./styles.css": "./src/styles.css"
   },
+  "files": [
+    "dist",
+    "src/styles.css"
+  ],
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "build": "tsdown",
+    "prepack": "bun run build",
     "dev": "vite --host 127.0.0.1 --port 47121 --strictPort --bypass-lock",
     "visual:capture": "ui-visual capture",
     "visual:stop": "ui-visual stop",
@@ -24,13 +50,15 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
-    "@binder/repo": "workspace:*",
-    "@binder/utils": "workspace:*"
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "react": "^19.0.0"
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@binder/repo": "workspace:*",
+    "@binder/utils": "workspace:*",
     "@happy-dom/global-registrator": "^21.0.4",
     "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
@@ -42,6 +70,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
+    "tsdown": "^0.23.13",
     "ui-visual": "workspace:*",
     "vite": "^8.4.6"
   }

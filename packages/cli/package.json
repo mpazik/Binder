@@ -78,7 +78,8 @@
       "before:init": [
         "[ $(git branch --show-current) = main ] || (echo 'Must be on main branch' && exit 1)",
         "cd ../.. && bun run check:verify"
-      ]
+      ],
+      "after:bump": "cd ../react && npm pkg set version=${version} && git add package.json"
     }
   },
   "dependencies": {

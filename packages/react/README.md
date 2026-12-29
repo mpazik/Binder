@@ -2,7 +2,15 @@
 
 Headless React editors for Binder fields, records and transactions.
 
-Status: the package is private and has no build yet. Only this repository can import it. The record browser of `binder http` uses it.
+The record browser of `binder http` uses this package. The API can change before version 1.0.
+
+## Install
+
+```sh
+npm install @binder.do/react react react-dom
+```
+
+The package needs React 19 and a bundler, such as Vite. Use the same version as `@binder.do/cli`: both packages are released together.
 
 ## Edit a transaction
 
@@ -71,7 +79,7 @@ import {
 - When someone deleted a record or a field that the stage changes, the stage cannot open. The user can remove these changes or discard the stage.
 - `onSaved` is called after Apply, `onStaged` after a save to the stage, and `onDiscarded` after the stage was removed.
 
-`createHttpStage` takes the URL of another server as its second argument. For another backend, implement `StageSource`. `src/data-source.ts` describes the errors that the editor expects.
+`createHttpStage` takes the URL of another server as its second argument. For another backend, implement `StageSource`. The comments of this type describe the errors that the editor expects.
 
 ## Edit or show a fieldset
 
@@ -142,13 +150,20 @@ In a form, choose the component by the type of the linked record and the layout 
 
 A `DataSource` connects the editor to a backend with five functions: `getRecordSchema`, `fetchEntity`, `search`, `getVersion` and `transact`. The backend sets the author.
 
-`transact` must save only when `previous` is still the latest transaction. Otherwise two people can overwrite each other. `src/data-source.ts` describes the errors that the editor expects.
+`transact` must save only when `previous` is still the latest transaction. Otherwise two people can overwrite each other. The comments of the `DataSource` type describe the errors that the editor expects.
 
 For `binder http`, use `createHttpDataSource()`. It calls the server that served the page. To call another server, pass its URL, such as `createHttpDataSource("http://127.0.0.1:4000")`. That server must allow requests from other origins.
 
-This one uses a `KnowledgeGraph` directly:
+This one uses the `kg` of `openWorkspace` directly:
 
 ```ts
+import {
+  type DataSource,
+  type ErrorObject,
+  isErr,
+  ok,
+} from "@binder.do/react";
+
 const dataSource: DataSource = {
   getRecordSchema: kg.getRecordSchema,
   fetchEntity: (ref) => kg.fetchEntity(ref),
@@ -211,10 +226,11 @@ The relation editor keeps the attributes of a link, such as a role, until the us
 
 ## Customize
 
-- **Colors and sizes:** `@binder.do/react/styles.css` is the default look. It follows the `color-scheme` of the page, and the font is inherited. Set its variables on `:root`:
+- **Colors and sizes:** `@binder.do/react/styles.css` is the default look. It follows the `color-scheme` of the page, and the font is inherited. Set `color-scheme` in your CSS: some production builds, such as those of Vite, ignore a value from a `<meta>` tag or a `style` attribute. Set the variables of the stylesheet on `:root`:
 
   ```css
   :root {
+    color-scheme: light dark;
     --binder-text: var(--your-text-color);
     --binder-font-size: 1rem;
     --binder-line-height: 1.5rem;
@@ -236,11 +252,11 @@ The relation editor keeps the attributes of a link, such as a role, until the us
 />
 ```
 
-## Dependencies
+## Develop this package
+
+Other packages of this repository import the source of this package, so you need a build only to publish. `bun run build` writes it to `dist`. The build includes the code and types of `@binder/repo` and `@binder/utils`, which are not on npm. It fails when the output imports a package that is not a dependency.
 
 The record search and the descriptions use [Base UI](https://base-ui.com). Import only its `autocomplete` and `tooltip` parts. Pi Roam shares these with its plugins and refuses parts that it does not share, such as `combobox` and `select`.
-
-## Preview and review
 
 `bun run dev` serves the workbench at `/ui`. It shows each editor in its important states with sample data.
 

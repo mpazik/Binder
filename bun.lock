@@ -77,13 +77,14 @@
     },
     "packages/react": {
       "name": "@binder.do/react",
-      "version": "0.0.0",
+      "version": "0.4.4",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
-        "@binder/repo": "workspace:*",
-        "@binder/utils": "workspace:*",
+        "zod": "^4.6.7",
       },
       "devDependencies": {
+        "@binder/repo": "workspace:*",
+        "@binder/utils": "workspace:*",
         "@happy-dom/global-registrator": "^21.0.4",
         "@playwright/test": "^1.66.1",
         "@tailwindcss/vite": "^4.3.5",
@@ -95,11 +96,13 @@
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "tailwindcss": "^4.3.5",
+        "tsdown": "^0.23.13",
         "ui-visual": "workspace:*",
         "vite": "^8.4.6",
       },
       "peerDependencies": {
         "react": "^19.0.0",
+        "react-dom": "^19.0.0",
       },
     },
     "packages/repo": {

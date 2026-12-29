@@ -25,6 +25,7 @@
     "check:verify": "prettier --check . && eslint packages/ && bun typecheck && bun run test",
     "mcp:inspect": "bunx @modelcontextprotocol/inspector bun run dev mcp",
     "release": "cd packages/cli && bun run release",
+    "release:react": "cd packages/react && npm publish",
     "release:preview": "cd packages/cli && bun run release --dry-run"
   },
   "private": true,

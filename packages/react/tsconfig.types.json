@@ -1,0 +1,15 @@
+{
+  // Builds the published declarations. TypeScript emits no declarations for
+  // packages that it finds in node_modules, so `paths` points to their source.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "baseUrl": "../..",
+    "paths": {
+      "@binder/utils": ["packages/utils/src/index.ts"],
+      "@binder/repo/model": ["packages/repo/src/model/index.ts"],
+      "@binder/repo/validation": ["packages/repo/src/data-type-validators.ts"]
+    }
+  },
+  "include": ["src/index.ts"]
+}

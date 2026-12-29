@@ -2,9 +2,13 @@ import { type ChildProcess } from "node:child_process";
 import { chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import { createHttpDataSource, type TransactInput } from "@binder.do/react";
 import type { EntityRef } from "@binder/repo";
 import { isErr, ok, throwIfError } from "@binder/utils";
+// The package name resolves to the build, which these tests do not need.
+import {
+  createHttpDataSource,
+  type TransactInput,
+} from "../../react/src/index.ts";
 import {
   binderDir,
   setupWorkspace,

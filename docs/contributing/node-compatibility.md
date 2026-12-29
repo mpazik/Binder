@@ -19,15 +19,19 @@ bun run dev            # run under Bun (dev mode)
 
 The build step (`packages/cli/build.ts`) uses `Bun.build()` with `target: "node"` to produce a single bundled file at `packages/cli/dist/index.js`. Native dependencies like `better-sqlite3` are marked external.
 
-## Published package
+## Published packages
 
-`@binder.do/cli` is the only published package. It has two entries:
+`@binder.do/cli` and `@binder.do/react` are the public packages. They share one version. `bun run release` sets it in both and publishes the CLI. Then run `bun run release:react` to publish the React package.
+
+`@binder.do/cli` has two entries:
 - **`@binder.do/cli`** runs the CLI. Its types describe a `server.ts` module.
 - **`@binder.do/cli/workspace`** opens a workspace from another program. This is the public API for local access.
 
-`@binder/repo` and `@binder/utils` are internal. The build bundles their code and their types. Do not publish `@binder/repo/local`: it opens a workspace without the transaction log, undo and Markdown rendering, and the CLI cannot open a database that it created. The `@binder` scope on npm belongs to someone else, so a public package must use `@binder.do`.
+`@binder/repo` and `@binder/utils` are internal. The build of each public package bundles their code and their types. Do not publish `@binder/repo/local`: it opens a workspace without the transaction log, undo and Markdown rendering, and the CLI cannot open a database that it created. The `@binder` scope on npm belongs to someone else, so a public package must use `@binder.do`.
 
-`tsdown` builds the declarations from `packages/cli/tsconfig.types.json`. The build fails when they import a package that is not a dependency of the CLI. `npm pack` and `npm publish` run the production build first.
+`tsdown` builds the declarations of each package from its `tsconfig.types.json`, and the JavaScript of the React package. The build fails when the output imports a package that is not a dependency. `npm pack` and `npm publish` run the production build first.
+
+Code in this repository uses the source of the public packages through the `binder-source` export condition. `tsconfig.json` and the build of the record browser set it.
 
 ## Platform-specific modules
 

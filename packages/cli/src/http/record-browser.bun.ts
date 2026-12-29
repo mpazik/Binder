@@ -13,6 +13,7 @@ export const buildRecordBrowser = async (outdir: string): ResultAsync<void> => {
       entrypoints: [join(sourceDir, "app.js")],
       outdir,
       target: "browser",
+      conditions: ["binder-source"],
       minify: true,
       define: { "process.env.NODE_ENV": '"production"' },
     });

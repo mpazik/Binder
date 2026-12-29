@@ -8,6 +8,8 @@
     "allowJs": true,
 
     "moduleResolution": "bundler",
+    // Resolves the public packages to their source instead of their build.
+    "customConditions": ["binder-source"],
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,

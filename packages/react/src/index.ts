@@ -1,3 +1,23 @@
+// A host needs these to write a data source or an editor, and cannot install
+// the internal packages that define them.
+export { fail, isErr, ok } from "@binder/utils";
+export type {
+  ErrorObject,
+  IsoTimestamp,
+  Result,
+  ResultAsync,
+} from "@binder/utils";
+export type {
+  EntityRef,
+  FieldAttrDef,
+  FieldChangesetInput,
+  FieldDef,
+  Fieldset,
+  FieldValue,
+  QueryParams,
+  RecordSchema,
+  TransactionHash,
+} from "@binder/repo/model";
 export type {
   FieldEditorProps,
   RecordItemProps,
