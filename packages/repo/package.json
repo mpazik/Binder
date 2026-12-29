@@ -41,7 +41,7 @@
   },
   "dependencies": {
     "@binder/utils": "workspace:*",
-    "better-sqlite3": "^12.11.1",
+    "better-sqlite3": "^13.2.0",
     "diff-match-patch-es": "1.0.1",
     "drizzle-kit": "^0.31.11",
     "drizzle-orm": "^0.45.4",
