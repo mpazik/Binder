@@ -307,10 +307,6 @@ export const getRelationRef = (value: FieldValue): string | undefined => {
   return undefined;
 };
 
-/**
- * Returns the position an insert or remove takes in `arr`. Without an explicit
- * position, an insert appends and a remove takes the last equal value.
- */
 const getMutationPosition = (
   arr: FieldValue[],
   mutation: ListMutationInsert | ListMutationRemove,

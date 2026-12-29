@@ -265,9 +265,6 @@ describe("changeset", () => {
       ).toThrowError();
     });
 
-    // An append before a positionless remove shifts the last index away from
-    // the removed item. The remove must search by value rather than target
-    // the last element.
     it("removes correct item when an append shifts the last index", () =>
       check(
         ["old value\n"],
@@ -382,14 +379,14 @@ describe("changeset", () => {
       expect(resolveListPositions(entity, input)).toEqual(expected);
     };
 
-    it("gives a value remove the position of the last equal value", () =>
+    it("remove of a duplicated value takes the last occurrence", () =>
       check(
         { tags: ["a", "b", "a"] },
         { tags: ["seq", [["remove", "a"]]] },
         { tags: ["seq", [["remove", "a", 2]]] },
       ));
 
-    it("gives an append the list length", () =>
+    it("insert without a position goes after the last item", () =>
       check(
         { tags: ["a"] },
         { tags: ["seq", [["insert", "b"]]] },
@@ -446,14 +443,14 @@ describe("changeset", () => {
         },
       ));
 
-    it("keeps changes that are not seq changes", () =>
+    it("leaves a set change as it is", () =>
       check(
         { title: "Old" },
         { title: ["set", "New", "Old"] },
         { title: ["set", "New", "Old"] },
       ));
 
-    it("throws when a removed value is not in the list", () => {
+    it("rejects a remove of a value that is not in the list", () => {
       expect(() =>
         resolveListPositions(
           { tags: ["a"] },
@@ -462,7 +459,7 @@ describe("changeset", () => {
       ).toThrowError();
     });
 
-    it("makes the inverse restore the list order", () => {
+    it("inverse of inserts mixed with value removes restores the original list", () => {
       const entity = { tags: ["a", "b", "c", "d"] };
       const changeset = resolveListPositions(entity, {
         tags: [
@@ -1157,7 +1154,7 @@ describe("changeset", () => {
       expect(normalizeValueChange(change)).toEqual(change);
     });
 
-    it("keeps the order of seq mutations", () => {
+    it("canonical form keeps list mutations with unsorted positions in the given order", () => {
       const raw: FieldChangeset = {
         tags: [
           "seq",

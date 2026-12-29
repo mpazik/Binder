@@ -78,7 +78,7 @@ Resolves conflicts when two changesets are based on the same entity state. If Dâ
 
 ### Consistent Ordering
 
-Before hashing, changesets are put into a consistent order: field changes are sorted by field ID. This ensures identical logical changes always produce the same hash regardless of field order. Seq mutations keep their order, because a different order gives a different result.
+Before hashing, a changeset's field changes are sorted by field ID, so field order does not affect the hash. Seq mutations keep their order, because a different order gives a different result.
 
 ### Deletion as Full Field Retraction
 

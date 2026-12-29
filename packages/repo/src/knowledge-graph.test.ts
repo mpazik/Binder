@@ -956,7 +956,7 @@ describe("knowledge graph", () => {
         );
       });
 
-      it("restores the list order of a deleted entity", async () => {
+      it("restores a deleted entity with its fields and list order", async () => {
         throwIfError(
           await kg.update({
             author: mockAuthor,

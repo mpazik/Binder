@@ -28,10 +28,6 @@ import { applyConfigChangesetToSchema } from "./changeset-applier.ts";
 import { getVersion } from "./transaction-store";
 import { fetchEntityFieldset, getLastEntityId } from "./entity-store";
 
-/**
- * Stores the position of every list insert and remove, so that the inverse
- * of the transaction restores the exact list order.
- */
 const resolveEntitiesListPositions = async <N extends NamespaceEditable>(
   tx: DbTransaction,
   namespace: N,
