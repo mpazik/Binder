@@ -1,6 +1,6 @@
 {
   "name": "@binder.do/react",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Headless React editors for Binder fields, records and transactions",
   "license": "MIT",
   "author": "Marek Pazik",
