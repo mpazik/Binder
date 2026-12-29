@@ -197,7 +197,9 @@ const transformEntity = (
   for (const [fieldKey, value] of Object.entries(entity)) {
     const isRelation = isRelationField(fieldKey, schema);
 
-    if (typeof value === "string" && isRelation) {
+    if (schema.fields[fieldKey]?.dataType === "object") {
+      result[fieldKey] = value;
+    } else if (typeof value === "string" && isRelation) {
       result[fieldKey] = transformValue(value, refMap, mode);
     } else if (Array.isArray(value)) {
       result[fieldKey] = transformArrayValue(

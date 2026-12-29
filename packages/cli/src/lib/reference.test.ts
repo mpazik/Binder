@@ -102,6 +102,17 @@ describe("reference", () => {
       );
     });
 
+    it("resolves the project key on the record but not inside properties", async () => {
+      const properties = {
+        [mockProjectField.key]: mockProjectKey,
+        entries: [{ label: { visible: true } }],
+      };
+      await check(
+        { [mockProjectField.key]: mockProjectKey, properties },
+        { [mockProjectField.key]: mockProjectUid, properties },
+      );
+    });
+
     it("normalizes nested relation references", async () => {
       await check(
         {
