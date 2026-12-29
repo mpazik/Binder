@@ -69,7 +69,12 @@ export type LoadedTransaction = {
 export type TransactionState =
   | { status: "loading" }
   /** With a hash, the stage was read, so the user can discard it. */
-  | { status: "failed"; error: ErrorObject; stageHash?: string }
+  | {
+      status: "failed";
+      error: ErrorObject;
+      stageHash?: string;
+      refsMissingInWorkspace?: EntityRef[];
+    }
   | { status: "discarded" }
   | LoadedTransaction;
 

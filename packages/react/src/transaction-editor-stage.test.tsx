@@ -70,12 +70,18 @@ const createMockStage = async (
       ? ok(stored)
       : fail("stage-changed", "Stage changed");
   };
-  const edit: StageSource["edit"] = async ({ hash, message, records }) => {
+  const edit: StageSource["edit"] = async ({
+    hash,
+    message,
+    records = [],
+    unstage = [],
+  }) => {
     const opened = open(hash);
     if (isErr(opened)) return opened;
     const next = new Map(
       opened.data.records.map((it) => [String(it.$ref ?? it.uid), it]),
     );
+    for (const ref of unstage) next.delete(String(ref));
     const acceptedValuesByRef = { ...opened.data.acceptedValuesByRef };
     for (const input of records as Fieldset[]) {
       const ref = String(input.$ref ?? input.uid);
@@ -136,7 +142,12 @@ const createMockStage = async (
       : ok(undefined);
   };
   const source: StageSource = {
-    getRecordSchema: kg.getRecordSchema,
+    getRecordSchema: async () => {
+      for (const { $ref } of stored?.records ?? [])
+        if ($ref && isErr(await kg.fetchEntity($ref as EntityRef)))
+          return fail("stage-does-not-fit", "Stage does not fit the workspace");
+      return kg.getRecordSchema();
+    },
     read: async () => {
       const opened = open();
       if (isErr(opened)) return opened;
@@ -181,6 +192,7 @@ const createMockStage = async (
   return {
     source,
     getRecords: () => stored?.records ?? null,
+    getMessage: () => stored?.message,
     editElsewhere: async (record: Fieldset) =>
       throwIfError(
         await edit({
@@ -494,6 +506,29 @@ describe("transaction editor of a stage", () => {
     await user.click(getButton("Discard stage"));
     await screen.findByText(/^The stage was discarded/);
     expect(stage.getRecords()).toBeNull();
+  });
+
+  it("change of a deleted record is removed, and the rest of the stage opens", async () => {
+    const { user, stage } = await setup({
+      records: [{ $ref: "_missing001", title: "Lost" }, titleChange],
+    });
+    await user.click(getButton("Remove these changes from stage"));
+    await screen.findByText("Staged title");
+    expect([stage.getRecords(), isBlocked("Apply 1 change")]).toEqual([
+      [titleChange],
+      false,
+    ]);
+  });
+
+  it("cleared message is removed from the stage", async () => {
+    const { user, stage } = await setup({
+      records: [titleChange],
+      message: "Plan",
+    });
+    await user.clear(screen.getByRole("textbox", { name: "Message" }));
+    await user.click(getButton("Save to stage"));
+    await screen.findByText("Saved to the stage.");
+    expect(stage.getMessage()).toBe("");
   });
 
   describe("lost answer", () => {

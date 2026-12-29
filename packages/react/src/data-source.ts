@@ -60,7 +60,9 @@ export type StagedTransaction = {
 export type StageEdit = {
   hash: string;
   message?: string;
-  records: FieldChangesetInput[];
+  records?: FieldChangesetInput[];
+  /** Must also work for a record that is no longer in the workspace. */
+  unstage?: EntityRef[];
 };
 
 /**

@@ -208,7 +208,7 @@ A stage is one named transaction that is prepared but not saved to the workspace
 
 The built-in record browser lists the stages in its sidebar. Open one to review, edit, apply or discard it.
 
-The body of `PATCH` has the same shape as `POST /api/transactions`. The first request sets the author, or takes it from the workspace config. Later requests keep the author and message unless they give new ones.
+The body of `PATCH` has the same shape as `POST /api/transactions`. The first request sets the author, or takes it from the workspace config. Later requests keep the author and message unless they give new ones. An empty message removes the stored one.
 
 ```bash
 curl -X PATCH http://127.0.0.1:4000/api/stages/travel \
@@ -220,13 +220,23 @@ curl -X POST http://127.0.0.1:4000/api/stages/travel/apply \
   -d '{"hash":"<hash>"}'
 ```
 
+To take the changes of a record out of the stage, send its UID or key in `unstage`:
+
+```bash
+curl -X PATCH http://127.0.0.1:4000/api/stages/travel \
+  -H 'Content-Type: application/json' \
+  -d '{"unstage":["holiday"]}'
+```
+
+This removes a staged change, a new record or a delete, before the other changes of the request are added. Links that a staged delete would remove also stay. `unstage` also works when the record is no longer in the workspace. Such a stage cannot be applied or edited until you do this.
+
 When other clients can change the same stage, send the `hash` that you read also with the other writes: as `hash` in the body of `PATCH`, and as `DELETE /api/stages/:name?hash=<hash>`. The server then refuses the write when the stage changed. `PATCH` with a `hash` never creates a stage, so a late edit does not bring back a stage that was applied or discarded.
 
 A `PATCH` that sends a field again accepts the current workspace value of that field and settles its conflict. To never settle a value that you have not read, also send `previous`, the `hash` from `GET /api/version`. Read it before the workspace values.
 
 A request that fails leaves the stage and the workspace unchanged:
 - `400` — a value or the stage name is not valid. `errors` lists the invalid values. With the key `stage-edit-unsupported`, apply the stage first, then make the edit.
-- `404` — the stage (`stage-not-found`) or the record (`entity-not-found`) does not exist.
+- `404` — the stage (`stage-not-found`) or the record (`entity-not-found`) does not exist, or the stage has no changes of a record in `unstage` (`stage-change-not-found`).
 - `409` with the key `stage-changed` — the stage changed after the hash was read. Read the stage and review it again.
 - `409` with the key `version-mismatch` — the workspace has a newer transaction than `previous`. Read the workspace values again, then send the edit with the new `previous`.
 - `409` with the key `stage-conflict` — the workspace changed fields that the stage also changes. `errors` names each field. Send the value to keep with `PATCH`, then apply again.

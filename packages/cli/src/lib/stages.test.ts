@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "bun:test";
 import { isErr, ok, omit, throwIfError } from "@binder/utils";
 import "@binder/utils/tests";
-import type { Fieldset, KnowledgeGraph } from "@binder/repo";
+import type { EntityRef, Fieldset, KnowledgeGraph } from "@binder/repo";
 import {
   mockProjectUid,
   mockTask1Record,
@@ -399,6 +399,78 @@ describe("stages", () => {
       expect(await getVersion()).toBe(version);
       expect(await stages.read("travel")).toBeOk();
     });
+  });
+
+  describe("unstage", () => {
+    const checkUnstaged = async (
+      edits: StageEdit[],
+      ref: string,
+      expected: object[],
+    ) => {
+      await stageAll(edits);
+      throwIfError(
+        await stages.edit("travel", [], { unstage: [ref as EntityRef] }),
+      );
+      const { records = [] } = throwIfError(await stages.read("travel"));
+      expect(records as object[]).toEqual(expected);
+    };
+    const stagedTitle = { $ref: mockTask1Uid, title: "Staged" };
+
+    it("delete of a linked project is removed together with its removed links", () =>
+      checkUnstaged(
+        [edit(stagedTitle), edit({ $ref: mockProjectUid, $delete: true })],
+        mockProjectUid,
+        [stagedTitle],
+      ));
+
+    it("change found by the key of its record is removed", () =>
+      checkUnstaged(
+        [edit(stagedTitle), edit(createHoliday)],
+        mockTask1Record.key,
+        [stagedHoliday],
+      ));
+
+    it("unstaging a new project clears the link that a staged task has to it", () =>
+      checkUnstaged(
+        [edit(createTrip), edit({ ...createHoliday, project: tripUid })],
+        "trip",
+        [stagedHoliday],
+      ));
+
+    it("unstaging a new record that someone else created meanwhile does not stage its delete", async () => {
+      await stageAll([edit(createHoliday)]);
+      await updateWorkspace(createHoliday);
+      await checkUnstaged([], holidayUid, []);
+    });
+
+    it("stage can be applied after the change of a deleted record is removed", async () => {
+      await stageAll([edit(stagedTitle, createHoliday)]);
+      await updateWorkspace({ $ref: mockTask1Uid, $delete: true });
+      await checkUnstaged([], mockTask1Uid, [stagedHoliday]);
+
+      expect(await stages.apply("travel")).toBeOk();
+      expect((await fetchState(ctx.kg))[holidayUid]).toEqual(stagedHoliday);
+    });
+
+    it("unstaging a record without staged changes is refused, and the edit sent with it is not staged", async () => {
+      await stageAll([edit(stagedTitle)]);
+      const before = await stages.read("travel");
+      expect(
+        await stages.edit("travel", [edit(createHoliday)], {
+          unstage: [mockTask2Uid],
+        }),
+      ).toBeErrWithKey("stage-change-not-found");
+      expect(await stages.read("travel")).toEqual(before);
+    });
+  });
+
+  it("empty message removes the stored message", async () => {
+    await stageAll([
+      { ...edit(createHoliday), message: "Trip plan" },
+      { message: "" },
+    ]);
+    const { message } = throwIfError(await stages.read("travel"));
+    expect(message).toBeUndefined();
   });
 
   it("stage that changed after its review is refused, and is applied with its new hash", async () => {

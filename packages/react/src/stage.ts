@@ -1,4 +1,10 @@
-import { type ErrorObject, isErr, omit, type ResultAsync } from "@binder/utils";
+import {
+  createError,
+  type ErrorObject,
+  isErr,
+  omit,
+  type ResultAsync,
+} from "@binder/utils";
 import type {
   EntityRef,
   FieldChangesetInput,
@@ -40,7 +46,6 @@ export type StagedConfig = {
 export type LoadedStage = {
   hash: string;
   author: string;
-  message?: string;
   /** Read-only, because the editor has no form for config records. */
   configs: StagedConfig[];
   /** The records as the stage has them, by record id. */
@@ -103,6 +108,22 @@ const loadConfig = async (
   };
 };
 
+const findMissingRefs = async (
+  source: DataSource,
+  records: FieldChangesetInput[],
+): Promise<EntityRef[]> => {
+  const refs = (records as Fieldset[])
+    .filter(({ type }) => type === undefined)
+    .map(({ $ref, uid, key }) => ($ref ?? uid ?? key) as EntityRef);
+  const missing: EntityRef[] = [];
+  for (const ref of refs) {
+    const found = await source.fetchEntity(ref);
+    if (isErr(found) && found.error.key === "entity-not-found")
+      missing.push(ref);
+  }
+  return missing;
+};
+
 export const loadStage = async (
   source: DataSource,
   stage: StageSource,
@@ -128,7 +149,20 @@ export const loadStage = async (
     // The stage does not know a UID that the editor makes up.
     { canAddUids: false },
   );
-  if (isErr(loaded)) return failWith(loaded.error);
+  if (isErr(loaded)) {
+    // The staged schema also fails to load when a record is missing.
+    const refsMissingInWorkspace = await findMissingRefs(source, records);
+    if (refsMissingInWorkspace.length === 0) return failWith(loaded.error);
+    return {
+      status: "failed",
+      error: createError(
+        "entity-not-found",
+        `It changes records that are no longer in the workspace: ${refsMissingInWorkspace.join(", ")}`,
+      ),
+      stageHash: hash,
+      refsMissingInWorkspace,
+    };
+  }
 
   const loadedConfigs: StagedConfig[] = [];
   for (const [index, input] of configs.entries()) {
@@ -156,7 +190,6 @@ export const loadStage = async (
     stage: {
       hash,
       author,
-      message,
       configs: loadedConfigs,
       drafts: loaded.data.records.map(({ draft }) => draft),
       revision,
@@ -206,21 +239,6 @@ const pickInput = (
     keys.map((key) => [key, getInputValue(schema, key, values[key])]),
   );
 
-const getInputToRemove = (
-  schema: RecordSchema,
-  staged: RecordDraft,
-): Fieldset => {
-  if (staged.kind === "create") return { $delete: true };
-  if (staged.kind === "update")
-    return pickInput(schema, staged.base, getChangedKeys(staged));
-  // A stage has no way to drop a delete. The same record again cancels it.
-  return Object.fromEntries(
-    Object.entries(omit(staged.base, ["id", "txIds"])).filter(
-      ([, value]) => value !== null && value !== undefined,
-    ),
-  ) as Fieldset;
-};
-
 const getInputToEdit = (
   schema: RecordSchema,
   staged: RecordDraft,
@@ -246,26 +264,22 @@ export const buildStageEdit = (
 ): StageEditToSend | null => {
   const inputs: FieldChangesetInput[] = [];
   const sentIds: number[] = [];
+  const unstage: EntityRef[] = [];
   for (const [id, staged] of drafts.entries()) {
     const record = records.find((it) => it.id === id);
-    const input = record
-      ? getInputToEdit(schema, staged, record)
-      : getInputToRemove(schema, staged);
-    if (!input) continue;
+    const input = record && getInputToEdit(schema, staged, record);
+    if (record && !input) continue;
     const ref = getRef(staged);
     if (ref === undefined) return null;
-    const isRestored = !record && staged.kind === "delete";
-    inputs.push(
-      (isRestored ? input : { $ref: ref, ...input }) as FieldChangesetInput,
-    );
+    if (!input) {
+      unstage.push(ref);
+      continue;
+    }
+    inputs.push({ $ref: ref, ...input } as FieldChangesetInput);
     sentIds.push(id);
   }
   return {
-    edit: {
-      hash,
-      records: inputs,
-      ...(message.trim() && { message: message.trim() }),
-    },
+    edit: { hash, message: message.trim(), records: inputs, unstage },
     sentIds,
   };
 };
@@ -278,10 +292,8 @@ export const hasEdits = (
 ): boolean => {
   const find = (draft: RecordDraft) =>
     next.stage?.drafts.find((it) => getRef(it) === getRef(draft));
-  const isMessageStored =
-    !edited.message.trim() || edited.message.trim() === next.message;
   return (
-    isMessageStored &&
+    edited.message.trim() === next.message &&
     drafts.every((staged, id) => {
       const record = edited.records.find((it) => it.id === id);
       const stored = find(staged);

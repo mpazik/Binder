@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type {
+  EntityRef,
   Namespace,
   NamespaceSchema,
   Transaction,
@@ -25,6 +26,7 @@ import {
   parseDraft,
   previewDraft,
   serializeDraft,
+  unstageChanges,
   type StageDraft,
   type StageEdit,
 } from "./stage-draft.ts";
@@ -64,8 +66,9 @@ type ExpectedStage = { hash?: string };
  * values. With the `previous` transaction that was read, a workspace that
  * changed since then is refused, so no unseen value is settled.
  */
-type ExpectedStageAndWorkspace = ExpectedStage & {
+type StageEditOptions = ExpectedStage & {
   previous?: TransactionHash;
+  unstage?: EntityRef[];
 };
 
 /**
@@ -79,7 +82,7 @@ export type Stages = {
   edit: (
     name: string,
     edits: StageEdit[],
-    options?: ExpectedStageAndWorkspace,
+    options?: StageEditOptions,
   ) => ResultAsync<EditedStage>;
   /**
    * Calls `read` while the workspace shows the staged transaction as applied.
@@ -233,9 +236,10 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
       const { hash, draft } = stage.data;
       return ok({ hash, ...draft });
     },
-    edit: (name, edits, { hash, previous } = {}) =>
+    edit: (name, edits, { hash, previous, unstage = [] } = {}) =>
       withLock(async () => {
-        const stage = await (hash === undefined ? loadIfExists : load)(name);
+        const mustExist = hash !== undefined || unstage.length > 0;
+        const stage = await (mustExist ? load : loadIfExists)(name);
         if (isErr(stage)) return stage;
         if (stage.data) {
           const unchanged = checkHash(name, stage.data.hash, hash);
@@ -250,12 +254,12 @@ export const createStages = ({ fs, kg, config }: StagesCtx): Stages => {
               `The workspace changed: its latest transaction is ${version.data.hash}, not ${previous}`,
             );
         }
-        const edited = await editDraft(
-          kg,
-          stage.data?.draft ?? null,
-          edits,
-          config.author,
-        );
+        const current =
+          stage.data && unstage.length > 0
+            ? await unstageChanges(kg, stage.data.draft, unstage, config.author)
+            : ok(stage.data?.draft ?? null);
+        if (isErr(current)) return current;
+        const edited = await editDraft(kg, current.data, edits, config.author);
         if (isErr(edited)) return edited;
         const { draft, editTransactions } = edited.data;
         const saved = await save(name, draft);

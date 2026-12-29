@@ -132,9 +132,11 @@ const DiscardQuestion = ({
 
 export const FailedStage = ({
   message,
+  onUnstageMissing,
   onDiscard,
 }: {
   message: string;
+  onUnstageMissing?: () => void;
   onDiscard: () => void;
 }): ReactElement => {
   const [isAsking, setAsking] = useState(false);
@@ -158,6 +160,15 @@ export const FailedStage = ({
           >
             Discard stage…
           </button>
+          {onUnstageMissing && (
+            <button
+              type="button"
+              data-slot="binder-stage-action"
+              onClick={onUnstageMissing}
+            >
+              Remove these changes from stage
+            </button>
+          )}
         </div>
       )}
     </div>

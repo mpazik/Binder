@@ -483,19 +483,19 @@ const mergeMetadata = (
   edits: StageEdit[],
   defaultAuthor: string,
 ): TransactionInput => {
-  const latest = (key: "author" | "message" | "source" | "channel") =>
+  const latest = (key: "author" | "source" | "channel") =>
     edits.map((edit) => edit[key]).findLast(Boolean) ?? draft?.[key];
+  const message =
+    edits
+      .map((edit) => edit.message)
+      .findLast((value) => value !== undefined) ?? draft?.message;
   const tags = [
     ...new Set([
       ...(draft?.tags ?? []),
       ...edits.flatMap((edit) => edit.tags ?? []),
     ]),
   ];
-  const [message, source, channel] = [
-    latest("message"),
-    latest("source"),
-    latest("channel"),
-  ];
+  const [source, channel] = [latest("source"), latest("channel")];
   return {
     author: latest("author") ?? defaultAuthor,
     ...(draft?.createdAt && { createdAt: draft.createdAt }),
@@ -636,6 +636,76 @@ const splitRepeatedDeletes = async (
     });
   }
   return ok({ edits: remaining, repeatedUids });
+};
+
+/**
+ * Removes the staged changes of these records. The opposite edit cannot do
+ * that: it keeps the links that a staged delete removed, and it fails when the
+ * record is no longer in the workspace.
+ */
+export const unstageChanges = async (
+  kg: KnowledgeGraph,
+  draft: StageDraft,
+  refs: EntityRef[],
+  defaultAuthor: string,
+): ResultAsync<StageDraft> => {
+  const kept: Record<NamespaceEditable, EntityInput[]> = {
+    config: getInputs(draft, "config"),
+    record: getInputs(draft, "record"),
+  };
+  const deletedCreates: Record<NamespaceEditable, EntityInput[]> = {
+    config: [],
+    record: [],
+  };
+  for (const ref of refs) {
+    let isFound = false;
+    for (const namespace of namespaces) {
+      const stored = await fetchValues(kg, namespace, ref);
+      if (isErr(stored)) return stored;
+      const aliases = [ref, stored.data?.uid, stored.data?.key].filter(
+        (alias) => alias !== undefined,
+      );
+      const isMatch = (input: EntityInput) =>
+        [input.$ref, input.uid, input.key].some(
+          (value) => value !== undefined && aliases.includes(value),
+        );
+      const input = kept[namespace].find(isMatch);
+      if (!input) continue;
+      isFound = true;
+      // Other staged records can link to a new record. Its delete clears them.
+      if (isCreate(input) && !stored.data)
+        deletedCreates[namespace].push({
+          $ref: getRef(input) as string,
+          $delete: true,
+        });
+      else kept[namespace] = kept[namespace].filter((it) => it !== input);
+    }
+    if (!isFound)
+      return fail(
+        "stage-change-not-found",
+        `The stage has no changes of '${ref}'`,
+      );
+  }
+  const reduced: StageDraft = {
+    ...draft,
+    configs: kept.config as ChangesetsInput<"config">,
+    records: kept.record as ChangesetsInput<"record">,
+  };
+  const hasDeletes =
+    deletedCreates.config.length + deletedCreates.record.length > 0;
+  if (!hasDeletes) return ok(reduced);
+  const edited = await editDraft(
+    kg,
+    reduced,
+    [
+      {
+        configs: deletedCreates.config as ChangesetsInput<"config">,
+        records: deletedCreates.record as ChangesetsInput<"record">,
+      },
+    ],
+    defaultAuthor,
+  );
+  return isErr(edited) ? edited : ok(edited.data.draft);
 };
 
 export type EditedDraft = {

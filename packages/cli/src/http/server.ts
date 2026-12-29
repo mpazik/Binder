@@ -73,7 +73,11 @@ const TransactionBodySchema = TransactionInputSchema.extend({
 /** Without an author, a stage keeps its own. */
 const StageEditBodySchema = TransactionInputSchema.partial({
   author: true,
-}).extend({ hash: z.string().optional(), previous: PreviousSchema });
+}).extend({
+  hash: z.string().optional(),
+  previous: PreviousSchema,
+  unstage: z.array(z.string().transform((val) => val as EntityRef)).optional(),
+});
 
 const StageApplyBodySchema = z.object({ hash: z.string() });
 
@@ -81,6 +85,7 @@ const ERROR_STATUS: Record<string, ContentfulStatusCode> = {
   "invalid-stage-name": 400,
   "stage-edit-unsupported": 400,
   "stage-not-found": 404,
+  "stage-change-not-found": 404,
   "entity-not-found": 404,
   "stage-changed": 409,
   "stage-conflict": 409,
@@ -323,10 +328,11 @@ export const createHttpApp = (
     if (!edit.success)
       return jsonError(c, 400, "Invalid transaction: " + edit.error.message);
 
-    const { hash, previous, ...input } = edit.data;
+    const { hash, previous, unstage, ...input } = edit.data;
     const edited = await stages.edit(c.req.param("name"), [input], {
       hash,
       previous,
+      unstage,
     });
     if (isErr(edited)) return jsonFailureByKey(c, edited.error);
     return c.json(edited.data.stage);

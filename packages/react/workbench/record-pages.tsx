@@ -224,7 +224,7 @@ export const TransactionPage = (): ReactElement => (
     <Case title="Stage with a conflict and configuration" wide mobile dark>
       <TransactionEditor dataSource={mockDataSource} stage={mockMixedStage} />
     </Case>
-    <Case title="Stage that cannot open">
+    <Case title="Stage that cannot open" wide>
       <TransactionEditor
         dataSource={mockDataSource}
         stage={{

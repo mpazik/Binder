@@ -179,7 +179,7 @@ describe("stages over HTTP", () => {
     ).toEqual({ status: 204, body: null });
   });
 
-  it("edit with an older workspace version does not settle a value that the client has not seen", async () => {
+  it("edit with an older workspace version is refused and keeps the conflict, and with the latest version settles it", async () => {
     const changed = "task-create-api";
     const stage = await send("PATCH", "/stages/unseen", {
       records: [{ $ref: changed, title: "Mine" }],
@@ -205,6 +205,41 @@ describe("stages over HTTP", () => {
     });
     expect((await send("POST", "/stages/unseen/validate")).status).toBe(200);
     await send("DELETE", "/stages/unseen");
+  });
+
+  it("edit of a stage that changes a deleted record is refused until that change is unstaged", async () => {
+    await send("POST", "/transactions", {
+      records: [{ type: "Task", key: "short-lived", title: "Short" }],
+    });
+    const { uid } = (await send("GET", "/records/short-lived")).body;
+    await send("PATCH", "/stages/orphan", {
+      message: "Plan",
+      records: [
+        { $ref: uid, title: "Changed" },
+        { type: "Task", key: "kept", title: "Kept" },
+      ],
+    });
+    await send("POST", "/transactions", {
+      records: [{ $ref: uid, $delete: true }],
+    });
+    const edit = { message: "", records: [{ $ref: "kept", title: "Edited" }] };
+    expect((await send("PATCH", "/stages/orphan", edit)).status).toBe(500);
+    expect(
+      await send("PATCH", "/stages/orphan", { unstage: ["kept-not"] }),
+    ).toMatchObject({ status: 404, body: { key: "stage-change-not-found" } });
+
+    const { status, body } = await send("PATCH", "/stages/orphan", {
+      ...edit,
+      unstage: [uid],
+    });
+    expect({ status, message: body.message, records: body.records }).toEqual({
+      status: 200,
+      message: undefined,
+      records: [expect.objectContaining({ key: "kept", title: "Edited" })],
+    });
+    expect(
+      (await send("POST", "/stages/orphan/apply", { hash: body.hash })).status,
+    ).toBe(201);
   });
 
   it("edit with a hash does not bring back a stage that was applied", async () => {

@@ -44,6 +44,7 @@ export type StageActions = {
   discard: () => Promise<void>;
   /** Loads the stage again. Edits that are not saved are lost. */
   reload: () => Promise<void>;
+  unstageMissingRecords: () => Promise<void>;
 };
 
 const GONE = "The stage no longer exists. Someone applied or discarded it.";
@@ -145,11 +146,6 @@ export const createStageActions = ({
     const started = start("save");
     if (!started) return;
     const { before, isRetry } = started;
-    if (before.stage.message && !before.message.trim())
-      return returnToEditing(
-        before,
-        "Nothing was saved. You can change the message of a stage, but not remove it.",
-      );
     const toSend = buildStageEdit(before, before.stage);
     if (!toSend)
       return returnToEditing(
@@ -300,5 +296,17 @@ export const createStageActions = ({
     );
   };
 
-  return { save, apply, discard, reload };
+  const unstageMissingRecords = async () => {
+    const state = getState();
+    if (state.status !== "failed" || state.stageHash === undefined) return;
+    const { stageHash: hash, refsMissingInWorkspace: unstage } = state;
+    const result = await stage.edit({ hash, unstage });
+    // The first of two attempts can have changed the stage already.
+    const isChanged = !isErr(result) || result.error.key === "stage-changed";
+    if (!isChanged) return setState({ ...state, error: result.error });
+    setState(await loadStage(source, stage, 0));
+    getCallbacks().onStaged?.();
+  };
+
+  return { save, apply, discard, reload, unstageMissingRecords };
 };

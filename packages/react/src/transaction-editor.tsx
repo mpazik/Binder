@@ -59,7 +59,10 @@ import { useLatest } from "./use-latest.ts";
 export type { TransactionRecord, TransactionStatus };
 
 /** The part of the editor that exists only for a stage. */
-export type StageState = Omit<StageActions, "save"> & {
+export type StageState = Omit<
+  StageActions,
+  "save" | "unstageMissingRecords"
+> & {
   author: string;
   configs: StagedConfig[];
   changeCount: number;
@@ -79,6 +82,7 @@ export type TransactionEditorState =
       error: ErrorObject;
       /** Exists for a stage that cannot be shown. */
       discardStage?: () => Promise<void>;
+      unstageMissingRecords?: () => Promise<void>;
     }
   | { status: "discarded" }
   | {
@@ -262,6 +266,9 @@ export const useTransactionEditor = (
       status: "failed",
       error: state.error,
       discardStage: state.stageHash ? stageActions?.discard : undefined,
+      unstageMissingRecords: state.refsMissingInWorkspace?.length
+        ? stageActions?.unstageMissingRecords
+        : undefined,
     };
   if (!isLoaded(state)) return state;
 
@@ -458,11 +465,14 @@ export const TransactionEditor = ({
       </p>
     );
   if (editor.status === "failed") {
-    const { error, discardStage } = editor;
+    const { error, discardStage, unstageMissingRecords } = editor;
     if (discardStage)
       return (
         <FailedStage
           message={describeError(error)}
+          onUnstageMissing={
+            unstageMissingRecords && (() => void unstageMissingRecords())
+          }
           onDiscard={() => void discardStage()}
         />
       );
