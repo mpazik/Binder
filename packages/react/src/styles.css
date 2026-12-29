@@ -8,6 +8,14 @@
  */
 
 :where(:root) {
+  /*
+   * Lightning CSS, which Vite uses in production builds, replaces light-dark()
+   * with these two variables. It sets them only where the page sets
+   * color-scheme. Without a default, all colors are invalid on other pages.
+   */
+  --lightningcss-light: initial;
+  --lightningcss-dark: ;
+
   --binder-text: light-dark(#1d1d20, #e8e8ea);
   --binder-muted: light-dark(#696972, #92929b);
   --binder-line: light-dark(#d9d9df, #35353b);
