@@ -108,6 +108,11 @@ const shouldPersistDefault = (options?: {
 type InitTelemetryOptions = {
   telemetryNotice?: boolean;
   interface?: TelemetryInterface;
+  /**
+   * Set to `false` when Binder runs inside another application. The handlers
+   * keep the process alive after an uncaught error and report that error.
+   */
+  handleProcessErrors?: boolean;
   log?: { error: (msg: string, data?: Record<string, unknown>) => void };
   showNotice?: (msg: string) => void;
 };
@@ -135,7 +140,8 @@ export const initializeTelemetry = async (
   const telemetry = resolveTelemetryState(config);
   const ifc = options?.interface ?? "cli";
 
-  installProcessErrorHandlers(telemetry, ifc, options?.log);
+  if (options?.handleProcessErrors !== false)
+    installProcessErrorHandlers(telemetry, ifc, options?.log);
 
   return { telemetry, globalConfig: config };
 };

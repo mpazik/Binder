@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type {
-  EntityRef,
+  EntityRefInput,
   Namespace,
   NamespaceSchema,
   Transaction,
@@ -68,7 +68,7 @@ type ExpectedStage = { hash?: string };
  */
 type StageEditOptions = ExpectedStage & {
   previous?: TransactionHash;
-  unstage?: EntityRef[];
+  unstage?: EntityRefInput[];
 };
 
 /**

@@ -169,7 +169,7 @@ const fatalError = (
 };
 
 export const initializeMinimalRuntime = async (
-  options?: RuntimeOptions,
+  options?: RuntimeOptions & { handleProcessErrors?: boolean },
 ): ResultAsync<{ runtime: RuntimeContextInit; close: () => void }> => {
   const fs = createRealFileSystem();
   const logLevel = options?.logLevel || (isDevMode() ? "debug" : "info");
@@ -194,6 +194,7 @@ export const initializeMinimalRuntime = async (
     globalConfigResult.data,
     {
       telemetryNotice: options?.telemetryNotice,
+      handleProcessErrors: options?.handleProcessErrors,
       interface: options?.telemetryInterface,
       log,
       showNotice: (msg) => defaultUi.info(msg),

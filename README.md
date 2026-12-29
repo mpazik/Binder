@@ -225,20 +225,22 @@ $ binder read holiday --stage travel   # the workspace does not have this record
 $ binder stage apply travel
 ```
 
-Embed Binder directly. Use it in a one-off script, a long-running service, a library, or any Node/Bun app:
+Embed Binder directly. Use it in a one-off script, a long-running service, a library, or any Node.js app. Install it with `npm install @binder.do/cli`:
 
 ```ts
-import { open, isErr } from "@binder/repo/local";
+import { openWorkspace, isErr } from "@binder.do/cli/workspace";
 
-const repo = await open("/path/to/workspace"); // omit to run from cwd
-if (isErr(repo)) throw repo.error;
-const { data: kg } = repo;
+const workspace = await openWorkspace({ root: "/path/to/workspace" });
+if (isErr(workspace)) throw new Error(workspace.error.message);
+const { kg, close } = workspace.data;
 
 const r = await kg.search({ filters: { type: "Task", status: "complete" } });
 if (!isErr(r)) for (const t of r.data.items) console.log("-", t.title);
 
-await kg.close();
+await close();
 ```
+
+→ See [Workspace scripts](docs/features/cli/workspace-scripts.md#openworkspaceoptions) for the options and for changes with `update()`.
 
 **Workspace scripts.** As a convenience, files in `.binder/scripts/` (`.ts`, `.js`, `.mjs`, `.sh`) become first-class subcommands:
 
@@ -268,7 +270,7 @@ const mod: ServerModule = ({ kg }) => {
   const app = new Hono();
   app.get("/api/stats", async (c) => {
     const r = await kg.search({ filters: { type: "Task" } });
-    return c.json({ tasks: "data" in r ? r.data.length : 0 });
+    return c.json({ tasks: r.data?.items.length ?? 0 });
   });
   return app;
 };

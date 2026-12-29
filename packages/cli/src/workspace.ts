@@ -1,15 +1,17 @@
 import { resolve } from "node:path";
 import process from "node:process";
 import { fail, isErr, noop, ok, type ResultAsync } from "@binder/utils";
-import type { KnowledgeGraph, TransactionInput } from "@binder/repo";
+import type { TransactionInput } from "@binder/repo";
 import { type AppConfig, findBinderRoot } from "./config.ts";
 import { initializeFullRuntime, initializeMinimalRuntime } from "./runtime.ts";
+import { isBun, isBundled } from "./environment.ts";
 import type { LogLevel } from "./log.ts";
 import {
   parseWorkspaceRoot,
   requireWorkspaceAt,
 } from "./lib/workspace-root.ts";
 import { createStages, type Stages } from "./lib/stages.ts";
+import type { WorkspaceGraph } from "./lib/workspace-graph.ts";
 import {
   type UpdateOutcome,
   updateWithWarnings,
@@ -30,6 +32,7 @@ export type {
   UpdateOutcome,
   UpdateWarning,
 } from "./lib/update-with-warnings.ts";
+export type { WorkspaceGraph } from "./lib/workspace-graph.ts";
 
 /** Without `root`, `BINDER_WORKSPACE` wins, then the walk up from `cwd`. */
 type WorkspaceLocation =
@@ -62,7 +65,7 @@ export type WorkspaceHandle = {
    */
   update: (input: TransactionInput) => ResultAsync<UpdateOutcome>;
   /** `kg.update()` commits in the same way but does not return the warnings. */
-  kg: KnowledgeGraph;
+  kg: WorkspaceGraph;
   stages: Stages;
   config: AppConfig;
   /** Safe to call more than once. */
@@ -106,6 +109,13 @@ const resolveRoot = async (
 export const openWorkspace = async (
   options?: OpenWorkspaceOptions,
 ): ResultAsync<WorkspaceHandle> => {
+  if (isBundled() && isBun)
+    return fail(
+      "unsupported-runtime",
+      "Binder workspaces can only be opened from Node.js, not from Bun",
+      { suggestion: "Run this program with Node.js 22 or later" },
+    );
+
   const clientId = options?.clientId;
   if (clientId !== undefined && !CLIENT_ID_PATTERN.test(clientId)) {
     return fail(
@@ -126,6 +136,7 @@ export const openWorkspace = async (
 
   const minResult = await initializeMinimalRuntime({
     telemetryNotice: false,
+    handleProcessErrors: false,
     logLevel: options?.logLevel,
   });
   if (isErr(minResult)) return minResult;

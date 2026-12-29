@@ -16,6 +16,7 @@ export type EntityUid = BrandDerived<Uid, "EntityUid">;
 export type EntityKey = Brand<string, "EntityKey">;
 export type EntityType = EntityKey;
 export type EntityRef = EntityId | EntityUid | EntityKey;
+export type EntityRefInput = string | number;
 
 export const emptyFieldset: Fieldset = {};
 

@@ -8,7 +8,7 @@ import {
   objTupleToTuple,
   omit,
 } from "@binder/utils";
-import type { EntityRef } from "./entity.ts";
+import type { EntityRef, EntityRefInput } from "./entity.ts";
 import { type FieldKey, type Fieldset, type FieldValue } from "./field.ts";
 import { getMultiValueDelimiter, splitByDelimiter } from "./text-format.ts";
 import {
@@ -16,14 +16,7 @@ import {
   coerceFieldValue,
   type FieldDefs,
 } from "./value-coercion.ts";
-import type {
-  EntityNsKey,
-  EntityNsRef,
-  EntityNsType,
-  EntityNsUid,
-  NamespaceEditable,
-  NamespaceSchema,
-} from "./namespace.ts";
+import type { NamespaceEditable, NamespaceSchema } from "./namespace.ts";
 import {
   compactValueChange,
   type FieldChangeset,
@@ -92,15 +85,16 @@ export const isDiffInput = (
 export type FieldChangeInput =
   FieldValue | ListMutationInput | ListMutationInput[] | FieldChangeInputDiff;
 export type FieldChangesetInput = Record<FieldKey, FieldChangeInput>;
-type EntityRefFields<N extends NamespaceEditable> =
-  { $ref: EntityNsRef[N] } | { uid: EntityNsUid[N] } | { key: EntityNsKey[N] };
+// Input is not validated yet, so its references and types are plain values.
+type EntityRefFields =
+  { $ref: EntityRefInput } | { uid: string } | { key: string };
 export type EntityUpdate<N extends NamespaceEditable> = FieldChangesetInput &
-  EntityRefFields<N>;
+  EntityRefFields;
 export type EntityCreate<N extends NamespaceEditable> = FieldChangesetInput & {
-  type: EntityNsType[N];
-  key?: EntityNsKey[N];
+  type: string;
+  key?: string;
 };
-export type EntityDelete<N extends NamespaceEditable> = EntityRefFields<N> & {
+export type EntityDelete<N extends NamespaceEditable> = EntityRefFields & {
   $delete: true;
 };
 export type EntityMutationInput<N extends NamespaceEditable> =

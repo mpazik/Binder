@@ -25,10 +25,13 @@
   "type": "module",
   "main": "./dist/index.js",
   "exports": {
-    ".": "./dist/index.js",
-    "./journal": "./dist/plugins/journal.js",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./workspace": {
-      "bun": "./src/workspace.ts",
+      "binder-source": "./src/workspace.ts",
+      "types": "./dist/workspace.d.ts",
       "default": "./dist/workspace.js"
     }
   },
@@ -47,7 +50,7 @@
   "scripts": {
     "build": "NODE_ENV=development bun run build.ts",
     "build:prod": "NODE_ENV=production bun run build.ts --prod",
-    "prepublishOnly": "rm -rf dist && bun run build.ts --prod",
+    "prepack": "rm -rf dist && bun run build.ts --prod",
     "format": "bun prettier --write --ignore-path ../../.prettierignore .",
     "lint": "bun eslint . --fix",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/http/browser",
@@ -84,7 +87,8 @@
     "@hono/node-server": "^2.1.11",
     "better-sqlite3": "^12.11.1",
     "hono": "^4.13.23",
-    "posthog-node": "^6.7.0"
+    "posthog-node": "^6.7.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@binder.do/react": "workspace:*",
@@ -117,13 +121,13 @@
     "remark-parse": "^11.0.0",
     "remark-parse-frontmatter": "^1.0.3",
     "remark-stringify": "^11.0.0",
+    "tsdown": "^0.23.13",
     "unified": "^11.0.5",
     "unist-util-visit": "^5.2.0",
     "vscode-jsonrpc": "^8.2.0",
     "vscode-languageserver": "^9.0.1",
     "vscode-languageserver-textdocument": "^1.0.16",
     "yaml": "^2.9.1",
-    "yargs": "^18.2.0",
-    "zod": "^4.6.7"
+    "yargs": "^18.2.0"
   }
 }

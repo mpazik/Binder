@@ -25,6 +25,8 @@ export type DiscoveredScripts = {
   conflicts: ScriptConflict[];
 };
 
+const SOURCE_EXPORT_CONDITION = "binder-source";
+
 const SUPPORTED_EXTS = new Set([".ts", ".js", ".mjs", ".sh"]);
 
 /** Discovers executable scripts under `scriptsDir`. Missing dir → empty result. */
@@ -98,7 +100,11 @@ export const resolveRunner = async (
       // workspace packages (@binder/*) and TS imports, letting scripts import
       // the source `binder` entry and stay in dev mode (BINDER_DIR=.binder-dev).
       // Production uses node, which strips types (.ts) and loads the bundled entry.
-      if (isDevMode()) return ok({ cmd: "bun", args: [entry.path] });
+      if (isDevMode())
+        return ok({
+          cmd: "bun",
+          args: [`--conditions=${SOURCE_EXPORT_CONDITION}`, entry.path],
+        });
       return ok({
         cmd: "node",
         args:

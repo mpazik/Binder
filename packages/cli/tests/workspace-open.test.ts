@@ -17,7 +17,7 @@ const workspaceEntry = process.env.BINDER_CLI
   ? "@binder.do/cli/workspace"
   : new URL("../src/workspace.ts", import.meta.url).href;
 
-const runWorkspaceScript = async (dir: string, source: string) => {
+const executeWorkspaceScript = async (dir: string, source: string) => {
   const scripts = join(dir, binderDir, "scripts");
   await mkdir(scripts, { recursive: true });
   await writeFile(
@@ -27,7 +27,11 @@ import { openWorkspace, isErr } from ${JSON.stringify(workspaceEntry)};
 ${source}
 `,
   );
-  const result = await run(["run", "workspace-test"], { cwd: dir });
+  return run(["run", "workspace-test"], { cwd: dir });
+};
+
+const runWorkspaceScript = async (dir: string, source: string) => {
+  const result = await executeWorkspaceScript(dir, source);
   expect(result.stderr).toBe("");
   expect(result.exitCode).toBe(0);
   return result.stdout;
@@ -252,6 +256,20 @@ console.log(JSON.stringify({
       relative: "invalid-workspace-root",
       withCwd: "invalid-workspace-root",
     });
+  });
+
+  it("program that crashes with an open workspace stops with an error", async () => {
+    const { exitCode, stdout, stderr } = await executeWorkspaceScript(
+      dir,
+      `
+const result = await openWorkspace({ clientId: "crash-script" });
+if (isErr(result)) throw new Error(JSON.stringify(result.error));
+setTimeout(() => { throw new Error("host failure"); }, 0);
+setTimeout(() => console.log("still running"), 100);
+`,
+    );
+    expect({ exitCode, stdout }).toEqual({ exitCode: 1, stdout: "" });
+    expect(stderr).toContain("host failure");
   });
 
   it("fails when clientId is not kebab-case", async () => {

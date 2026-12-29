@@ -3,6 +3,7 @@ import {
   type ChangesetsInput,
   type ChangesetValidationError,
   type EntityRef,
+  type EntityRefInput,
   type FieldChangeInput,
   type FieldChangeset,
   type FieldKey,
@@ -132,7 +133,7 @@ const toList = (value: FieldValue | undefined): FieldValue[] =>
 const fetchValues = async (
   kg: KnowledgeGraph,
   namespace: NamespaceEditable,
-  ref: EntityRef,
+  ref: EntityRefInput,
 ): ResultAsync<Fieldset | null> => {
   const result = await kg.fetchEntity(ref, undefined, namespace);
   if (isErr(result))
@@ -646,7 +647,7 @@ const splitRepeatedDeletes = async (
 export const unstageChanges = async (
   kg: KnowledgeGraph,
   draft: StageDraft,
-  refs: EntityRef[],
+  refs: EntityRefInput[],
   defaultAuthor: string,
 ): ResultAsync<StageDraft> => {
   const kept: Record<NamespaceEditable, EntityInput[]> = {

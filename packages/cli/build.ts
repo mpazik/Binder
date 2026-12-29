@@ -3,6 +3,7 @@
 import { readFileSync, cpSync, mkdirSync } from "fs";
 import { join, resolve, dirname } from "path";
 import type { BunPlugin } from "bun";
+import { build as buildLibrary } from "tsdown";
 
 const isProd = process.argv.includes("--prod");
 const isLocal = process.argv.includes("--local");
@@ -77,6 +78,32 @@ if (!result.success) {
 }
 
 console.log(`✓ Built successfully: dist/index.js`);
+
+// A declaration that TypeScript cannot resolve turns into `any` for the consumer
+// without an error. The build must fail instead.
+await buildLibrary({
+  config: false,
+  entry: {
+    index: "./src/public-types.ts",
+    workspace: "./src/workspace.ts",
+  },
+  outDir: "./dist",
+  clean: false,
+  format: "esm",
+  platform: "node",
+  fixedExtension: false,
+  tsconfig: "./tsconfig.types.json",
+  dts: { dtsOnly: true, typecheck: true },
+  failOnWarn: true,
+  deps: {
+    neverBundle: true,
+    alwaysBundle: [/^@binder\//],
+    onlyImport: ["hono", "zod"],
+  },
+  logLevel: "warn",
+});
+
+console.log(`✓ Built type declarations`);
 
 const { mergeMigrationFolders } = await import("./src/db/merge-migrations.ts");
 

@@ -17,7 +17,7 @@ import {
   type ConfigSchemaExtended,
   coreConfigSchema,
   coreRecordSchema,
-  type EntityRef,
+  type EntityRefInput,
   type EntitySchema,
   type Fieldset,
   fieldTypes,
@@ -31,7 +31,6 @@ import {
   type PaginationInfo,
   type QueryParams,
   type RecordFieldDef,
-  type RecordRef,
   type RecordSchema,
   type Transaction,
   type TransactionHash,
@@ -71,11 +70,11 @@ export type KnowledgeGraph<
   C extends EntitySchema<ConfigDataType> = EntitySchema<ConfigDataType>,
 > = {
   fetchEntity: (
-    ref: EntityRef,
+    ref: EntityRefInput,
     includes?: Includes,
     namespace?: NamespaceEditable,
   ) => ResultAsync<Fieldset>;
-  fetchTransaction: (ref: TransactionRef) => ResultAsync<Transaction>;
+  fetchTransaction: (ref: EntityRefInput) => ResultAsync<Transaction>;
   listTransactions: (opts?: {
     after?: TransactionId;
     before?: TransactionId;
@@ -593,7 +592,7 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
 
   return {
     fetchEntity: async (
-      ref: RecordRef,
+      ref: EntityRefInput,
       includes?: Includes,
       namespace = "record",
     ) =>
@@ -616,8 +615,8 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
 
         return ok(resolvedResult.data[0]!);
       }),
-    fetchTransaction: (ref: TransactionRef) =>
-      db.transaction((tx) => fetchTransaction(tx, ref)),
+    fetchTransaction: (ref) =>
+      db.transaction((tx) => fetchTransaction(tx, ref as TransactionRef)),
     listTransactions: (opts) =>
       db.transaction(async (tx) => {
         const limit = opts?.limit ?? 50;

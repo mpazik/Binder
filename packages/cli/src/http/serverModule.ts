@@ -1,13 +1,13 @@
 import { pathToFileURL } from "url";
 import type { Hono } from "hono";
 import { fail, isErr, ok, tryCatch, type ResultAsync } from "@binder/utils";
-import type { KnowledgeGraph } from "@binder/repo";
 import type { Logger } from "../log.ts";
 import type { AppConfig } from "../config.ts";
 import type { FileSystem } from "../lib/filesystem.ts";
+import type { WorkspaceGraph } from "../lib/workspace-graph.ts";
 
 export type ServerModuleContext = {
-  kg: KnowledgeGraph;
+  kg: WorkspaceGraph;
   log: Logger;
   config: AppConfig;
   fs: FileSystem;

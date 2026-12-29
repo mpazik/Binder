@@ -99,13 +99,15 @@ If the resolved directory has no `.binder/config.yaml`, the open fails with `wor
 
 Returns a `Result<WorkspaceHandle>`, where the handle exposes:
 - **`update(input)`** — commits a change and returns the transaction with its warnings (see [Commit outcomes](#commit-outcomes)).
-- **`kg`** — the repo knowledge graph, opened with full `binder update` parity: writes run migrations and fire the journal, undo, and docs plugins, so committed transactions are journaled, remain undoable, and re-render their Markdown files just as a CLI write would.
+- **`kg`** — reads and updates of the knowledge graph, with full `binder update` parity: writes run migrations, and committed transactions are journaled, remain undoable, and re-render their Markdown files.
 - **`config`** — resolved workspace configuration (paths, author, etc.).
 - **`close()`** — async, idempotent teardown.
 
 When `clientId` is given, the workspace logs to `<workspace>/.binder/logs/<clientId>.log`; otherwise to a shared `library.log` (separate from the interactive `cli.log`).
 
 Concurrency is handled by SQLite WAL mode with `busy_timeout`; there is no file lock.
+
+Other programs can use `openWorkspace` too. Install `@binder.do/cli` as a dependency and pass `root`. The package needs Node.js 22 or later. Under Bun, the open fails with `unsupported-runtime`. Binder does not handle uncaught errors of the program that opens the workspace.
 
 #### Commit outcomes
 
@@ -148,7 +150,7 @@ The `@binder.do/cli/workspace` import resolves with no per-workspace setup — n
 
 It rewrites this link on every run, so a script always imports the **exact binder version that launched it** — there is no separate workspace version to drift, even when several binder builds operate on the same workspace. The link lives under `.binder/` (generated, gitignored) and keeps the workspace and the CLI install cleanly separated.
 
-This resolution only applies to scripts launched through `binder run`. The `./workspace` export selects source under Bun (dev) and the bundled `dist` under Node (production) automatically via package export conditions.
+This resolution only applies to scripts launched through `binder run`. In development, the CLI runs scripts with the `binder-source` export condition, which selects the source of `./workspace` instead of the bundled `dist`.
 
 ### Scope
 
