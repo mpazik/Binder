@@ -1,6 +1,11 @@
 import { type ReactElement, useState } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
-import type { FieldDef, FieldKey, RecordSchema } from "@binder/repo/model";
+import {
+  type FieldDef,
+  type FieldKey,
+  getDisplayName,
+  type RecordSchema,
+} from "@binder/repo/model";
 import { ResultList } from "./result-list.tsx";
 
 export type AddFieldProps = {
@@ -16,17 +21,18 @@ export const AddField = ({
 }: AddFieldProps): ReactElement => {
   const [query, setQuery] = useState("");
   const text = query.trim().toLowerCase();
-  const matches = fields.filter(({ name }) =>
-    name.toLowerCase().includes(text),
+  const matches = fields.filter((field) =>
+    getDisplayName(field).toLowerCase().includes(text),
   );
-  const isNameShared = ({ name }: FieldDef) =>
-    Object.values(schema.fields).filter((other) => other.name === name).length >
-    1;
+  const isNameShared = (field: FieldDef) =>
+    Object.values(schema.fields).filter(
+      (other) => getDisplayName(other) === getDisplayName(field),
+    ).length > 1;
   return (
     <Autocomplete.Root
       items={matches}
       filter={null}
-      itemToStringValue={(field: FieldDef) => field.name}
+      itemToStringValue={getDisplayName}
       autoHighlight
       openOnInputClick
       value={query}
@@ -45,7 +51,7 @@ export const AddField = ({
       <ResultList
         name="Fields"
         getKey={(field: FieldDef) => field.key}
-        getLabel={(field) => field.name}
+        getLabel={getDisplayName}
         getHint={(field) => (isNameShared(field) ? field.key : undefined)}
         onPick={(field) => onAdd(field.key)}
         status={matches.length === 0 && "No fields"}

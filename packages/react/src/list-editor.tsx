@@ -4,7 +4,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import type { FieldValue } from "@binder/repo/model";
+import { type FieldValue, getDisplayName } from "@binder/repo/model";
 import { type FieldEditorProps, getItems, getLabelProps } from "./editor.ts";
 import { AddIcon, DownIcon, RemoveIcon, UpIcon } from "./icons.tsx";
 import { validateField } from "./validate-field.ts";
@@ -68,7 +68,7 @@ export const ListEditor = ({
 }: ListEditorProps): ReactElement => {
   const { rows, add, update, remove, move } = useListEditor(props);
   const { field, attrs, search, errors } = props;
-  const name = props["aria-label"] ?? field.name;
+  const name = props["aria-label"] ?? getDisplayName(field);
   const itemField = { ...field, allowMultiple: false };
   const itemAttrs = attrs && { ...attrs, required: false };
 

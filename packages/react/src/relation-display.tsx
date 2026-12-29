@@ -9,6 +9,7 @@ import {
   type FieldDef,
   type Fieldset,
   type FieldValue,
+  getDisplayName,
   getRelationRef,
   isRelationTuple,
 } from "@binder/repo/model";
@@ -164,7 +165,7 @@ const LinkedRecordList = ({
   return (
     <RecordList
       {...options}
-      name={field.name}
+      name={getDisplayName(field)}
       items={items}
       onShowMore={
         links.length > limit ? () => setLimit(limit + PAGE_SIZE) : undefined
@@ -197,7 +198,7 @@ const RelatedRecordList = ({
   return (
     <RecordList
       {...options}
-      name={field.name}
+      name={getDisplayName(field)}
       items={related.records.map((record) => ({
         link: toMatch(record).ref,
         record,

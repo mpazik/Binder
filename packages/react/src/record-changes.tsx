@@ -1,9 +1,10 @@
 import type { MouseEvent, ReactElement } from "react";
-import type {
-  FieldDef,
-  FieldKey,
-  FieldValue,
-  RecordSchema,
+import {
+  type FieldDef,
+  type FieldKey,
+  type FieldValue,
+  getDisplayName,
+  type RecordSchema,
 } from "@binder/repo/model";
 import { getItems, type RecordLinkOptions } from "./editor.ts";
 import { FieldDisplay } from "./field-display.tsx";
@@ -114,7 +115,7 @@ export const ReviewedValue = ({
         <button
           type="button"
           data-slot="binder-restore"
-          aria-label={`Undo change: ${field.name}`}
+          aria-label={`Undo change: ${getDisplayName(field)}`}
           onClick={undo}
         >
           <UndoIcon />
@@ -153,7 +154,7 @@ export const RecordChanges = ({
     <dl data-slot="binder-record-changes">
       {rows.map(({ field, value, relatedTo }) => (
         <div key={field.key} data-slot="binder-record-change">
-          <dt data-slot="binder-field-label">{field.name}</dt>
+          <dt data-slot="binder-field-label">{getDisplayName(field)}</dt>
           <dd>
             {missing[field.key] && getItems(value).length === 0 ? (
               <span data-slot="binder-value-missing">Required</span>

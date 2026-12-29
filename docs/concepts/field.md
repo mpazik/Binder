@@ -33,7 +33,7 @@ Fields are themselves entities stored in the config namespace, so they can be qu
 
 A field definition includes:
 - **key**: unique identifier in the config namespace, e.g. `status`, `assignedTo`
-- **name**: human-readable display name
+- **name**: optional display name. Editors show the key without it
 - **dataType**: the value format . See Data Type concept
 - **description**: what this field represents
 - **allowMultiple**: whether the field accepts multiple values

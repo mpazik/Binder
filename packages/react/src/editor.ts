@@ -1,12 +1,13 @@
 import type { ComponentType } from "react";
 import type { ResultAsync } from "@binder/utils";
-import type {
-  FieldAttrDef,
-  FieldDef,
-  FieldKey,
-  Fieldset,
-  FieldValue,
-  QueryParams,
+import {
+  type FieldAttrDef,
+  type FieldDef,
+  type FieldKey,
+  type Fieldset,
+  type FieldValue,
+  getDisplayName,
+  type QueryParams,
 } from "@binder/repo/model";
 
 export type RecordSearch = (
@@ -66,7 +67,7 @@ export const getLabelProps = (props: FieldEditorProps): LabelProps => ({
   id: props.id,
   "aria-label": props["aria-labelledby"]
     ? undefined
-    : (props["aria-label"] ?? props.field.name),
+    : (props["aria-label"] ?? getDisplayName(props.field)),
   "aria-labelledby": props["aria-labelledby"],
   "aria-describedby": props["aria-describedby"],
 });

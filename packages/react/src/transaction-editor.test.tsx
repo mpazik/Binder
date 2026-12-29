@@ -640,6 +640,37 @@ describe("transaction editor", () => {
     ).toEqual(["New task", mockTask2Record.title]);
   });
 
+  it("fields and types without a name are shown by their key", async () => {
+    const kg = openKnowledgeGraph(getTestDatabase());
+    throwIfError(
+      await kg.update({
+        author: "tester",
+        configs: [
+          { type: "Field", key: "moodScore", dataType: "integer" },
+          { type: "Field", key: "weather", dataType: "plaintext" },
+          { type: "Field", key: "sleepHours", dataType: "integer" },
+          { type: "Type", key: "Day", fields: ["moodScore"] },
+        ],
+      }),
+    );
+    render(
+      <TransactionEditor
+        dataSource={createSource(kg)}
+        proposal={{ records: [{ type: "Day" }] }}
+      />,
+    );
+    await screen.findByText("New Day");
+    await userEvent
+      .setup()
+      .type(screen.getByRole("combobox", { name: "Add field" }), "weath");
+    const option = await screen.findByRole("option", { name: "weather" });
+    expect([...getLabels(), option.textContent]).toEqual([
+      "Key",
+      "moodScore",
+      "weather",
+    ]);
+  });
+
   describe("added field", () => {
     const getAddField = () =>
       screen.queryByRole("combobox", { name: "Add field" });

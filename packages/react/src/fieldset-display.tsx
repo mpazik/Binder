@@ -1,9 +1,10 @@
 import type { ReactElement } from "react";
-import type {
-  EntityType,
-  FieldKey,
-  Fieldset,
-  RecordSchema,
+import {
+  type EntityType,
+  type FieldKey,
+  type Fieldset,
+  getDisplayName,
+  type RecordSchema,
 } from "@binder/repo/model";
 import { getItems, type RecordLinkOptions } from "./editor.ts";
 import { FieldDisplay } from "./field-display.tsx";
@@ -43,7 +44,7 @@ export const FieldsetDisplay = ({
             data-slot="binder-display-field"
             data-type={field.dataType}
           >
-            <dt data-slot="binder-field-label">{field.name}</dt>
+            <dt data-slot="binder-field-label">{getDisplayName(field)}</dt>
             <dd>
               <FieldDisplay
                 field={field}

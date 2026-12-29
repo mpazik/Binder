@@ -7,7 +7,12 @@ import {
   useState,
 } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
-import type { FieldKey, FieldValue, RecordSchema } from "@binder/repo/model";
+import {
+  type FieldKey,
+  type FieldValue,
+  getDisplayName,
+  type RecordSchema,
+} from "@binder/repo/model";
 import { AddField } from "./add-field.tsx";
 import {
   type FieldEditorProps,
@@ -76,13 +81,13 @@ const StoredValue = ({
     <div
       data-slot="binder-stored-value"
       role="group"
-      aria-label={`Before the change: ${props.field.name}`}
+      aria-label={`Before the change: ${getDisplayName(props.field)}`}
     >
       {onRestore && (
         <button
           type="button"
           data-slot="binder-restore"
-          aria-label={`Undo change: ${props.field.name}`}
+          aria-label={`Undo change: ${getDisplayName(props.field)}`}
           aria-describedby={id}
           onClick={onRestore}
           onFocus={() => openIfTruncated(true)}
@@ -195,7 +200,7 @@ export const FieldsetEditor = ({
               errors={errors[field.key]}
               readOnly={isReadOnly}
               relatedTo={relatedTo}
-              placeholder={isHeading ? field.name : undefined}
+              placeholder={isHeading ? getDisplayName(field) : undefined}
               search={search}
               getRecordHref={getRecordHref}
               recordItems={recordItems}

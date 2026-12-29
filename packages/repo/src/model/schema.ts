@@ -31,7 +31,7 @@ export type FieldDef<D extends string = string> = {
   key: EntityKey;
   uid?: EntityUid;
   type?: EntityType;
-  name: string;
+  name?: string;
   description?: string;
   dataType: D;
   options?: OptionDef[];
@@ -204,10 +204,15 @@ export type TypeDef<K extends string = FieldKey> = {
   key: EntityType;
   uid?: EntityUid;
   type?: EntityType;
-  name: string;
+  name?: string;
   description?: string;
   fields: TypeFieldRef<K>[];
 };
+
+export const getDisplayName = ({
+  name,
+  key,
+}: Pick<FieldDef | TypeDef, "name" | "key">): string => name || key;
 
 export type EntitySchema<D extends string = string> = {
   fields: Record<FieldKey, FieldDef<D>>;

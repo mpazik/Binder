@@ -31,6 +31,13 @@ describe("renderHoverContent", () => {
       check(mockFavoriteField, "**Favorite** (boolean)\n\nFavorite item");
     });
 
+    it("renders field without a name by its key", () => {
+      check(
+        { ...mockFavoriteField, name: undefined, description: undefined },
+        "**favorite** (boolean)",
+      );
+    });
+
     it("renders field without description", () => {
       check(
         { ...mockFavoriteField, description: undefined },

@@ -5,7 +5,12 @@ import type {
 } from "vscode-languageserver/node";
 import { MarkupKind } from "vscode-languageserver/node";
 import { isErr } from "@binder/utils";
-import type { EntityRef, FieldAttrDef, FieldDef } from "@binder/repo";
+import {
+  type EntityRef,
+  type FieldAttrDef,
+  type FieldDef,
+  getDisplayName,
+} from "@binder/repo";
 import { type LspHandler } from "../document-context.ts";
 import { getCursorContext } from "../cursor-context.ts";
 import { findView } from "../../document/navigation.ts";
@@ -80,13 +85,13 @@ const renderRelationSource = (
   relationFieldDef: FieldDef | undefined,
 ): string => {
   if (!relationFieldDef) return "";
-  return `\n\n**From:** ${relationFieldDef.name} (relation)`;
+  return `\n\n**From:** ${getDisplayName(relationFieldDef)} (relation)`;
 };
 
 const renderFieldHover = (input: FieldHoverInput): string => {
   const { fieldDef, fieldAttrs, relationFieldDef } = input;
 
-  const title = `**${fieldDef.name}** (${fieldDef.dataType})`;
+  const title = `**${getDisplayName(fieldDef)}** (${fieldDef.dataType})`;
   const description = fieldDef.description ? `\n\n${fieldDef.description}` : "";
   const relationSource = renderRelationSource(relationFieldDef);
   const constraints = renderConstraints(fieldDef, fieldAttrs);

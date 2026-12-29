@@ -7,7 +7,7 @@ import {
 } from "react";
 import { Autocomplete } from "@base-ui/react/autocomplete";
 import { isErr } from "@binder/utils";
-import { getRelationRef } from "@binder/repo/model";
+import { getDisplayName, getRelationRef } from "@binder/repo/model";
 import {
   type FieldEditorProps,
   getControlProps,
@@ -156,7 +156,7 @@ const RelationSearch = (
           <button
             type="button"
             data-slot="binder-relation-clear"
-            aria-label={`Clear ${props["aria-label"] ?? props.field.name}`}
+            aria-label={`Clear ${props["aria-label"] ?? getDisplayName(props.field)}`}
             onClick={() => {
               select(null);
               input.current?.focus();
@@ -176,7 +176,7 @@ const RelationSearch = (
         )}
       </div>
       <ResultList
-        name={props.field.name}
+        name={getDisplayName(props.field)}
         getKey={(match: RelationMatch) => match.ref}
         getLabel={(match) => match.label}
         getHint={(match) => match.type}

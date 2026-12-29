@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
-import type { RecordDataType } from "@binder/repo/model";
+import { getDisplayName, type RecordDataType } from "@binder/repo/model";
 import {
   ChoiceEditor,
   fitsCheckboxes,
@@ -184,7 +184,7 @@ export const Field = (
     >
       <FieldLabel
         id={id}
-        name={field.name}
+        name={getDisplayName(field)}
         isRequired={attrs?.required === true}
         description={description}
         isDescriptionOpen={isDescriptionOpen}

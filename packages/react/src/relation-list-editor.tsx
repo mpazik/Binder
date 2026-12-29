@@ -1,5 +1,9 @@
 import { type ReactElement, useRef } from "react";
-import { type FieldValue, getRelationRef } from "@binder/repo/model";
+import {
+  type FieldValue,
+  getDisplayName,
+  getRelationRef,
+} from "@binder/repo/model";
 import {
   type FieldEditorProps,
   getItems,
@@ -20,7 +24,7 @@ export const RelationListEditor = (
     items.flatMap((item) => getRelationRef(item) ?? []),
     search,
   );
-  const name = props["aria-label"] ?? field.name;
+  const name = props["aria-label"] ?? getDisplayName(field);
 
   const add = (added: FieldValue) => {
     if (added === null) return;

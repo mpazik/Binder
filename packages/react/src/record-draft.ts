@@ -22,6 +22,7 @@ import {
   type FieldKey,
   type Fieldset,
   type FieldValue,
+  getDisplayName,
   getRelationRef,
   getTypeFieldAttrs,
   getTypeFieldKey,
@@ -405,7 +406,7 @@ export const getAddableFields = (
           (!field.immutable && !isStoredOnLinkedRecords(schema, field))) &&
         matchesWhen(schema, field, draft, getDraftValues(draft)),
     )
-    .toSorted((a, b) => a.name.localeCompare(b.name));
+    .toSorted((a, b) => getDisplayName(a).localeCompare(getDisplayName(b)));
 
 const isFieldProposed = (
   schema: RecordSchema,
