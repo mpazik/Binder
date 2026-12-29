@@ -21,7 +21,7 @@
     },
     "packages/cli": {
       "name": "@binder.do/cli",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "bin": {
         "binder": "dist/index.js",
       },
