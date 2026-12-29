@@ -2,6 +2,8 @@ import { z } from "zod";
 import { isErr, ok } from "@binder/utils";
 import { FiltersSchema } from "@binder/repo";
 import { formatNamespaceReferencesList } from "../../lib/reference.ts";
+import { createStages } from "../../lib/stages.ts";
+import { stageParameter } from "./stage.ts";
 import { defineTool } from "./types.ts";
 
 export const searchToolName = "search";
@@ -29,39 +31,50 @@ Filter examples:
       .describe("Maximum number of results to return (default: 50)"),
     after: z.string().optional().describe("Fetch results after this cursor"),
     before: z.string().optional().describe("Fetch results before this cursor"),
+    stage: stageParameter,
   }),
   annotation: {
     readOnly: true,
   },
-  async execute(args, { kg }) {
-    const searchResult = await kg.search({
-      filters: args.filters,
-      pagination: {
-        limit: args.limit,
-        after: args.after,
-        before: args.before,
-      },
-    });
-    if (isErr(searchResult)) return searchResult;
-
-    const { items, pagination } = searchResult.data;
-
-    const formatted = await formatNamespaceReferencesList(kg, items, "record");
-    if (isErr(formatted)) return formatted;
+  async execute(args, context) {
+    const { kg } = context;
+    const search = async () => {
+      const found = await kg.search({
+        filters: args.filters,
+        pagination: {
+          limit: args.limit,
+          after: args.after,
+          before: args.before,
+        },
+      });
+      if (isErr(found)) return found;
+      const { items, pagination } = found.data;
+      const formatted = await formatNamespaceReferencesList(
+        kg,
+        items,
+        "record",
+      );
+      return isErr(formatted)
+        ? formatted
+        : ok({ items: formatted.data, pagination });
+    };
+    const result =
+      args.stage === undefined
+        ? await search()
+        : await createStages(context).preview(args.stage, search);
+    if (isErr(result)) return result;
+    const { items, pagination } = result.data;
 
     return ok({
       metadata: {
-        count: formatted.data.length,
+        count: items.length,
         hasNext: pagination.hasNext,
         hasPrevious: pagination.hasPrevious,
         nextCursor: pagination.nextCursor,
         previousCursor: pagination.previousCursor,
       },
-      output: `Found ${formatted.data.length} record(s)`,
-      structuredData: {
-        items: formatted.data,
-        pagination,
-      },
+      output: `Found ${items.length} record(s)`,
+      structuredData: { items, pagination },
     });
   },
 });

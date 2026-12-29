@@ -1,6 +1,7 @@
 import {
   createJsonRpcError,
   err,
+  type ErrorObject,
   isErr,
   JSONRPC_ERRORS,
   type JsonRpcResultAsync,
@@ -14,6 +15,7 @@ import {
   type TextContent,
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
+import type { ChangesetValidationError } from "@binder/repo";
 import type { McpHandler } from "./types.ts";
 import { handleListResources, handleReadResource } from "./resources.ts";
 import type { McpToolContext } from "./tools/types.ts";
@@ -29,6 +31,20 @@ export const getToolsForMcp = (): Tool[] => {
       ? (z.toJSONSchema(tool.output) as any)
       : undefined,
   }));
+};
+
+/** Clients show only the message of a failed call to the agent. */
+const formatToolError = ({ key, message, data }: ErrorObject): string => {
+  const { errors } = (data ?? {}) as { errors?: ChangesetValidationError[] };
+  return [
+    message ? `${key}: ${message}` : key,
+    ...(Array.isArray(errors)
+      ? errors.map(
+          (error) =>
+            `- ${[error.namespace, error.field].filter(Boolean).join(" ")}: ${error.message}`,
+        )
+      : []),
+  ].join("\n");
 };
 
 export const executeMcpServerTool = async (
@@ -52,7 +68,7 @@ export const executeMcpServerTool = async (
     return err(
       createJsonRpcError(
         JSONRPC_ERRORS.INVALID_PARAMS,
-        "Invalid parameters",
+        `Invalid parameters\n${z.prettifyError(parseResult.error)}`,
         JSON.stringify(parseResult.error.issues),
       ),
     );
@@ -63,7 +79,7 @@ export const executeMcpServerTool = async (
     return err(
       createJsonRpcError(
         JSONRPC_ERRORS.INTERNAL_ERROR,
-        "Tool execution failed",
+        `Tool execution failed\n${formatToolError(result.error)}`,
         result.error.message,
       ),
     );

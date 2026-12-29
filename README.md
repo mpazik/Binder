@@ -181,6 +181,8 @@ Add to `.mcp.json` to enable MCP:
 }
 ```
 
+An agent can also prepare changes in a stage, without committing them. You review the stage in the browser with `binder http`, then apply or discard it.
+
 ### Scripts and Automation
 
 For pipelines, batch operations, reports, or embedding Binder in your own apps and libraries. Query, create, and update records without parsing Markdown. Changes write back to files automatically.

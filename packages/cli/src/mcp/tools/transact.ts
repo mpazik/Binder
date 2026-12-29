@@ -1,17 +1,13 @@
 import { z } from "zod";
-import { type ErrorObject, isErr, ok } from "@binder/utils";
-import { TransactionInputSchema } from "@binder/repo";
+import { isErr, ok } from "@binder/utils";
+import { type EntityRef, TransactionInputSchema } from "@binder/repo";
+import { withoutAuthor } from "../../lib/stage-mutation.ts";
+import { createStages } from "../../lib/stages.ts";
 import { updateWithWarnings } from "../../lib/update-with-warnings.ts";
+import { createCommitResult } from "./commit-result.ts";
 import { defineTool } from "./types.ts";
 
 export const transactToolName = "transact";
-
-const formatWarning = ({ message, cause, suggestion }: ErrorObject): string =>
-  [
-    `warning: ${message}`,
-    ...(cause ? [`  cause: ${cause.message}`] : []),
-    ...(suggestion ? [suggestion] : []),
-  ].join("\n");
 
 export const transactTool = defineTool({
   name: transactToolName,
@@ -86,59 +82,88 @@ EXAMPLES:
   }]
 }
 
+7. Prepare a change without committing it. Several calls can add to the same stage:
+{
+  "stage": "travel",
+  "message": "Plan the trip",
+  "records": [{ "type": "Task", "key": "holiday", "title": "Plan holiday" }]
+}
+
+8. Take the changes of a record, type or field out of a stage:
+{
+  "stage": "travel",
+  "unstage": ["holiday"]
+}
+
+To review and commit a stage, use the 'stage' tool.
+
 Call the 'schema' tool first to understand available types, fields, and data types.`,
-  parameters: z.object({
-    records: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe(
-        "Array of record changesets to create or update records. To CREATE: include 'type' field. To UPDATE: include 'key' or 'uid' field (without 'type'). To DELETE: include 'key' or 'uid' with '$delete: true'. All other fields become record attributes.",
-      ),
-    configs: z
-      .array(z.record(z.string(), z.unknown()))
-      .optional()
-      .describe(
-        "Array of configuration changesets to create or update schema elements. Same pattern as records: use 'type' and 'key' to create, 'key' or 'uid' (without 'type') to update. Common config types: 'Type' (record type definition), 'Field' (field definition), 'RelationField' (relation field definition).",
-      ),
-  }),
+  parameters: z
+    .object({
+      records: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .describe(
+          "Array of record changesets to create or update records. To CREATE: include 'type' field. To UPDATE: include 'key' or 'uid' field (without 'type'). To DELETE: include 'key' or 'uid' with '$delete: true'. All other fields become record attributes.",
+        ),
+      configs: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .describe(
+          "Array of configuration changesets to create or update schema elements. Same pattern as records: use 'type' and 'key' to create, 'key' or 'uid' (without 'type') to update. Common config types: 'Type' (record type definition), 'Field' (field definition), 'RelationField' (relation field definition).",
+        ),
+      message: z
+        .string()
+        .optional()
+        .describe(
+          "Short description of the change for the transaction log. A stage keeps its message until a later call gives a new one. An empty message removes it.",
+        ),
+      stage: z
+        .string()
+        .optional()
+        .describe(
+          "Add the changes to the stage with this name instead of committing them. Creates the stage if it does not exist. Use lowercase letters, digits and hyphens.",
+        ),
+      unstage: z
+        .array(z.string())
+        .optional()
+        .describe(
+          "UIDs or keys of records, types or fields. Their staged changes are taken out before the other changes are added. Needs 'stage'.",
+        ),
+    })
+    .refine(({ stage, unstage }) => !unstage || stage !== undefined, {
+      path: ["unstage"],
+      message: "Name the stage in 'stage'",
+    }),
   annotation: {
     readOnly: false,
     idempotent: false,
   },
-  async execute(args, { kg, config }) {
+  async execute(args, context) {
+    const { kg, config } = context;
     const input = TransactionInputSchema.parse({
       author: config.author,
+      message: args.message,
       records: args.records,
       configs: args.configs,
     });
 
-    const updateResult = await updateWithWarnings(kg, input);
-    if (isErr(updateResult)) return updateResult;
+    if (args.stage !== undefined) {
+      const edited = await createStages(context).edit(
+        args.stage,
+        [withoutAuthor(input)],
+        { unstage: args.unstage as EntityRef[] | undefined },
+      );
+      if (isErr(edited)) return edited;
+      const { stage } = edited.data;
+      return ok({
+        metadata: { stageHash: stage.hash },
+        output: `Stage '${args.stage}' now changes ${stage.records?.length ?? 0} record(s), ${stage.configs?.length ?? 0} config(s). Nothing is committed. Its hash is ${stage.hash}`,
+        structuredData: stage,
+      });
+    }
 
-    const { transaction, warnings } = updateResult.data;
-    const recordCount = Object.keys(transaction.records).length;
-    const configCount = Object.keys(transaction.configs).length;
-
-    const summary = `Transaction ${transaction.id} applied: ${recordCount} record(s), ${configCount} config(s) affected`;
-    const output =
-      warnings.length === 0
-        ? summary
-        : [
-            summary,
-            "The transaction is committed. Do not submit it again.",
-            ...warnings.map(({ error }) => formatWarning(error)),
-          ].join("\n");
-
-    return ok({
-      metadata: {
-        transactionId: transaction.id,
-        transactionHash: transaction.hash,
-        recordCount,
-        configCount,
-        warnings,
-      },
-      output,
-      structuredData: { ...transaction, warnings },
-    });
+    const outcome = await updateWithWarnings(kg, input);
+    return isErr(outcome) ? outcome : ok(createCommitResult(outcome.data));
   },
 });

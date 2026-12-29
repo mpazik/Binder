@@ -100,6 +100,7 @@ describe("MCP", () => {
       expect(names).toContain("schema");
       expect(names).toContain("search");
       expect(names).toContain("transact");
+      expect(names).toContain("stage");
     });
   });
 
@@ -252,6 +253,175 @@ describe("MCP", () => {
         "The transaction is committed. Do not submit it again.",
       );
       expect(await readFile(fullPath, "utf-8")).toBe(edited);
+    });
+  });
+
+  describe("stages", () => {
+    const taskKey = "task-create-api";
+
+    const call = async (name: string, args: object) => {
+      const res = (await client.send("tools/call", {
+        name,
+        arguments: args,
+      })) as any;
+      expect(res).not.toHaveProperty("error");
+      return {
+        text: res.result.content[0].text as string,
+        data: res.result.structuredContent,
+      };
+    };
+    const checkRefused = async (
+      name: string,
+      args: object,
+      messages: string[],
+    ) => {
+      const res = (await client.send("tools/call", {
+        name,
+        arguments: args,
+      })) as any;
+      for (const message of messages)
+        expect(res.error?.message).toContain(message);
+    };
+    const findTitles = async (key: string, stage?: string) => {
+      const { data } = await call("search", { filters: { key }, stage });
+      return data.items.map(({ title }: { title: string }) => title);
+    };
+    const countTransactions = async () => {
+      const { stdout } = await run(
+        ["tx", "log", "--limit", "100", "--format", "json"],
+        { cwd: dir },
+      );
+      return JSON.parse(stdout).length;
+    };
+
+    it("stage built by several calls does not change the workspace until it is applied as one transaction", async () => {
+      const stage = "travel";
+      const start = await countTransactions();
+      await call("transact", {
+        stage,
+        configs: [
+          { type: "Field", key: "budget", name: "Budget", dataType: "integer" },
+        ],
+      });
+      const staged = await call("transact", {
+        stage,
+        records: [{ type: "Task", key: "holiday", title: "Holiday" }],
+      });
+      expect(staged.text).toContain("Nothing is committed");
+      expect([
+        await findTitles("holiday", stage),
+        await findTitles("holiday"),
+        (await call("schema", { stage })).text.includes("budget"),
+        (await call("schema", {})).text.includes("budget"),
+        await countTransactions(),
+      ]).toEqual([["Holiday"], [], true, false, start]);
+
+      const { hash } = staged.data;
+      expect((await call("stage", { action: "list" })).data.stages).toEqual([
+        { name: stage, hash, author: "test", records: 1, configs: 1 },
+      ]);
+      const shown = await call("stage", { action: "show", name: stage });
+      expect(shown.data).toMatchObject({ hash, records: [{ key: "holiday" }] });
+      expect(shown.text).toContain(`hash: ${hash}`);
+      await call("stage", { action: "validate", name: stage });
+
+      const applied = await call("stage", {
+        action: "apply",
+        name: stage,
+        hash,
+      });
+      expect(applied.text).toContain("1 record(s), 1 config(s) affected");
+      expect([await findTitles("holiday"), await countTransactions()]).toEqual([
+        ["Holiday"],
+        start + 1,
+      ]);
+      await checkRefused("search", { stage }, ["stage-not-found"]);
+      await checkRefused("schema", { stage }, ["stage-not-found"]);
+    });
+
+    it("message of a direct commit and of an applied stage is in the transaction log", async () => {
+      const stage = "described";
+      await call("transact", {
+        message: "Direct change",
+        records: [{ key: taskKey, priority: "low" }],
+      });
+      await call("transact", {
+        stage,
+        message: "Staged change",
+        records: [{ key: taskKey, priority: "medium" }],
+      });
+      const { hash } = (
+        await call("transact", {
+          stage,
+          records: [{ key: taskKey, title: "Described" }],
+        })
+      ).data;
+      await call("stage", { action: "apply", name: stage, hash });
+
+      const { stdout } = await run(
+        ["tx", "log", "--limit", "2", "--format", "json"],
+        { cwd: dir },
+      );
+      const messages = JSON.parse(stdout).map(
+        ({ message }: { message?: string }) => message,
+      );
+      expect(messages.sort()).toEqual(["Direct change", "Staged change"]);
+    });
+
+    it("apply and discard of a version that has changed are refused", async () => {
+      const stage = "reviewed";
+      const edit = (title: string) =>
+        call("transact", { stage, records: [{ key: taskKey, title }] });
+      const { hash } = (await edit("First")).data;
+      const current = (await edit("Second")).data.hash;
+      const start = await countTransactions();
+
+      for (const action of ["apply", "discard"]) {
+        await checkRefused("stage", { action, name: stage, hash }, [
+          "stage-changed",
+        ]);
+        await checkRefused("stage", { action, name: stage }, [
+          "needs the hash",
+        ]);
+      }
+      expect(await findTitles(taskKey, stage)).toEqual(["Second"]);
+      await call("stage", { action: "discard", name: stage, hash: current });
+      expect([
+        (await call("stage", { action: "list" })).data.stages,
+        await countTransactions(),
+      ]).toEqual([[], start]);
+    });
+
+    it("stage with a title that the workspace also changed is refused, and is applied after that record is taken out", async () => {
+      const stage = "clash";
+      await call("transact", {
+        stage,
+        records: [
+          { key: taskKey, title: "Mine" },
+          { type: "Task", key: "other", title: "Other" },
+        ],
+      });
+      await call("transact", { records: [{ key: taskKey, title: "Theirs" }] });
+      const { hash } = (await call("stage", { action: "show", name: stage }))
+        .data;
+      await checkRefused("stage", { action: "apply", name: stage, hash }, [
+        "stage-conflict",
+        `record title: ${taskKey}: the workspace now has "Theirs"`,
+      ]);
+
+      await checkRefused("transact", { unstage: [taskKey] }, [
+        "Name the stage",
+      ]);
+      const reduced = await call("transact", { stage, unstage: [taskKey] });
+      await call("stage", {
+        action: "apply",
+        name: stage,
+        hash: reduced.data.hash,
+      });
+      expect([await findTitles(taskKey), await findTitles("other")]).toEqual([
+        ["Theirs"],
+        ["Other"],
+      ]);
     });
   });
 

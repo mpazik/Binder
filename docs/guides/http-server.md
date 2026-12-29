@@ -196,7 +196,7 @@ If the first attempt was saved and then undone, a second attempt saves it again.
 
 ### Stages
 
-A stage is one named transaction that is prepared but not saved to the workspace. Use it to collect changes in several requests, show them to a user, and save them together. The HTTP API and the `--stage` option of the CLI use the same stages.
+A stage is one named transaction that is prepared but not saved to the workspace. Use it to collect changes in several requests, show them to a user, and save them together. The HTTP API, the `--stage` option of the CLI and the MCP tools use the same stages.
 
 - `GET /api/stages` — list the stages with their hash, author, message and number of changes.
 - `GET /api/stages/:name` — read the staged transaction. `hash` identifies this content of the stage. `base` has the workspace values that it replaces, by record UID.
