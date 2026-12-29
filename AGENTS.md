@@ -25,6 +25,17 @@ Bun workspaces monorepo with these packages under `packages/`:
 - **`@binder/utils`** — Shared utilities. Pure helpers for arrays, strings, encoding, error handling etc.
 - **`ui-visual`** (`packages/visual`) — Screenshot capture for UI workbenches. Copied tooling without Binder code.
 
+## Interface Parity
+
+The CLI, the MCP server, the HTTP API, the `openWorkspace` library, and the React editors with the record browser give access to the same workspace. A capability must be available in all of them.
+
+- When you add or change a capability in one interface, do the same in the others in the same task. Include its options, its safety checks, and its removal or undo.
+- Put the behavior in `@binder/repo` or `packages/cli/src/lib/`. An interface only translates input and output.
+- Use the same names for actions and options, and the same error keys.
+- If a capability does not fit an interface or makes the task much larger, tell the user which interface lacks it and ask before you leave the gap.
+- The LSP server and Markdown sync are in scope only for capabilities that edit or show files.
+- Update the interface documentation: `docs/guides/http-server.md`, `packages/react/README.md`, and the skills in `skills/`.
+
 ## Testing
 
 - **Unit tests** — `bun test` runs unit tests under each package's `src/` directory.
