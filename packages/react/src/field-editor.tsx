@@ -41,6 +41,7 @@ export const defaultEditors = {
   fileHash: TextEditor,
   interval: TextEditor,
   duration: TextEditor,
+  object: TextEditor,
   query: TextEditor,
   image: TextEditor,
 } as const satisfies Record<RecordDataType, ComponentType<FieldEditorProps>>;

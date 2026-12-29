@@ -212,7 +212,7 @@ import { Field, validateField } from "@binder.do/react";
 
 Each component has a hook with the same name, such as `useTextEditor` for `TextEditor`, unless noted.
 
-- **`TextEditor`:** text, numbers, dates, periods, URIs, queries and ids.
+- **`TextEditor`:** text, numbers, dates, periods, URIs and ids. Edit `object` fields such as `properties` and `query` fields as JSON.
 - **`ChoiceEditor`:** `option` and `boolean`.
 - **`RelationEditor`:** `relation`.
 - **`MultiChoiceEditor`:** `option` with `allowMultiple` and up to seven options, as checkboxes.

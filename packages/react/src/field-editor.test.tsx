@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { useState } from "react";
 import type { UserEvent } from "@testing-library/user-event";
-import type { FieldAttrDef, FieldDef, FieldValue } from "@binder/repo/model";
+import {
+  type FieldAttrDef,
+  type FieldDef,
+  type FieldValue,
+  standardFields,
+} from "@binder/repo/model";
 import {
   createField,
   mockFailedSearch,
@@ -104,6 +109,23 @@ describe("field editors", () => {
     it("line breaks of a single-line field stay visible", () => {
       renderField({ field: title, value: "First\nSecond" });
       expect(getValue("Title")).toBe("First\nSecond");
+    });
+
+    it("edits properties as JSON and validates the object", async () => {
+      const { user, changes } = renderField({
+        field: standardFields.properties,
+      });
+      const editor = screen.getByLabelText("Properties");
+      await user.click(editor);
+      await user.paste("[1, 2]");
+      expect(getErrors()).toEqual([expect.stringContaining("Expected object")]);
+      await user.clear(editor);
+      await user.paste('{"labels":["one", "two"], "visible":false}');
+      expect(getErrors()).toEqual([]);
+      expect(changes.at(-1)).toEqual({
+        labels: ["one", "two"],
+        visible: false,
+      });
     });
 
     it("query written as JSON is stored as a structured value", () =>
