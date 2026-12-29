@@ -471,6 +471,16 @@ describe("field", () => {
         expect(parsed).toEqual(value);
       });
 
+      it("round-trips a properties field as a JSON object", () => {
+        const value = { coordinates: [50, 20], visited: true };
+        const serialized = serializeFieldValue(
+          value,
+          predefinedFields.properties,
+        );
+        const parsed = parseFieldValue(serialized, predefinedFields.properties);
+        expect(throwIfError(parsed)).toEqual(value);
+      });
+
       it("round-trips json array", () => {
         const jsonField = { ...coreFields.name, dataType: "json" } as FieldDef;
         const value = [1, "two", true];

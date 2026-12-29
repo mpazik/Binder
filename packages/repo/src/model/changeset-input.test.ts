@@ -54,6 +54,16 @@ describe("changeset-input", () => {
       });
     });
 
+    it("keeps a nested object intact when inserting into an object list", () => {
+      const value = { origin: { latitude: 51 } };
+      expect(
+        normalizeListMutationInput(["insert", value], {
+          ...mockRecordSchema.fields.properties,
+          allowMultiple: true,
+        }),
+      ).toEqual(["insert", value]);
+    });
+
     it("normalizes ObjTuple to tuple in allowMultiple relation field", () => {
       const input: EntityChangesetInput<"record"> = {
         type: mockTeamTypeKey,

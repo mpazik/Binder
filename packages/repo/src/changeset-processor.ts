@@ -269,7 +269,7 @@ const validateMutations = <N extends NamespaceEditable>(
     const validationResult = validateDataType(
       namespace,
       { ...fieldDef, allowMultiple: false },
-      mutationValue as FieldValue,
+      mutationValue,
     );
     if (isErr(validationResult)) {
       errors.push({
@@ -493,7 +493,10 @@ const validateChangesetInput = <N extends NamespaceEditable>(
       continue;
     }
 
-    const mutations = collectMutationsFromValue(value);
+    const mutations =
+      fieldDef.allowMultiple || fieldDef.dataType === "relation"
+        ? collectMutationsFromValue(value)
+        : null;
     if (mutations) {
       errors.push(
         ...validateMutations(

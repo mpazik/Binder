@@ -101,6 +101,54 @@ describe("knowledge graph", () => {
       expect(Object.keys(schema.fields)).toEqual(predefinedFieldKeys);
     });
 
+    it("stores a nested file path without defining a field", async () => {
+      throwIfError(
+        await kg.update({
+          author: mockAuthor,
+          configs: [{ type: "Type", key: "Page", fields: ["path"] }],
+        }),
+      );
+      const page = {
+        type: "Page",
+        key: "trip",
+        path: "2026 Trips/Łódź/1 Café.md",
+      };
+      throwIfError(await kg.update({ author: mockAuthor, records: [page] }));
+
+      expect(throwIfError(await kg.fetchEntity("trip"))).toMatchObject(page);
+    });
+
+    it("stores and restores structured properties without defining a field", async () => {
+      throwIfError(
+        await kg.update({
+          author: mockAuthor,
+          configs: [{ type: "Type", key: "Page", fields: ["properties"] }],
+        }),
+      );
+      const properties = {
+        "custom key": { labels: ["007", false], rating: 4.5, comment: null },
+      };
+      throwIfError(
+        await kg.update({
+          author: mockAuthor,
+          records: [{ type: "Page", key: "trip", properties }],
+        }),
+      );
+      const readProperties = async () =>
+        throwIfError(await kg.fetchEntity("trip")).properties;
+      expect(await readProperties()).toEqual(properties);
+
+      throwIfError(
+        await kg.update({
+          author: mockAuthor,
+          records: [{ $ref: "trip", properties: { visible: true } }],
+        }),
+      );
+      expect(await readProperties()).toEqual({ visible: true });
+      throwIfError(await kg.rollback(1));
+      expect(await readProperties()).toEqual(properties);
+    });
+
     it("serializes concurrent updates before they read the graph head", async () => {
       throwIfError(await kg.update(mockTransactionInitInput));
 

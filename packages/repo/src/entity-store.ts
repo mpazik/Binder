@@ -146,25 +146,37 @@ export const fetchEntity = async <N extends NamespaceEditable>(
   return ok(dbModelToEntity(result[0]));
 };
 
-export const updateEntity = async <N extends NamespaceEditable>(
+export const updateEntity = async (
   tx: DbTransaction,
-  namespace: N,
+  namespace: NamespaceEditable,
   ref: EntityRef,
   patch: Fieldset,
 ): ResultAsync<void> => {
   const table = editableEntityTables[namespace];
-  const updateObj = entityToDbModel(patch);
-
-  if (updateObj.fields) {
-    updateObj.fields =
-      sql`json_patch(fields, ${JSON.stringify(updateObj.fields)})` as any;
+  const { fields, ...columns } = entityToDbModel(patch);
+  // json_patch merges nested objects and deletes their nulls. A record set
+  // replaces the entire field, including any nulls inside its value.
+  const [objects, rest] = partition(
+    Object.entries(fields),
+    ([, value]) =>
+      namespace === "record" &&
+      typeof value === "object" &&
+      value !== null &&
+      !Array.isArray(value),
+  );
+  let updated = sql`json_patch(fields, ${JSON.stringify(Object.fromEntries(rest))})`;
+  if (objects.length > 0) {
+    const pairs = objects.map(
+      ([key, value]) => sql`${`$.${key}`}, json(${JSON.stringify(value)})`,
+    );
+    updated = sql`json_set(${updated}, ${sql.join(pairs, sql`, `)})`;
   }
 
   return tryCatch(
     async () =>
       await tx
         .update(table)
-        .set(updateObj as any)
+        .set({ ...columns, fields: updated })
         .where(entityRefClause(namespace, ref)),
   );
 };

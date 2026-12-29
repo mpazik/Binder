@@ -179,6 +179,7 @@ const normalizeFieldInputValue = (
   fieldDef?: FieldDef,
   schema?: FieldDefs,
 ): FieldValue => {
+  if (fieldDef?.dataType === "object") return value;
   const item = normalizeInputValue(value as FieldValue);
   if (!fieldDef) return item;
   const coerced = coerceFieldValue(fieldDef, item);

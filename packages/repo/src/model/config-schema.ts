@@ -55,7 +55,7 @@ export const newConfigAppId = (seq: number): ConfigSchemaId =>
 
 export const configDataTypes = {
   ...coreDataTypes,
-  object: { name: "Object" },
+  object: recordDataTypes.object,
   json: { name: "JSON", description: "Any JSON value" },
   optionSet: {
     name: "Option Set",

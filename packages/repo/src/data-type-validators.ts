@@ -156,6 +156,17 @@ export const coreValidators: { [K in CoreDataType]: DataTypeValidator<K> } = {
   },
 };
 
+const objectValidator: DataTypeValidator<"object"> = (value) => {
+  if (typeof value === "object" && value !== null && !Array.isArray(value))
+    return okVoid;
+  const kind = Array.isArray(value)
+    ? "array"
+    : value === null
+      ? "null"
+      : typeof value;
+  return fail("validation-error", `Expected object, got: ${kind}`);
+};
+
 const queryValidator: DataTypeValidator<"query"> = (value) => {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return fail(
@@ -182,6 +193,7 @@ export const recordDataTypeValidators: {
   [K in RecordDataType]: DataTypeValidator<K>;
 } = {
   ...coreValidators,
+  object: objectValidator,
   fileHash: stringValidator,
   interval: stringValidator,
   duration: stringValidator,
@@ -193,11 +205,7 @@ export const configDataTypeValidators: {
   [K in ConfigDataType]: DataTypeValidator<K>;
 } = {
   ...coreValidators,
-  object: (value) => {
-    if (typeof value === "object" && value !== null && !Array.isArray(value))
-      return okVoid;
-    return fail("validation-error", `Expected object, got: ${typeof value}`);
-  },
+  object: objectValidator,
   json: () => okVoid,
   optionSet: (value) => {
     if (!Array.isArray(value))

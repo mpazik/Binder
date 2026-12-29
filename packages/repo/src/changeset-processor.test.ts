@@ -1007,6 +1007,21 @@ describe("changeset processor", () => {
         );
       });
 
+      it("rejects list edits on a single properties object", async () => {
+        await insertTask1();
+        await checkErrors(
+          [{ uid: mockTask1Record.uid, properties: ["insert", { rating: 5 }] }],
+          [
+            {
+              index: 0,
+              namespace: "record",
+              field: "properties",
+              message: "Expected object, got: array",
+            },
+          ],
+        );
+      });
+
       it("accepts valid list mutations", async () => {
         await insertTask1();
         await checkSuccess([

@@ -6,11 +6,7 @@ import {
   newId,
   coreFields,
 } from "./schema.ts";
-import {
-  type CoreDataType,
-  coreDataTypes,
-  type FieldDataTypeDefs,
-} from "./data-type.ts";
+import { coreDataTypes, type FieldDataTypeDefs } from "./data-type.ts";
 
 /**
  * Record namespace field ID ranges.
@@ -61,12 +57,16 @@ export const standardIds = {
   updatedAt: newStandardFieldId(25),
   createdBy: newStandardFieldId(26),
   updatedBy: newStandardFieldId(27),
+  path: newStandardFieldId(28),
+  properties: newStandardFieldId(29),
 } as const;
 
 export const titleFieldKey = "title" as EntityKey;
 export const summaryFieldKey = "summary" as EntityKey;
 export const detailsFieldKey = "details" as EntityKey;
 export const contentFieldKey = "content" as EntityKey;
+export const pathFieldKey = "path" as EntityKey;
+export const propertiesFieldKey = "properties" as EntityKey;
 export const sourceFilesFieldKey = "sourceFiles" as EntityKey;
 export const statusFieldKey = "status" as EntityKey;
 export const priorityFieldKey = "priority" as EntityKey;
@@ -129,7 +129,21 @@ export const standardFields = {
     richtextFormat: "document",
     description: "Full document body with complete heading structure.",
   },
-  // External
+  path: {
+    id: standardIds.path,
+    key: pathFieldKey,
+    name: "Path",
+    dataType: "plaintext",
+    plaintextFormat: "filepath",
+    description: "File path relative to the documents directory.",
+  },
+  properties: {
+    id: standardIds.properties,
+    key: propertiesFieldKey,
+    name: "Properties",
+    dataType: "object",
+    description: "Key-value pairs without dedicated fields.",
+  },
   url: {
     id: standardIds.url,
     key: urlFieldKey,
@@ -346,6 +360,7 @@ export const predefinedFieldKeys = Object.keys(
 
 export const recordDataTypes = {
   ...coreDataTypes,
+  object: { name: "Object" },
   fileHash: {
     name: "File Hash",
     description: "SHA-256 hash of the file",
@@ -370,7 +385,7 @@ export type RecordSchema = EntitySchema<RecordDataType>;
  * Base record schema with all predefined fields.
  * Used as the starting point, then merged with user-defined schema from config.
  */
-export const coreRecordSchema = (): EntitySchema<CoreDataType> => ({
+export const coreRecordSchema = (): RecordSchema => ({
   fields: predefinedFields,
   types: {},
 });

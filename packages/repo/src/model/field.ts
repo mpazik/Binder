@@ -129,7 +129,7 @@ export const parseFieldValue = (
     return fail("invalid-field-value", `Invalid boolean: ${trimmed}`);
   }
 
-  if (fieldDef.dataType === "json")
+  if (fieldDef.dataType === "json" || fieldDef.dataType === "object")
     return parseJson<JsonValue>(trimmed, `Invalid JSON value: ${trimmed}`);
 
   return ok(trimmed);
