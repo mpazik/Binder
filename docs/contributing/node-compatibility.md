@@ -7,7 +7,7 @@ description: How the codebase supports both Bun (dev/test) and Node.js (producti
 
 # Node Compatibility
 
-Binder uses Bun for development, testing, and building. The production CLI runs on Node.js 22+.
+Binder uses Bun for development, testing, and building. The production CLI runs on Node.js 22.12+.
 
 ## Build
 

@@ -113,7 +113,7 @@ export const openWorkspace = async (
     return fail(
       "unsupported-runtime",
       "Binder workspaces can only be opened from Node.js, not from Bun",
-      { suggestion: "Run this program with Node.js 22 or later" },
+      { suggestion: "Run this program with Node.js 22.12 or later" },
     );
 
   const clientId = options?.clientId;

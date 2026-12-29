@@ -107,7 +107,7 @@ When `clientId` is given, the workspace logs to `<workspace>/.binder/logs/<clien
 
 Concurrency is handled by SQLite WAL mode with `busy_timeout`; there is no file lock.
 
-Other programs can use `openWorkspace` too. Install `@binder.do/cli` as a dependency and pass `root`. The package needs Node.js 22 or later. Under Bun, the open fails with `unsupported-runtime`. Binder does not handle uncaught errors of the program that opens the workspace.
+Other programs can use `openWorkspace` too. Install `@binder.do/cli` as a dependency and pass `root`. The package needs Node.js 22.12 or later. Under Bun, the open fails with `unsupported-runtime`. Binder does not handle uncaught errors of the program that opens the workspace.
 
 #### Commit outcomes
 

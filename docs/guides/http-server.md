@@ -281,7 +281,7 @@ const mod: ServerModule = ({ kg, config }) => {
   });
 
   app.post("/webhooks/issue", async (c) => {
-    const body = await c.req.json();
+    const body = await c.req.json<{ title: string }>();
     await kg.update({
       author: config.author,
       records: [{ type: "Task", title: body.title, status: "pending" }],
@@ -311,7 +311,7 @@ User code is otherwise free to use any path, including unused subpaths under `/a
 
 Node 22+ strips TypeScript types natively, so `.ts` files load without a build step. Plain `.js` and `.mjs` work too.
 
-For type checks in an editor, install `@binder.do/cli` and `hono` version 4 next to your module. The types of other Hono versions do not match.
+For type checks in an editor, install `@binder.do/cli` and `hono` version 5 next to your module. The types of other Hono versions do not match.
 
 See the [Hono documentation](https://hono.dev) for routing, middleware, validation, and response helpers.
 
