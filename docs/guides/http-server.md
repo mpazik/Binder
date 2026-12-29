@@ -136,6 +136,8 @@ curl -X POST http://127.0.0.1:4000/api/transactions \
   -d '{"records":[{"type":"Task","key":"dark-mode","title":"Add dark mode","status":"active"}]}'
 ```
 
+For an `object` field such as `properties`, send the complete JSON object because the update replaces the field. Send `null` to clear the field.
+
 Returns the transaction result with changesets and HTTP `201`.
 
 `warnings` lists the problems that occurred after the transaction was saved, for example a Markdown file that could not be written. It is empty when there are none. Do not send the transaction again because of a warning: the change is already saved.

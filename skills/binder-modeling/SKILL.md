@@ -162,6 +162,7 @@ Canonical list comes from `binder schema -n config` — inspect the `dataType` f
 - **Time** — `date`, `datetime`, `period`, `interval`, `duration`
 - **References** — `relation`, `uri`, `fileHash`, `image`
 - **Enumeration** — `option` (single value, or multi-value with `allowMultiple: true`)
+- **Object** — `object` (key-value pairs, including nested objects and lists)
 - **Query** — `query` (stored query definition)
 - **System (auto-managed, do not define manually)** — `seqId`, `uid`
 
@@ -176,7 +177,7 @@ Canonical list comes from `binder schema -n config` — inspect the `dataType` f
     allowMultiple: true
     options: [data, experience, question, angle, extension]
   ```
-- **`json`, `object`** are used by built-in config fields but generally not needed for user data; prefer structured fields or relations.
+- **`json` is for configuration only.** Use `object` for record metadata. Use separate fields for values that need their own validation.
 
 ### Format Constraints
 
@@ -243,6 +244,8 @@ Defined in `packages/repo/src/model/record-schema.ts`. Reuse before defining cus
 - `summary` — `richtext block[]`, post-hoc short version of body
 - `details` — `richtext section` at `sectionDepth: 2`, structured body
 - `content` — `richtext document`, full body with own heading hierarchy
+- `path` — `plaintext filepath`, file path relative to the documents directory
+- `properties` — `object`, metadata without dedicated fields
 
 **External**:
 - `url` — `uri`, primary link

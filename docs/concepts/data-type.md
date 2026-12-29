@@ -45,7 +45,7 @@ A data type defines the format and behaviour of a field's values. While a Field 
 
 - **option**: single choice from predefined options
 - **optionSet**: set of options to choose from
-- **object**: complex object data
+- **object**: a mapping from string keys to JSON values, available on records and in configuration. Use the standard `properties` field for keys without dedicated fields. A record update replaces the entire object.
 
 #### Specialised
 

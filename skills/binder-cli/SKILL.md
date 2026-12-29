@@ -86,6 +86,10 @@ For 3+ changes or mixed namespace operations, use transaction files instead.
 - `field:last--` — remove last
 - `'fields:title={required: true}'` — patch nested attributes
 
+### Objects
+
+An update replaces the whole `object` field. Before writing one, follow [Objects](references/objects.md).
+
 ### Arrays
 
 Delimiter depends on the field's text format (check `binder schema`):
