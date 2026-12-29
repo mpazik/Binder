@@ -187,6 +187,43 @@ describe("stages", () => {
     expect(workspace.fields).not.toHaveProperty("budget");
   });
 
+  it("unstage and discard refuse a stage that changed, and unstage keeps the other changes", async () => {
+    const inStage = ["--stage", "partial"];
+    await check(["create", "Task", "kept", "title=Kept", ...inStage]);
+    const { hash: oldHash } = await readJson(["stage", "show", "partial"]);
+    await check(["delete", "task-create-api", ...inStage]);
+    await check([
+      "create",
+      "Field",
+      "cost",
+      "dataType=integer",
+      "-n",
+      "config",
+      ...inStage,
+    ]);
+    const unstage = ["stage", "unstage", "partial", "task-create-api", "cost"];
+    const changed = { stderr: "Stage 'partial' changed" };
+    await checkError([...unstage, "--hash", oldHash], changed);
+    await checkError(
+      ["stage", "discard", "partial", "--yes", "--hash", oldHash],
+      changed,
+    );
+
+    const { hash } = await readJson(["stage", "show", "partial"]);
+    await check([...unstage, "--hash", hash], {
+      stderr: "Removed the changes of task-create-api, cost",
+    });
+    const { records, configs } = await readJson(["stage", "show", "partial"]);
+    expect(records.map(({ key }: { key: string }) => key)).toEqual(["kept"]);
+    expect(configs).toBeUndefined();
+    await checkError(unstage, {
+      stderr: "has no changes of 'task-create-api'",
+    });
+    await checkError(["stage", "unstage", "partial"], {
+      stderr: "Not enough non-option arguments",
+    });
+  }, 30_000);
+
   it("search or schema of a stage that does not exist is refused", async () => {
     for (const command of ["search", "schema"])
       await checkError([command, "--stage", "missing"], {

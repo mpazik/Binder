@@ -32,6 +32,7 @@ import {
 export type StageOperation = "save" | "apply" | "discard";
 
 export type StagedConfig = {
+  ref: EntityRef;
   kind: RecordDraft["kind"];
   type: string;
   name: string;
@@ -46,8 +47,9 @@ export type StagedConfig = {
 export type LoadedStage = {
   hash: string;
   author: string;
-  /** Read-only, because the editor has no form for config records. */
+  /** Can only be removed, because the editor has no form for config records. */
   configs: StagedConfig[];
+  removedConfigRefs: EntityRef[];
   /** The records as the stage has them, by record id. */
   drafts: RecordDraft[];
   /** Counts the loads, so that new content does not keep old form states. */
@@ -95,6 +97,8 @@ const loadConfig = async (
   const all = { ...stored, ...values };
   return {
     data: {
+      // A record can have the same key, so the UID comes first.
+      ref: (uid ?? stored.uid ?? $ref ?? values.key) as EntityRef,
       kind: $delete ? "delete" : isNew ? "create" : "update",
       type: String(all.type ?? "Config"),
       name: String(all.name ?? all.key ?? $ref ?? uid),
@@ -109,15 +113,15 @@ const loadConfig = async (
 };
 
 const findMissingRefs = async (
-  source: DataSource,
-  records: FieldChangesetInput[],
+  fetchStored: (ref: EntityRef) => ResultAsync<Fieldset>,
+  inputs: FieldChangesetInput[],
 ): Promise<EntityRef[]> => {
-  const refs = (records as Fieldset[])
+  const refs = (inputs as Fieldset[])
     .filter(({ type }) => type === undefined)
     .map(({ $ref, uid, key }) => ($ref ?? uid ?? key) as EntityRef);
   const missing: EntityRef[] = [];
   for (const ref of refs) {
-    const found = await source.fetchEntity(ref);
+    const found = await fetchStored(ref);
     if (isErr(found) && found.error.key === "entity-not-found")
       missing.push(ref);
   }
@@ -151,7 +155,10 @@ export const loadStage = async (
   );
   if (isErr(loaded)) {
     // The staged schema also fails to load when a record is missing.
-    const refsMissingInWorkspace = await findMissingRefs(source, records);
+    const refsMissingInWorkspace = [
+      ...(await findMissingRefs(source.fetchEntity, records)),
+      ...(await findMissingRefs(stage.fetchConfig, configs)),
+    ];
     if (refsMissingInWorkspace.length === 0) return failWith(loaded.error);
     return {
       status: "failed",
@@ -191,6 +198,7 @@ export const loadStage = async (
       hash,
       author,
       configs: loadedConfigs,
+      removedConfigRefs: [],
       drafts: loaded.data.records.map(({ draft }) => draft),
       revision,
       isOutdated: false,
@@ -260,11 +268,11 @@ export type StageEditToSend = {
 /** `null` when an edited record has no UID or key to find it by. */
 export const buildStageEdit = (
   { schema, records, message }: LoadedTransaction,
-  { hash, drafts }: LoadedStage,
+  { hash, drafts, removedConfigRefs }: LoadedStage,
 ): StageEditToSend | null => {
   const inputs: FieldChangesetInput[] = [];
   const sentIds: number[] = [];
-  const unstage: EntityRef[] = [];
+  const unstage = [...removedConfigRefs];
   for (const [id, staged] of drafts.entries()) {
     const record = records.find((it) => it.id === id);
     const input = record && getInputToEdit(schema, staged, record);
@@ -288,12 +296,13 @@ export const buildStageEdit = (
 export const hasEdits = (
   next: LoadedTransaction,
   edited: LoadedTransaction,
-  { drafts }: LoadedStage,
+  { drafts, removedConfigRefs }: LoadedStage,
 ): boolean => {
   const find = (draft: RecordDraft) =>
     next.stage?.drafts.find((it) => getRef(it) === getRef(draft));
   return (
     edited.message.trim() === next.message &&
+    !next.stage?.configs.some(({ ref }) => removedConfigRefs.includes(ref)) &&
     drafts.every((staged, id) => {
       const record = edited.records.find((it) => it.id === id);
       const stored = find(staged);
@@ -354,6 +363,17 @@ export const withStage = (
   changes: Partial<LoadedStage>,
 ): LoadedTransaction =>
   state.stage ? { ...state, stage: { ...state.stage, ...changes } } : state;
+
+export const removeConfig = (
+  state: LoadedTransaction,
+  ref: EntityRef,
+): LoadedTransaction =>
+  state.stage
+    ? withStage(state, {
+        configs: state.stage.configs.filter((config) => config.ref !== ref),
+        removedConfigRefs: [...state.stage.removedConfigRefs, ref],
+      })
+    : state;
 
 const hasRecordConflicts = ({ stage, records }: LoadedTransaction): boolean =>
   stage !== undefined &&

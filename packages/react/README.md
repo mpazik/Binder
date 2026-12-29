@@ -62,13 +62,13 @@ import {
 
 - **Save to stage** stores the edits in the stage. The workspace does not change.
 - **Apply** saves the stage to the workspace as one transaction. It is blocked while there are unsaved edits, so it never saves an edit by accident.
-- **Remove from stage** takes the changes of one record out of the stage with the next save. For a staged delete, the links that the delete would remove also stay.
+- **Remove from stage** takes the changes of one record, or one configuration change, out of the stage with the next save. For a staged delete, the links that the delete would remove also stay. A field that a staged record uses can only be removed together with that record.
 - **Discard stage** asks first, then removes the whole stage.
-- Configuration changes of the stage are always listed, but they cannot be edited here.
+- Configuration changes of the stage are always listed. The user can remove them, but not edit them.
 - When the workspace changed a staged field, Apply is blocked and the field is named. Save to the stage again to keep the staged value, or undo the change to use the workspace value.
 - When someone else changed the stage, nothing is saved, applied or discarded. The user reviews the new version first.
 - When the answer to Apply is lost, the user can try again. The stage is applied at most once. If the stage is gone by then, the editor says that the result is not known.
-- When someone deleted a record that the stage changes, the stage cannot open. The user can remove these changes or discard the stage.
+- When someone deleted a record or a field that the stage changes, the stage cannot open. The user can remove these changes or discard the stage.
 - `onSaved` is called after Apply, `onStaged` after a save to the stage, and `onDiscarded` after the stage was removed.
 
 `createHttpStage` takes the URL of another server as its second argument. For another backend, implement `StageSource`. `src/data-source.ts` describes the errors that the editor expects.

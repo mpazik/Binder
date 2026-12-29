@@ -91,7 +91,8 @@ const getContent = ({
 });
 
 export const isEdited = (state: LoadedTransaction): boolean =>
-  !isEqual(getContent(state), state.loadedContent);
+  !isEqual(getContent(state), state.loadedContent) ||
+  (state.stage?.removedConfigRefs.length ?? 0) > 0;
 
 const loadBase = async (
   source: DataSource,

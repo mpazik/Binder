@@ -82,6 +82,9 @@ const createMockStage = async (
       opened.data.records.map((it) => [String(it.$ref ?? it.uid), it]),
     );
     for (const ref of unstage) next.delete(String(ref));
+    const configs = opened.data.configs?.filter(
+      ({ $ref, uid }) => !unstage.includes(($ref ?? uid) as EntityRef),
+    );
     const acceptedValuesByRef = { ...opened.data.acceptedValuesByRef };
     for (const input of records as Fieldset[]) {
       const ref = String(input.$ref ?? input.uid);
@@ -109,6 +112,7 @@ const createMockStage = async (
       version: opened.data.version + 1,
       message: message ?? opened.data.message,
       records: [...next.values()],
+      configs,
       acceptedValuesByRef,
     };
     return ok(undefined);
@@ -143,9 +147,13 @@ const createMockStage = async (
   };
   const source: StageSource = {
     getRecordSchema: async () => {
-      for (const { $ref } of stored?.records ?? [])
-        if ($ref && isErr(await kg.fetchEntity($ref as EntityRef)))
-          return fail("stage-does-not-fit", "Stage does not fit the workspace");
+      for (const namespace of ["record", "config"] as const)
+        for (const { $ref } of stored?.[`${namespace}s`] ?? [])
+          if (
+            $ref &&
+            isErr(await kg.fetchEntity($ref as EntityRef, undefined, namespace))
+          )
+            return fail("stage-does-not-fit", "Stage does not fit");
       return kg.getRecordSchema();
     },
     read: async () => {
@@ -192,6 +200,7 @@ const createMockStage = async (
   return {
     source,
     getRecords: () => stored?.records ?? null,
+    getConfigs: () => stored?.configs ?? null,
     getMessage: () => stored?.message,
     editElsewhere: async (record: Fieldset) =>
       throwIfError(
@@ -217,6 +226,14 @@ const newTask = {
   title: "New task",
   status: "pending",
   priority: "medium",
+};
+const renamedStatus = { $ref: "_fldStatus0", name: "State" };
+const newField = {
+  uid: "_budgetFld1",
+  key: "budget",
+  type: "Field",
+  name: "Budget",
+  dataType: "integer",
 };
 const storedTitle = "Implement user authentication";
 
@@ -347,22 +364,50 @@ describe("transaction editor of a stage", () => {
     expect(stage.getRecords()).toEqual([]);
   });
 
-  it("configuration change in a stage is listed read-only and counted by Apply", async () => {
-    await setup({
-      records: [titleChange],
-      configs: [{ $ref: "status", name: "State" }],
-    });
+  it("configuration change in a stage is listed without inputs and counted by Apply", async () => {
+    await setup({ records: [titleChange], configs: [renamedStatus] });
     const configs = screen.getByRole("region", {
       name: "Configuration changes",
     });
     expect({
       text: configs.querySelector("dl")?.textContent,
-      controls: configs.querySelectorAll("button, input").length,
+      inputs: configs.querySelectorAll("input").length,
       apply: getButton(/^Apply/).textContent,
     }).toEqual({
       text: "nameStatusState",
-      controls: 0,
+      inputs: 0,
       apply: "Apply 2 changes (1 configuration)",
+    });
+  });
+
+  it("removed configuration change stays in the stage until the next save, which keeps the other changes", async () => {
+    const { user, stage, unsaved } = await setup({
+      records: [titleChange],
+      configs: [renamedStatus, newField],
+    });
+    await user.click(getButton(/^Remove from stage: .*State$/));
+    const configsBefore = stage.getConfigs();
+    const lastUnsaved = unsaved.at(-1);
+    const focused = document.activeElement?.getAttribute("aria-label");
+    const isBlockedBefore = isBlocked(/^Apply/);
+    await user.click(getButton("Save to stage"));
+    await screen.findByText("Saved to the stage.");
+    expect({
+      configsBefore,
+      lastUnsaved,
+      focused,
+      isBlockedBefore,
+      configs: stage.getConfigs(),
+      records: stage.getRecords(),
+      isBlockedAfter: isBlocked("Apply 2 changes (1 configuration)"),
+    }).toEqual({
+      configsBefore: [renamedStatus, newField],
+      lastUnsaved: "edited",
+      focused: "New Field: Budget",
+      isBlockedBefore: true,
+      configs: [newField],
+      records: [titleChange],
+      isBlockedAfter: false,
     });
   });
 
@@ -520,6 +565,19 @@ describe("transaction editor of a stage", () => {
     ]);
   });
 
+  it("stage that changes a deleted field opens after that change is removed", async () => {
+    const { user, stage } = await setup({
+      records: [titleChange],
+      configs: [{ $ref: "_missingFld", name: "Lost" }],
+    });
+    await user.click(getButton("Remove these changes from stage"));
+    await screen.findByText("Staged title");
+    expect([stage.getRecords(), stage.getConfigs()]).toEqual([
+      [titleChange],
+      [],
+    ]);
+  });
+
   it("cleared message is removed from the stage", async () => {
     const { user, stage } = await setup({
       records: [titleChange],
@@ -575,6 +633,20 @@ describe("transaction editor of a stage", () => {
       );
       await screen.findByText("Applied to the workspace");
       expect(await countTransactions()).toBe(1);
+    });
+
+    it("next try is refused when someone else changed the stage and it still has the removed configuration", async () => {
+      const { user, stage } = await setup(
+        { records: [titleChange], configs: [newField] },
+        loseFirstAnswer("edit", false),
+      );
+      await user.click(getButton(/^Remove from stage: .*Budget$/));
+      await user.click(getButton("Save to stage"));
+      await screen.findByRole("button", { name: "Try again" });
+      await stage.editElsewhere(titleChange);
+      await user.click(getButton("Try again"));
+      await screen.findByText(/it does not have all your edits/);
+      expect(stage.getConfigs()).toEqual([newField]);
     });
 
     it("saved edit is found in the stage by the next try", async () => {

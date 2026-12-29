@@ -16,21 +16,38 @@ const formatValue = (value: FieldValue | undefined): string =>
 
 const StagedConfigRecord = ({
   config: { kind, type, name, fields, problems },
+  isLocked,
+  onRemove,
 }: {
   config: StagedConfig;
+  isLocked: boolean;
+  onRemove?: () => void;
 }): ReactElement => {
   const action = `${actionNames[kind]} ${type}`;
+  const title = `${action}: ${name}`;
   return (
     <section
       data-slot="binder-transaction-record"
       data-kind={kind}
-      aria-label={`${action}: ${name}`}
+      aria-label={title}
+      tabIndex={-1}
+      inert={isLocked}
     >
       <header data-slot="binder-transaction-record-header">
         <h3>
           <span data-slot="binder-record-action">{action}</span>
           <span data-slot="binder-record-name">{name}</span>
         </h3>
+        {onRemove && (
+          <button
+            type="button"
+            data-slot="binder-discard"
+            aria-label={`Remove from stage: ${title}`}
+            onClick={onRemove}
+          >
+            Remove from stage
+          </button>
+        )}
       </header>
       {problems.length > 0 && (
         <ul data-slot="binder-field-errors">
@@ -65,16 +82,25 @@ const StagedConfigRecord = ({
 
 export const StagedConfigs = ({
   configs,
+  isLocked,
+  onRemove,
 }: {
   configs: StagedConfig[];
+  isLocked: boolean;
+  onRemove?: (index: number) => void;
 }): ReactElement => (
   <section data-slot="binder-staged-configs" aria-label="Configuration changes">
     <p data-slot="binder-transaction-summary">
       Configuration changes in this stage. They change the workspace for all
-      records and cannot be edited here.
+      records. You can remove them here, but not edit them.
     </p>
     {configs.map((config, index) => (
-      <StagedConfigRecord key={index} config={config} />
+      <StagedConfigRecord
+        key={config.ref}
+        config={config}
+        isLocked={isLocked}
+        onRemove={onRemove && (() => onRemove(index))}
+      />
     ))}
   </section>
 );

@@ -1,5 +1,6 @@
 import type { Argv } from "yargs";
 import { isErr, ok, okVoid } from "@binder/utils";
+import type { EntityRef } from "@binder/repo";
 import { type CommandHandlerWithDb, runtimeWithDb } from "../runtime.ts";
 import {
   confirmProtected,
@@ -69,6 +70,23 @@ const validateHandler: CommandHandlerWithDb<{ name: string }> = async (ctx) => {
   return okVoid;
 };
 
+const unstageHandler: CommandHandlerWithDb<{
+  name: string;
+  refs: string[];
+  hash?: string;
+}> = async (ctx) => {
+  const { ui, args } = ctx;
+  const edited = await createStages(ctx).edit(args.name, [], {
+    hash: args.hash,
+    unstage: args.refs as EntityRef[],
+  });
+  if (isErr(edited)) return edited;
+  ui.success(
+    `Removed the changes of ${args.refs.join(", ")} from stage '${args.name}'`,
+  );
+  return okVoid;
+};
+
 const applyHandler: CommandHandlerWithDb<{
   name: string;
   hash?: string;
@@ -92,6 +110,7 @@ const applyHandler: CommandHandlerWithDb<{
 
 const discardHandler: CommandHandlerWithDb<{
   name: string;
+  hash?: string;
   yes?: boolean;
 }> = async (ctx) => {
   const { ui, args } = ctx;
@@ -105,11 +124,22 @@ const discardHandler: CommandHandlerWithDb<{
     ui.info("Discard cancelled");
     return okVoid;
   }
-  const discarded = await createStages(ctx).discard(args.name);
+  const discarded = await createStages(ctx).discard(args.name, {
+    hash: args.hash,
+  });
   if (isErr(discarded)) return discarded;
   ui.success(`Discarded stage '${args.name}'`);
   return okVoid;
 };
+
+const hashOption = {
+  hash: {
+    describe:
+      "refuse when the stage no longer has this hash (see binder stage show)",
+    type: "string",
+    requiresArg: true,
+  },
+} as const;
 
 const withName = (yargs: Argv) =>
   yargs.positional("name", {
@@ -149,18 +179,26 @@ export const StageCommand = types({
       )
       .command(
         types({
+          command: "unstage <name> <refs..>",
+          describe: "take the changes of records out of a stage",
+          builder: (yargs: Argv) =>
+            withName(yargs)
+              .positional("refs", {
+                describe: "references (uid | key) of records or config records",
+                type: "string",
+                array: true,
+                demandOption: true,
+              })
+              .options(hashOption),
+          handler: runtimeWithDb(unstageHandler),
+        }),
+      )
+      .command(
+        types({
           command: "apply <name>",
           describe: "commit a stage as one transaction and remove the stage",
           builder: (yargs: Argv) =>
-            withName(yargs).options({
-              ...itemFormatOption,
-              hash: {
-                describe:
-                  "refuse when the stage no longer has this hash (see binder stage show)",
-                type: "string",
-                requiresArg: true,
-              },
-            }),
+            withName(yargs).options({ ...itemFormatOption, ...hashOption }),
           handler: runtimeWithDb(applyHandler),
         }),
       )
@@ -168,13 +206,14 @@ export const StageCommand = types({
         types({
           command: "discard <name>",
           describe: "remove a stage without committing it",
-          builder: (yargs: Argv) => withName(yargs).options(yesOption),
+          builder: (yargs: Argv) =>
+            withName(yargs).options({ ...yesOption, ...hashOption }),
           handler: runtimeWithDb(discardHandler),
         }),
       )
       .demandCommand(
         1,
-        "You need to specify a subcommand: list, show, validate, apply, discard",
+        "You need to specify a subcommand: list, show, validate, unstage, apply, discard",
       )
       .example([
         [
@@ -182,6 +221,10 @@ export const StageCommand = types({
           "Add a change to a stage",
         ],
         ["$0 read holiday --stage travel", "Read a record as staged"],
+        [
+          "$0 stage unstage travel holiday",
+          "Take the change of a record out of the stage",
+        ],
         ["$0 stage apply travel", "Commit the stage"],
       ]),
   handler: async () => {},

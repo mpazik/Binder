@@ -452,6 +452,47 @@ describe("stages", () => {
       expect((await fetchState(ctx.kg))[holidayUid]).toEqual(stagedHoliday);
     });
 
+    const budgetField = {
+      type: "Field",
+      uid: "_budgetFld1",
+      key: "budget",
+      name: "Budget",
+      dataType: "integer",
+    };
+
+    it("new field that a staged record uses is refused alone and removed together with the record", async () => {
+      await stageAll([
+        {
+          configs: [budgetField],
+          records: [{ ...createHoliday, budget: 3 }],
+        } as unknown as StageEdit,
+      ]);
+      const unstage = (...refs: string[]) =>
+        stages.edit("travel", [], { unstage: refs as EntityRef[] });
+
+      expect(await unstage("budget")).toBeErrWithKey("stage-edit-unsupported");
+      const { stage } = throwIfError(await unstage("budget", "holiday"));
+      expect([stage.configs, stage.records]).toEqual([undefined, undefined]);
+    });
+
+    it("key of both a staged record and a staged field is refused, and each is removed by its uid", async () => {
+      await stageAll([
+        {
+          configs: [budgetField],
+          records: [{ ...createHoliday, key: "budget" }],
+        } as unknown as StageEdit,
+      ]);
+      const unstage = (ref: string) =>
+        stages.edit("travel", [], { unstage: [ref as EntityRef] });
+
+      expect(await unstage("budget")).toBeErrWithKey("stage-change-ambiguous");
+      const { stage } = throwIfError(await unstage(budgetField.uid));
+      expect([stage.configs, stage.records as object[]]).toEqual([
+        undefined,
+        [{ ...stagedHoliday, key: "budget" }],
+      ]);
+    });
+
     it("unstaging a record without staged changes is refused, and the edit sent with it is not staged", async () => {
       await stageAll([edit(stagedTitle)]);
       const before = await stages.read("travel");

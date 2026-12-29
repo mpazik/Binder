@@ -657,6 +657,7 @@ export const unstageChanges = async (
     config: [],
     record: [],
   };
+  const removedNames: string[] = [];
   for (const ref of refs) {
     let isFound = false;
     for (const namespace of namespaces) {
@@ -671,14 +672,20 @@ export const unstageChanges = async (
         );
       const input = kept[namespace].find(isMatch);
       if (!input) continue;
+      if (isFound)
+        return fail(
+          "stage-change-ambiguous",
+          `The stage changes a record and a config record with the key '${ref}'. Use the UID`,
+        );
       isFound = true;
       // Other staged records can link to a new record. Its delete clears them.
-      if (isCreate(input) && !stored.data)
+      if (isCreate(input) && !stored.data) {
+        removedNames.push(`'${input.key ?? ref}'`);
         deletedCreates[namespace].push({
           $ref: getRef(input) as string,
           $delete: true,
         });
-      else kept[namespace] = kept[namespace].filter((it) => it !== input);
+      } else kept[namespace] = kept[namespace].filter((it) => it !== input);
     }
     if (!isFound)
       return fail(
@@ -705,7 +712,12 @@ export const unstageChanges = async (
     ],
     defaultAuthor,
   );
-  return isErr(edited) ? edited : ok(edited.data.draft);
+  if (!isErr(edited)) return ok(edited.data.draft);
+  if (edited.error.key !== "stage-edit-unsupported") return edited;
+  return fail(
+    "stage-edit-unsupported",
+    `Other staged changes depend on ${removedNames.join(", ")}. Take them out of the stage too`,
+  );
 };
 
 export type EditedDraft = {

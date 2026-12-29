@@ -7,6 +7,7 @@ import {
 } from "react";
 import { type ErrorObject, isErr, ok } from "@binder/utils";
 import {
+  type EntityRef,
   type FieldKey,
   type Fieldset,
   matchesFilters,
@@ -45,6 +46,7 @@ import {
   describeConflicts,
   hasConflicts,
   loadStage,
+  removeConfig,
   type StagedConfig,
 } from "./stage.ts";
 import { createStageActions, type StageActions } from "./stage-actions.ts";
@@ -65,6 +67,7 @@ export type StageState = Omit<
 > & {
   author: string;
   configs: StagedConfig[];
+  removeConfig: (ref: EntityRef) => void;
   changeCount: number;
   hasConflicts: boolean;
   /** Changes with each load. Use it in the React key of the records. */
@@ -395,6 +398,8 @@ export const useTransactionEditor = (
         ? {
             author: state.stage.author,
             configs: state.stage.configs,
+            removeConfig: (ref) =>
+              edit((current) => removeConfig(current, ref)),
             revision: state.stage.revision,
             notice: state.stage.notice,
             isOutdated: state.stage.isOutdated,
@@ -491,6 +496,7 @@ export const TransactionEditor = ({
 
   const { schema, records, status, error, stage } = editor;
   const isSaved = status === "saved";
+  const configs = stage?.configs ?? [];
   const hasFooter = stage || editor.canSave || status !== "editing" || error;
   const actions = countActions(schema, records);
   return (
@@ -511,8 +517,19 @@ export const TransactionEditor = ({
       {!stage && records.length > 1 && !isSaved && (
         <p data-slot="binder-transaction-summary">Saved together: {actions}</p>
       )}
-      {stage && stage.configs.length > 0 && (
-        <StagedConfigs configs={stage.configs} />
+      {stage && configs.length > 0 && (
+        <StagedConfigs
+          configs={configs}
+          isLocked={status === "saving" || status === "unconfirmed"}
+          onRemove={
+            isSaved || status === "unknown"
+              ? undefined
+              : (index) => {
+                  focusIndexAfterDiscard.current = index;
+                  stage.removeConfig(configs[index]!.ref);
+                }
+          }
+        />
       )}
       <div data-slot="binder-transaction-records">
         {records.map((record, index) => (
@@ -525,7 +542,7 @@ export const TransactionEditor = ({
             onDiscard={
               stage || records.length > 1
                 ? () => {
-                    focusIndexAfterDiscard.current = index;
+                    focusIndexAfterDiscard.current = configs.length + index;
                     editor.discard(record.id);
                   }
                 : undefined

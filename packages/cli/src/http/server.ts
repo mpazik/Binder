@@ -84,6 +84,7 @@ const StageApplyBodySchema = z.object({ hash: z.string() });
 const ERROR_STATUS: Record<string, ContentfulStatusCode> = {
   "invalid-stage-name": 400,
   "stage-edit-unsupported": 400,
+  "stage-change-ambiguous": 400,
   "stage-not-found": 404,
   "stage-change-not-found": 404,
   "entity-not-found": 404,
