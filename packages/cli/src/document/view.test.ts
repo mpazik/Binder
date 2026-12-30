@@ -293,14 +293,6 @@ describe("view", () => {
         );
       });
 
-      it("richtext part format with headers", () => {
-        check(
-          "{chapters}\n",
-          { chapters: ["# Ch 1\n\nContent 1", "# Ch 2\n\nContent 2"] },
-          "# Ch 1\n\nContent 1\n\n---\n\n# Ch 2\n\nContent 2\n",
-        );
-      });
-
       it("richtext part format with hrules", () => {
         check(
           "{templates}\n",
@@ -1270,18 +1262,6 @@ Excellent first week. Schema is minimal and consistent.
       });
 
       describe("section-format field slot boundaries", () => {
-        it("section field with subheadings extracts correctly before next heading", () => {
-          check(
-            "# {title}\n\n## Details\n\n{details}\n\n## Description\n\n{description}\n",
-            "# Test Task\n\n## Details\n\n### Overview\n\nSome content here\n\n## Description\n\nA description.\n",
-            {
-              title: "Test Task",
-              details: "### Overview\n\nSome content here",
-              description: "A description.",
-            },
-          );
-        });
-
         it("section field with multiple subheadings extracts all content", () => {
           check(
             "# {title}\n\n## Details\n\n{details}\n\n## Description\n\n{description}\n",
@@ -1556,6 +1536,62 @@ Excellent first week. Schema is minimal and consistent.
       );
       expect(rendered).toBe(snapshot);
     };
+
+    it("keeps a rule in a fenced example inside the first of two parts", () => {
+      const first = `# One
+
+\`\`\`yaml
+---
+\`\`\``;
+      check(
+        "{chapters}\n",
+        `${first}
+
+---
+
+# Two
+`,
+        { chapters: [first, "# Two"] },
+      );
+    });
+
+    it("keeps nested headings in a section before the next field", () => {
+      check(
+        `# {title}
+
+## Details
+
+{details}
+
+## Description
+
+{description}
+`,
+        `# Test Task
+
+## Details
+
+### Overview
+
+#### Example
+
+Some content here
+
+## Description
+
+A description.
+`,
+        {
+          title: "Test Task",
+          details: `### Overview
+
+#### Example
+
+Some content here`,
+          description: "A description.",
+        },
+      );
+    });
 
     it("where-filtered relation sections", () => {
       check(
