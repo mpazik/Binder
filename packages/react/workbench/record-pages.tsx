@@ -11,9 +11,14 @@ import {
   FieldsetDisplay,
   FieldsetEditor,
   type FieldsetEditorOptions,
+  isEditorLoaded,
   type RecordItemProps,
+  TransactionChanges,
   TransactionEditor,
+  TransactionError,
+  TransactionPlaceholder,
   useChoiceEditor,
+  useTransactionEditor,
   validateDraft,
 } from "../src/index.ts";
 import { Case } from "./case.tsx";
@@ -213,6 +218,40 @@ const SavedExample = (): ReactElement => {
   );
 };
 
+const OwnLayoutExample = ({
+  openRecord,
+}: {
+  openRecord: number | null;
+}): ReactElement => {
+  const [record, setRecord] = useState(openRecord);
+  const editor = useTransactionEditor({
+    dataSource: mockDataSource,
+    stage: mockMixedStage,
+    stageWording: {
+      name: "draft",
+      resolveConflict: "Press Done to keep the value of the draft.",
+    },
+  });
+  if (!isEditorLoaded(editor))
+    return <TransactionPlaceholder editor={editor} />;
+  return (
+    <div className="space-y-4">
+      <TransactionChanges
+        editor={editor}
+        editing={{
+          record,
+          onEdit: setRecord,
+          onDone: () => {
+            setRecord(null);
+            void editor.save();
+          },
+        }}
+      />
+      <TransactionError editor={editor} />
+    </div>
+  );
+};
+
 export const TransactionPage = (): ReactElement => (
   <>
     <Case title="Proposal" wide mobile dark>
@@ -242,6 +281,10 @@ export const TransactionPage = (): ReactElement => (
     </Case>
     <Case title="Stage with a conflict and configuration" wide mobile dark>
       <TransactionEditor dataSource={mockDataSource} stage={mockMixedStage} />
+    </Case>
+    <Case title="Stage in the layout of a host" mobile dark>
+      <OwnLayoutExample openRecord={null} />
+      <OwnLayoutExample openRecord={0} />
     </Case>
     <Case title="Stage that cannot open" wide>
       <TransactionEditor

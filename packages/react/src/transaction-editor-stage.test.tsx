@@ -1,3 +1,4 @@
+import { type ComponentType, useState } from "react";
 import { describe, expect, it } from "bun:test";
 import {
   createError,
@@ -27,9 +28,15 @@ import {
 import { render, screen, setupDom, userEvent } from "./dom.mock.ts";
 import {
   type DataSource,
+  isEditorLoaded,
   type StageSource,
+  TransactionChanges,
   TransactionEditor,
+  type TransactionEditorProps,
+  TransactionError,
+  TransactionPlaceholder,
   type UnsavedChanges,
+  useTransactionEditor,
 } from "./index.ts";
 
 type StoredStage = {
@@ -240,6 +247,7 @@ const storedTitle = "Implement user authentication";
 const setup = async (
   initial: Pick<StoredStage, "records" | "configs" | "message">,
   override?: (source: StageSource) => Partial<StageSource>,
+  Editor: ComponentType<TransactionEditorProps> = TransactionEditor,
 ) => {
   const kg = openKnowledgeGraph(getTestDatabase());
   throwIfError(await kg.update(mockTransactionInitInput));
@@ -255,7 +263,7 @@ const setup = async (
   const events: string[] = [];
   const unsaved: (UnsavedChanges | null)[] = [];
   render(
-    <TransactionEditor
+    <Editor
       dataSource={dataSource}
       stage={{ ...stage.source, ...override?.(stage.source) }}
       onStaged={() => events.push("staged")}
@@ -264,7 +272,9 @@ const setup = async (
       onUnsavedChange={(next) => unsaved.push(next)}
     />,
   );
-  await screen.findAllByText(/^Staged by agent|^This stage cannot be shown/);
+  await screen.findAllByText(
+    /^Staged by agent|^Draft of agent|^This (stage|draft) cannot be shown/,
+  );
   const user = userEvent.setup();
   return {
     kg,
@@ -299,6 +309,48 @@ const getButton = (name: string | RegExp) =>
   screen.getByRole("button", { name });
 const isBlocked = (name: string | RegExp) =>
   getButton(name).getAttribute("aria-disabled") === "true";
+
+const DraftReview = (props: TransactionEditorProps) => {
+  const editor = useTransactionEditor({
+    ...props,
+    ...(props.stage && {
+      stageWording: { name: "draft", resolveConflict: "Press Keep mine." },
+    }),
+  } as TransactionEditorProps);
+  const [record, setRecord] = useState<number | null>(null);
+  const [removal, setRemoval] = useState<(() => void) | null>(null);
+  if (!isEditorLoaded(editor))
+    return <TransactionPlaceholder editor={editor} />;
+  return (
+    <>
+      <h1>Draft of {editor.stage?.author}</h1>
+      <TransactionChanges
+        editor={editor}
+        editing={{
+          record,
+          onEdit: setRecord,
+          onDone: () => {
+            setRecord(null);
+            void editor.save();
+          },
+        }}
+        confirmRemoval={(change) => setRemoval(() => change)}
+      />
+      {removal && (
+        <button
+          onClick={() => {
+            removal();
+            setRemoval(null);
+          }}
+        >
+          Confirm
+        </button>
+      )}
+      <button onClick={() => void editor.stage?.discard()}>Discard</button>
+      <TransactionError editor={editor} />
+    </>
+  );
+};
 
 describe("transaction editor of a stage", () => {
   setupDom();
@@ -662,6 +714,113 @@ describe("transaction editor of a stage", () => {
       await screen.findByText("Saved to the stage.");
       expect(stage.getRecords()).toEqual([
         { ...titleChange, title: "Corrected" },
+      ]);
+    });
+  });
+
+  describe("host with its own layout", () => {
+    const setupDraft = (records: Fieldset[], configs?: Fieldset[]) =>
+      setup({ records, configs }, undefined, DraftReview);
+    const getActions = () =>
+      screen
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"))
+        .filter((label) => /^(Edit|Done|Show|Undo|Remove from)/.test(label!));
+
+    it("open record is the only one with actions, and Done lets the host save it to the stage", async () => {
+      const { user, stage, typeTitle, countTransactions } = await setupDraft(
+        [titleChange, { $ref: mockTask2Uid, $delete: true }],
+        [newField],
+      );
+      await typeTitle("Corrected");
+      const actionsWhileOpen = getActions();
+      const recordsBefore = stage.getRecords();
+      await user.click(getButton("Done: Corrected"));
+      await screen.findByRole("button", { name: "Edit: Corrected" });
+      expect({
+        actionsWhileOpen,
+        recordsBefore,
+        records: stage.getRecords(),
+        transactions: await countTransactions(),
+      }).toEqual({
+        actionsWhileOpen: [
+          "Done: Corrected",
+          "Undo change: Title",
+          "Remove from draft: Change Task: Corrected",
+        ],
+        recordsBefore: [titleChange, { $ref: mockTask2Uid, $delete: true }],
+        records: [
+          { ...titleChange, title: "Corrected" },
+          { $ref: mockTask2Uid, $delete: true },
+        ],
+        transactions: 0,
+      });
+    });
+
+    it("undo and removal of a configuration change happen only after the host confirms them", async () => {
+      const { user } = await setupDraft([titleChange], [newField]);
+      const isShown = (text: string) => screen.queryAllByText(text).length > 0;
+      await user.click(getButton("Undo change: Title"));
+      const isTitleKept = isShown("Staged title");
+      await user.click(getButton("Confirm"));
+      const isTitleUndone = !isShown("Staged title");
+      await user.click(getButton("Remove from draft: New Field: Budget"));
+      const isConfigKept = isShown("Budget");
+      await user.click(getButton("Confirm"));
+      expect({
+        isTitleKept,
+        isTitleUndone,
+        isConfigKept,
+        isConfigRemoved: !isShown("Budget"),
+      }).toEqual({
+        isTitleKept: true,
+        isTitleUndone: true,
+        isConfigKept: true,
+        isConfigRemoved: true,
+      });
+    });
+
+    it("field that the workspace also changed is reported as a conflict with the instruction of the host", async () => {
+      const { user, typeTitle, updateWorkspace } = await setupDraft([
+        titleChange,
+      ]);
+      await typeTitle("Corrected");
+      await updateWorkspace({ $ref: mockTask1Uid, title: "Theirs" });
+      await user.click(getButton("Done: Corrected"));
+      const problem = await screen.findByText(/^The workspace changed/);
+      expect(problem.textContent).toBe(
+        "The workspace changed Title after this was staged. Press Keep mine.",
+      );
+    });
+
+    it("draft that someone else changed is refused in the words of the host", async () => {
+      const { user, stage, typeTitle } = await setupDraft([titleChange]);
+      await typeTitle("Mine");
+      await stage.editElsewhere({ $ref: mockTask1Uid, title: "Other" });
+      await user.click(getButton("Done: Mine"));
+      const error = await screen.findByRole("alert");
+      expect(error.textContent).toBe(
+        "Someone changed this draft. Your edits were not saved. Load the new version to continue.",
+      );
+    });
+
+    it("discarded draft is reported in the words of the host", async () => {
+      const { user } = await setupDraft([titleChange]);
+      await user.click(getButton("Discard"));
+      const status = await screen.findByRole("status");
+      expect(status.textContent).toBe(
+        "The draft was discarded. The workspace did not change.",
+      );
+    });
+
+    it("draft of a deleted record that cannot be shown offers to discard the draft", async () => {
+      await setupDraft([{ $ref: "_missing001", title: "Lost" }]);
+      const labels = screen
+        .getAllByRole("button")
+        .map(({ textContent }) => textContent);
+      expect(labels).toEqual([
+        "Discard draft…",
+        "Remove these changes from draft",
       ]);
     });
   });

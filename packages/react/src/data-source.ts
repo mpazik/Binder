@@ -50,6 +50,7 @@ export type DataSource = {
 };
 
 export type TransactionProposal = {
+  /** A change to a list must name a linked record as it is stored, by UID. */
   records: FieldChangesetInput[];
   message?: string;
   tags?: string[];

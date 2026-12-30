@@ -31,6 +31,13 @@ import {
 
 export type StageOperation = "save" | "apply" | "discard";
 
+export type StageWording = {
+  name: string;
+  resolveConflict?: string;
+};
+
+export const defaultStageWording: StageWording = { name: "stage" };
+
 export type StagedConfig = {
   ref: EntityRef;
   kind: RecordDraft["kind"];
@@ -132,6 +139,7 @@ export const loadStage = async (
   source: DataSource,
   stage: StageSource,
   revision: number,
+  stageName: string,
 ): Promise<TransactionState> => {
   const content = await stage.read();
   if (isErr(content)) return { status: "failed", error: content.error };
@@ -192,7 +200,7 @@ export const loadStage = async (
     })),
     error:
       isErr(checked) && conflicts.length === 0
-        ? `This stage cannot be applied. ${describeStageError(checked.error)}`
+        ? `This ${stageName} cannot be applied. ${describeStageError(checked.error)}`
         : undefined,
     stage: {
       hash,
@@ -226,15 +234,18 @@ export const describeConflicts = (
   schema: RecordSchema,
   stage: LoadedStage,
   record: TransactionRecord,
+  { name, resolveConflict }: StageWording,
 ): string[] => {
   const names = getOpenConflicts(stage, record)
     .map((key) => schema.fields[key]?.name ?? key)
     .join(", ");
   if (!names) return [];
+  const isDelete = record.draft.kind === "delete";
+  const saveAgain = isDelete
+    ? `Save to the ${name} again to delete the record anyway.`
+    : `Save to the ${name} again to keep the staged value, or undo the change.`;
   return [
-    record.draft.kind === "delete"
-      ? `The workspace changed ${names} after this delete was staged. Save to the stage again to delete the record anyway.`
-      : `The workspace changed ${names} after this was staged. Save to the stage again to keep the staged value, or undo the change.`,
+    `The workspace changed ${names} after this ${isDelete ? "delete " : ""}was staged. ${resolveConflict ?? saveAgain}`,
   ];
 };
 

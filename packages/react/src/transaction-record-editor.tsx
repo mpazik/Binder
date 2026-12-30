@@ -32,15 +32,25 @@ export type TransactionRecordEditorProps = Omit<
 > & {
   record: TransactionRecord;
   status: TransactionStatus;
+  onUndo: (change: () => void) => void;
   onDiscard?: () => void;
   discardLabel?: string;
+  /** Without it, the record opens and closes by itself. */
+  editing?: {
+    isOpen: boolean;
+    isOtherRecordOpen: boolean;
+    onEdit: () => void;
+    onDone: () => void;
+  };
 };
 
 export const TransactionRecordEditor = ({
   record: { draft, errors, problems, hasProposedValues },
   status,
+  onUndo,
   onDiscard,
   discardLabel = "Discard",
+  editing,
   ...props
 }: TransactionRecordEditorProps): ReactElement => {
   const { schema, fields: pickedKeys, onChange } = props;
@@ -50,14 +60,28 @@ export const TransactionRecordEditor = ({
   const isFinished = status === "saved" || status === "unknown";
   const hasErrors = Object.keys(errors).length > 0;
 
-  const [isOpen, setOpen] = useState(!isDelete && !hasProposedValues);
+  const [isOpenByItself, setOpenByItself] = useState(
+    !isDelete && !hasProposedValues,
+  );
   // Only the form can show and correct an error. It stays open afterwards, so
   // that it does not close while the user types.
-  if (hasErrors && !isOpen && !isDelete) setOpen(true);
+  if (hasErrors && !isOpenByItself && !isDelete && !editing)
+    setOpenByItself(true);
+
+  // A deletion has no form, so the host does not need to know that it is open.
+  const isOpen = editing && !isDelete ? editing.isOpen : isOpenByItself;
+  const toggle = () => {
+    if (!editing || isDelete) setOpenByItself(!isOpen);
+    else if (isOpen) editing.onDone();
+    else editing.onEdit();
+  };
 
   const isForm = isOpen && !isDelete && !isFinished;
+  const canEdit = !isFinished && !editing?.isOtherRecordOpen;
   const canToggle =
-    !isFinished && (isDelete || hasProposedValues) && !hasErrors;
+    canEdit &&
+    (editing !== undefined || isDelete || hasProposedValues) &&
+    (editing !== undefined || !hasErrors);
   const toggleName = isDelete
     ? isOpen
       ? "Hide values"
@@ -79,8 +103,18 @@ export const TransactionRecordEditor = ({
   const title = name ? `${action}: ${name}` : action;
 
   const undo = (key: FieldKey, stored: FieldValue) =>
-    onChange(setDraftValue(schema, draft, key, stored));
+    onUndo(() => onChange(setDraftValue(schema, draft, key, stored)));
   const values = getDraftValues(draft);
+  const discardButton = onDiscard && canEdit && (
+    <button
+      type="button"
+      data-slot="binder-discard"
+      aria-label={`${discardLabel}: ${title}`}
+      onClick={onDiscard}
+    >
+      {discardLabel}
+    </button>
+  );
   return (
     <section
       data-slot="binder-transaction-record"
@@ -99,7 +133,7 @@ export const TransactionRecordEditor = ({
                   field={nameField}
                   draft={draft}
                   value={values[nameKey]}
-                  onUndo={isFinished ? undefined : undo}
+                  onUndo={canEdit ? undo : undefined}
                 />
               ) : (
                 name
@@ -113,21 +147,12 @@ export const TransactionRecordEditor = ({
             data-slot="binder-record-toggle"
             aria-label={`${toggleName}: ${name || action}`}
             aria-expanded={isOpen}
-            onClick={() => setOpen(!isOpen)}
+            onClick={toggle}
           >
             {toggleName}
           </button>
         )}
-        {onDiscard && !isFinished && (
-          <button
-            type="button"
-            data-slot="binder-discard"
-            aria-label={`${discardLabel}: ${title}`}
-            onClick={onDiscard}
-          >
-            {discardLabel}
-          </button>
-        )}
+        {!editing && discardButton}
       </header>
       {problems.length > 0 && (
         <ul data-slot="binder-field-errors">
@@ -152,13 +177,14 @@ export const TransactionRecordEditor = ({
           schema={schema}
           draft={draft}
           alwaysShownFields={pickedKeys}
-          onUndo={isFinished ? undefined : undo}
+          onUndo={canEdit ? undo : undefined}
           {...links}
         />
       )}
       {!isForm && draftToInput(schema, draft) === null && (
         <p data-slot="binder-record-unchanged">No changes</p>
       )}
+      {editing && (isForm || isDelete) && discardButton}
     </section>
   );
 };

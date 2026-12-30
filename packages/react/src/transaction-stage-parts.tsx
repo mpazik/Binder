@@ -15,10 +15,12 @@ const formatValue = (value: FieldValue | undefined): string =>
       : JSON.stringify(value);
 
 const StagedConfigRecord = ({
+  stageName,
   config: { kind, type, name, fields, problems },
   isLocked,
   onRemove,
 }: {
+  stageName: string;
   config: StagedConfig;
   isLocked: boolean;
   onRemove?: () => void;
@@ -42,10 +44,10 @@ const StagedConfigRecord = ({
           <button
             type="button"
             data-slot="binder-discard"
-            aria-label={`Remove from stage: ${title}`}
+            aria-label={`Remove from ${stageName}: ${title}`}
             onClick={onRemove}
           >
-            Remove from stage
+            {`Remove from ${stageName}`}
           </button>
         )}
       </header>
@@ -81,22 +83,24 @@ const StagedConfigRecord = ({
 };
 
 export const StagedConfigs = ({
+  stageName,
   configs,
   isLocked,
   onRemove,
 }: {
+  stageName: string;
   configs: StagedConfig[];
   isLocked: boolean;
   onRemove?: (index: number) => void;
 }): ReactElement => (
   <section data-slot="binder-staged-configs" aria-label="Configuration changes">
     <p data-slot="binder-transaction-summary">
-      Configuration changes in this stage. They change the workspace for all
-      records. You can remove them here, but not edit them.
+      {`Configuration changes in this ${stageName}. They change the workspace for all records. You can remove them here, but not edit them.`}
     </p>
     {configs.map((config, index) => (
       <StagedConfigRecord
         key={config.ref}
+        stageName={stageName}
         config={config}
         isLocked={isLocked}
         onRemove={onRemove && (() => onRemove(index))}
@@ -116,31 +120,36 @@ const getHint = (stage: StageState, canSave: boolean): string | undefined => {
   if (stage.isOutdated) return undefined;
   if (stage.hasConflicts)
     return "The workspace changed. Check the marked records.";
-  if (canSave) return "Save your edits to the stage before you apply it.";
-  if (stage.changeCount === 0) return "This stage has no changes.";
+  if (canSave)
+    return `Save your edits to the ${stage.name} before you apply it.`;
+  if (stage.changeCount === 0) return `This ${stage.name} has no changes.`;
   return stage.notice;
 };
 
 const DiscardQuestion = ({
+  stageName,
   onKeep,
   onDiscard,
 }: {
+  stageName: string;
   onKeep: () => void;
   onDiscard: () => void;
 }): ReactElement => (
   <div
     role="group"
-    aria-label="Discard the stage"
+    aria-label={`Discard the ${stageName}`}
     data-slot="binder-stage-actions"
   >
-    <span>Discard all changes of this stage? You cannot restore them.</span>
+    <span>
+      {`Discard all changes of this ${stageName}? You cannot restore them.`}
+    </span>
     <button
       type="button"
       data-slot="binder-stage-action"
       autoFocus
       onClick={onKeep}
     >
-      Keep stage
+      {`Keep ${stageName}`}
     </button>
     <button
       type="button"
@@ -151,16 +160,18 @@ const DiscardQuestion = ({
         onDiscard();
       }}
     >
-      Discard stage
+      {`Discard ${stageName}`}
     </button>
   </div>
 );
 
 export const FailedStage = ({
+  stageName,
   message,
   onUnstageMissing,
   onDiscard,
 }: {
+  stageName: string;
   message: string;
   onUnstageMissing?: () => void;
   onDiscard: () => void;
@@ -169,10 +180,12 @@ export const FailedStage = ({
   return (
     <div data-slot="binder-transaction">
       <p role="alert" data-slot="binder-transaction-error">
-        This stage cannot be shown. {message}
+        {`This ${stageName} cannot be shown. `}
+        {message}
       </p>
       {isAsking ? (
         <DiscardQuestion
+          stageName={stageName}
           onKeep={() => setAsking(false)}
           onDiscard={onDiscard}
         />
@@ -184,7 +197,7 @@ export const FailedStage = ({
             data-kind="danger"
             onClick={() => setAsking(true)}
           >
-            Discard stage…
+            {`Discard ${stageName}…`}
           </button>
           {onUnstageMissing && (
             <button
@@ -192,7 +205,7 @@ export const FailedStage = ({
               data-slot="binder-stage-action"
               onClick={onUnstageMissing}
             >
-              Remove these changes from stage
+              {`Remove these changes from ${stageName}`}
             </button>
           )}
         </div>
@@ -216,6 +229,7 @@ export const StageActionBar = ({
   if (isAsking)
     return (
       <DiscardQuestion
+        stageName={stage.name}
         onKeep={() => setAsking(false)}
         onDiscard={() => void stage.discard()}
       />
@@ -243,7 +257,7 @@ export const StageActionBar = ({
           if (!isWorking) setAsking(true);
         }}
       >
-        Discard stage…
+        {`Discard ${stage.name}…`}
       </button>
       <button
         type="button"
@@ -254,7 +268,7 @@ export const StageActionBar = ({
           if (canSave) onSave();
         }}
       >
-        Save to stage
+        {`Save to ${stage.name}`}
       </button>
       <button
         type="button"

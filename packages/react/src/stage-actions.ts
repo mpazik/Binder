@@ -33,6 +33,7 @@ export type StageCallbacks = {
 type StageEditorContext = {
   source: DataSource;
   stage: StageSource;
+  stageName: string;
   getState: () => TransactionState;
   setState: (state: TransactionState) => void;
   getCallbacks: () => StageCallbacks;
@@ -47,17 +48,19 @@ export type StageActions = {
   unstageMissingRecords: () => Promise<void>;
 };
 
-const GONE = "The stage no longer exists. Someone applied or discarded it.";
-
 const isLost = (error: ErrorObject) => error.key === "transaction-unconfirmed";
 const isGone = (error: ErrorObject) => error.key === "stage-not-found";
 
-const unconfirmedTexts: Record<StageOperation, string> = {
-  save: "The server does not respond, so it is not known if your edits are in the stage. Nothing was applied. Try again.",
-  apply:
-    "The server does not respond, so it is not known if the stage was applied. Try again. It will not be applied twice.",
-  discard:
-    "The server does not respond, so it is not known if the stage was discarded. Try again.",
+const describeUnconfirmed = (
+  operation: StageOperation,
+  stageName: string,
+): string => {
+  const texts: Record<StageOperation, string> = {
+    save: `your edits are in the ${stageName}. Nothing was applied. Try again.`,
+    apply: `the ${stageName} was applied. Try again. It will not be applied twice.`,
+    discard: `the ${stageName} was discarded. Try again.`,
+  };
+  return `The server does not respond, so it is not known if ${texts[operation]}`;
 };
 
 type StagedTransactionState = LoadedTransaction & { stage: LoadedStage };
@@ -65,12 +68,15 @@ type StagedTransactionState = LoadedTransaction & { stage: LoadedStage };
 export const createStageActions = ({
   source,
   stage,
+  stageName,
   getState,
   setState,
   getCallbacks,
 }: StageEditorContext): StageActions => {
+  const goneText = `The ${stageName} no longer exists. Someone applied or discarded it.`;
+
   const load = (previous: LoadedStage) =>
-    loadStage(source, stage, previous.revision + 1);
+    loadStage(source, stage, previous.revision + 1, stageName);
 
   /** Returns `null` when another operation runs. */
   const start = (operation: StageOperation) => {
@@ -109,7 +115,7 @@ export const createStageActions = ({
       ...before,
       status: "unconfirmed",
       unconfirmedOperation,
-      error: unconfirmedTexts[unconfirmedOperation],
+      error: describeUnconfirmed(unconfirmedOperation, stageName),
     });
 
   const endAsUnknown = (before: LoadedTransaction, error: string) =>
@@ -122,11 +128,11 @@ export const createStageActions = ({
 
   const showStored = (next: LoadedTransaction, before: LoadedStage) => {
     const added = hasAddedRecords(next, before)
-      ? " More records have changes now. Review them before you apply the stage."
+      ? ` More records have changes now. Review them before you apply the ${stageName}.`
       : "";
     setState(
       withStage(addUnseenConflicts(next, before), {
-        notice: `Saved to the stage.${added}`,
+        notice: `Saved to the ${stageName}.${added}`,
       }),
     );
     getCallbacks().onStaged?.();
@@ -150,7 +156,7 @@ export const createStageActions = ({
     if (!toSend)
       return returnToEditing(
         before,
-        "Nothing was saved. An edited record of this stage has no key or UID.",
+        `Nothing was saved. An edited record of this ${stageName} has no key or UID.`,
       );
     const { edit, sentIds } = toSend;
     const result = await stage.edit(edit);
@@ -163,7 +169,7 @@ export const createStageActions = ({
           ...next,
           error: {
             ...next.error,
-            message: `Your edits are in the stage, but it cannot be shown. ${describeStageError(next.error)}`,
+            message: `Your edits are in the ${stageName}, but it cannot be shown. ${describeStageError(next.error)}`,
           },
         });
       return getCallbacks().onStaged?.();
@@ -172,7 +178,7 @@ export const createStageActions = ({
     const { error } = result;
     if (isLost(error)) return waitForRetry(before, "save");
     if (isGone(error))
-      return returnToEditing(before, `${GONE} Your edits were not saved.`);
+      return returnToEditing(before, `${goneText} Your edits were not saved.`);
     if (error.key === "stage-changed") {
       const next = await load(before.stage);
       const isStored =
@@ -181,8 +187,8 @@ export const createStageActions = ({
       return returnToEditing(
         before,
         isRetry
-          ? "The stage changed, and it does not have all your edits. Load the new version to continue."
-          : "Someone changed this stage. Your edits were not saved. Load the new version to continue.",
+          ? `The ${stageName} changed, and it does not have all your edits. Load the new version to continue.`
+          : `Someone changed this ${stageName}. Your edits were not saved. Load the new version to continue.`,
         { isOutdated: true },
       );
     }
@@ -226,12 +232,12 @@ export const createStageActions = ({
     if (isRetry)
       return endAsUnknown(
         before,
-        `It is not known if this stage was applied. The first answer was lost, and the second attempt failed: ${describeStageError(error)}. Check the records in the workspace.`,
+        `It is not known if this ${stageName} was applied. The first answer was lost, and the second attempt failed: ${describeStageError(error)}. Check the records in the workspace.`,
       );
     await loadWithError(
       before.stage,
       error.key === "stage-changed"
-        ? "Nothing was applied, because someone changed this stage. Review the new version."
+        ? `Nothing was applied, because someone changed this ${stageName}. Review the new version.`
         : error.key === "stage-conflict"
           ? "Nothing was applied, because the workspace changed."
           : `Nothing was applied. ${describeStageError(error)}`,
@@ -247,7 +253,10 @@ export const createStageActions = ({
       return setState({
         ...failed,
         error: isLost(result.error)
-          ? { ...result.error, message: unconfirmedTexts.discard }
+          ? {
+              ...result.error,
+              message: describeUnconfirmed("discard", stageName),
+            }
           : result.error,
       });
     setState({ status: "discarded" });
@@ -272,13 +281,16 @@ export const createStageActions = ({
       return isRetry
         ? endAsUnknown(
             before,
-            "The stage no longer exists. You discarded it, or someone applied it first. Check the records in the workspace.",
+            `The ${stageName} no longer exists. You discarded it, or someone applied it first. Check the records in the workspace.`,
           )
-        : endAsUnknown(before, `${GONE} Check the records in the workspace.`);
+        : endAsUnknown(
+            before,
+            `${goneText} Check the records in the workspace.`,
+          );
     const isOutdated = error.key === "stage-changed";
     const text = isOutdated
-      ? "The stage was not discarded, because someone changed it."
-      : `The stage was not discarded. ${describeStageError(error)}`;
+      ? `The ${stageName} was not discarded, because someone changed it.`
+      : `The ${stageName} was not discarded. ${describeStageError(error)}`;
     if (isEdited(before)) returnToEditing(before, text, { isOutdated });
     else await loadWithError(before.stage, text);
   };
@@ -304,7 +316,7 @@ export const createStageActions = ({
     // The first of two attempts can have changed the stage already.
     const isChanged = !isErr(result) || result.error.key === "stage-changed";
     if (!isChanged) return setState({ ...state, error: result.error });
-    setState(await loadStage(source, stage, 0));
+    setState(await loadStage(source, stage, 0, stageName));
     getCallbacks().onStaged?.();
   };
 

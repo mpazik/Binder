@@ -1,10 +1,4 @@
-import {
-  type ReactElement,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
 import { type ErrorObject, isErr, ok } from "@binder/utils";
 import {
   type EntityRef,
@@ -21,7 +15,6 @@ import type {
   TransactionProposal,
 } from "./data-source.ts";
 import type { RecordSearch } from "./editor.ts";
-import type { FieldsetEditorOptions } from "./fieldset-editor.tsx";
 import {
   isEdited,
   isLoaded,
@@ -39,23 +32,26 @@ import {
   type RecordDraft,
   validateDraft,
 } from "./record-draft.ts";
-import { describeError, saveTransaction } from "./save-transaction.ts";
+import { saveTransaction } from "./save-transaction.ts";
 import {
   canApplyStage,
   canSaveStage,
+  defaultStageWording,
   describeConflicts,
   hasConflicts,
   loadStage,
   removeConfig,
   type StagedConfig,
+  type StageWording,
 } from "./stage.ts";
 import { createStageActions, type StageActions } from "./stage-actions.ts";
 import {
-  FailedStage,
-  StageActionBar,
-  StagedConfigs,
-} from "./transaction-stage-parts.tsx";
-import { TransactionRecordEditor } from "./transaction-record-editor.tsx";
+  type TransactionChangesProps,
+  TransactionError,
+  TransactionForm,
+  TransactionPlaceholder,
+} from "./transaction-changes.tsx";
+import { StageActionBar } from "./transaction-stage-parts.tsx";
 import { useLatest } from "./use-latest.ts";
 
 export type { TransactionRecord, TransactionStatus };
@@ -65,6 +61,7 @@ export type StageState = Omit<
   StageActions,
   "save" | "unstageMissingRecords"
 > & {
+  name: string;
   author: string;
   configs: StagedConfig[];
   removeConfig: (ref: EntityRef) => void;
@@ -83,11 +80,12 @@ export type TransactionEditorState =
   | {
       status: "failed";
       error: ErrorObject;
+      stageName: string;
       /** Exists for a stage that cannot be shown. */
       discardStage?: () => Promise<void>;
       unstageMissingRecords?: () => Promise<void>;
     }
-  | { status: "discarded" }
+  | { status: "discarded"; stageName: string }
   | {
       status: LoadedTransaction["status"];
       schema: RecordSchema;
@@ -104,6 +102,15 @@ export type TransactionEditorState =
       save: () => Promise<void>;
       stage?: StageState;
     };
+
+export type LoadedEditor = Extract<
+  TransactionEditorState,
+  { records: unknown }
+>;
+
+export const isEditorLoaded = (
+  editor: TransactionEditorState,
+): editor is LoadedEditor => "records" in editor;
 
 const createSearch =
   (source: DataSource, { schema, records }: LoadedTransaction): RecordSearch =>
@@ -170,6 +177,7 @@ export type TransactionEditorOptions = {
       /** The initial changes. To load other changes, change the React key. */
       proposal: TransactionProposal;
       stage?: undefined;
+      stageWording?: undefined;
       onStaged?: undefined;
       onDiscarded?: undefined;
     }
@@ -180,6 +188,7 @@ export type TransactionEditorOptions = {
        * key.
        */
       stage: StageSource;
+      stageWording?: StageWording;
       proposal?: undefined;
       /** Called when edits are saved to the stage. */
       onStaged?: () => void;
@@ -190,9 +199,10 @@ export type TransactionEditorOptions = {
 const load = async ({
   dataSource,
   stage,
+  stageWording = defaultStageWording,
   proposal,
 }: TransactionEditorOptions): Promise<TransactionState> => {
-  if (stage) return loadStage(dataSource, stage, 0);
+  if (stage) return loadStage(dataSource, stage, 0, stageWording.name);
   const loaded = await loadTransaction(dataSource, proposal);
   return isErr(loaded)
     ? { status: "failed", error: loaded.error }
@@ -225,7 +235,12 @@ const useReportUnsaved = (
 export const useTransactionEditor = (
   options: TransactionEditorOptions,
 ): TransactionEditorState => {
-  const { dataSource, onSaved, onUnsavedChange } = options;
+  const {
+    dataSource,
+    stageWording = defaultStageWording,
+    onSaved,
+    onUnsavedChange,
+  } = options;
   const [state, setRenderedState] = useState<TransactionState>({
     status: "loading",
   });
@@ -259,6 +274,7 @@ export const useTransactionEditor = (
     createStageActions({
       source: initial.current.dataSource,
       stage,
+      stageName: stageWording.name,
       getState: () => latest.current,
       setState,
       getCallbacks: () => latestOptions.current,
@@ -268,11 +284,14 @@ export const useTransactionEditor = (
     return {
       status: "failed",
       error: state.error,
+      stageName: stageWording.name,
       discardStage: state.stageHash ? stageActions?.discard : undefined,
       unstageMissingRecords: state.refsMissingInWorkspace?.length
         ? stageActions?.unstageMissingRecords
         : undefined,
     };
+  if (state.status === "discarded")
+    return { status: "discarded", stageName: stageWording.name };
   if (!isLoaded(state)) return state;
 
   const { schema } = state;
@@ -339,7 +358,9 @@ export const useTransactionEditor = (
       errors: getVisibleErrors(state, record),
       problems: [
         ...record.problems,
-        ...(state.stage ? describeConflicts(schema, state.stage, record) : []),
+        ...(state.stage
+          ? describeConflicts(schema, state.stage, record, stageWording)
+          : []),
       ],
     })),
     message: state.message,
@@ -396,6 +417,7 @@ export const useTransactionEditor = (
     stage:
       state.stage && stageActions
         ? {
+            name: stageWording.name,
             author: state.stage.author,
             configs: state.stage.configs,
             removeConfig: (ref) =>
@@ -436,10 +458,8 @@ const getSaveLabel = (status: TransactionStatus, count: number): string => {
   return count > 1 ? "Save all" : "Save";
 };
 
-type FieldKeysByRecordType = Partial<Record<string, readonly FieldKey[]>>;
-
 export type TransactionEditorProps = TransactionEditorOptions &
-  FieldsetEditorOptions & { fields?: FieldKeysByRecordType };
+  Omit<TransactionChangesProps, "editor" | "editing" | "confirmRemoval">;
 
 export const TransactionEditor = ({
   editors,
@@ -451,131 +471,37 @@ export const TransactionEditor = ({
   ...options
 }: TransactionEditorProps): ReactElement => {
   const editor = useTransactionEditor(options);
-  const form = useRef<HTMLFormElement>(null);
-  const focusIndexAfterDiscard = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    if (focusIndexAfterDiscard.current === null) return;
-    const sections = form.current?.querySelectorAll<HTMLElement>(
-      '[data-slot="binder-transaction-record"]',
-    );
-    const next = sections?.[focusIndexAfterDiscard.current] ?? sections?.[0];
-    next?.focus();
-    focusIndexAfterDiscard.current = null;
-  });
-
-  if (editor.status === "loading")
-    return (
-      <p role="status" data-slot="binder-transaction-status">
-        Loading…
-      </p>
-    );
-  if (editor.status === "failed") {
-    const { error, discardStage, unstageMissingRecords } = editor;
-    if (discardStage)
-      return (
-        <FailedStage
-          message={describeError(error)}
-          onUnstageMissing={
-            unstageMissingRecords && (() => void unstageMissingRecords())
-          }
-          onDiscard={() => void discardStage()}
-        />
-      );
-    return (
-      <p role="alert" data-slot="binder-transaction-error">
-        {describeError(error)}
-      </p>
-    );
-  }
-  if (editor.status === "discarded")
-    return (
-      <p role="status" data-slot="binder-transaction-status">
-        The stage was discarded. The workspace did not change.
-      </p>
-    );
+  if (!isEditorLoaded(editor))
+    return <TransactionPlaceholder editor={editor} />;
 
   const { schema, records, status, error, stage } = editor;
   const isSaved = status === "saved";
-  const configs = stage?.configs ?? [];
   const hasFooter = stage || editor.canSave || status !== "editing" || error;
   const actions = countActions(schema, records);
+  const summary = stage ? (
+    <>
+      Staged by {stage.author}
+      {(status === "editing" || status === "saving") && ", not applied"}
+      {actions && `: ${actions}`}
+    </>
+  ) : (
+    records.length > 1 && <>Saved together: {actions}</>
+  );
   return (
-    <form
-      ref={form}
-      data-slot="binder-transaction"
-      aria-label="Changes"
-      // Enter in a text field must not save the whole transaction.
-      onSubmit={(event) => event.preventDefault()}
+    <TransactionForm
+      editor={editor}
+      editors={editors}
+      fieldEditors={fieldEditors}
+      getRecordHref={getRecordHref}
+      recordItems={recordItems}
+      relationLayouts={relationLayouts}
+      fields={fields}
+      header={
+        summary &&
+        !isSaved && <p data-slot="binder-transaction-summary">{summary}</p>
+      }
     >
-      {stage && !isSaved && (
-        <p data-slot="binder-transaction-summary">
-          Staged by {stage.author}
-          {(status === "editing" || status === "saving") && ", not applied"}
-          {actions && `: ${actions}`}
-        </p>
-      )}
-      {!stage && records.length > 1 && !isSaved && (
-        <p data-slot="binder-transaction-summary">Saved together: {actions}</p>
-      )}
-      {stage && configs.length > 0 && (
-        <StagedConfigs
-          configs={configs}
-          isLocked={status === "saving" || status === "unconfirmed"}
-          onRemove={
-            isSaved || status === "unknown"
-              ? undefined
-              : (index) => {
-                  focusIndexAfterDiscard.current = index;
-                  stage.removeConfig(configs[index]!.ref);
-                }
-          }
-        />
-      )}
-      <div data-slot="binder-transaction-records">
-        {records.map((record, index) => (
-          <TransactionRecordEditor
-            key={`${stage?.revision ?? 0}-${record.id}`}
-            record={record}
-            status={status}
-            schema={schema}
-            onChange={(next) => editor.change(record.id, next)}
-            onDiscard={
-              stage || records.length > 1
-                ? () => {
-                    focusIndexAfterDiscard.current = configs.length + index;
-                    editor.discard(record.id);
-                  }
-                : undefined
-            }
-            discardLabel={stage && "Remove from stage"}
-            fields={fields?.[record.draft.type]}
-            search={editor.search}
-            editors={editors}
-            fieldEditors={fieldEditors}
-            getRecordHref={getRecordHref}
-            recordItems={recordItems}
-            relationLayouts={relationLayouts}
-          />
-        ))}
-      </div>
-      {error && (
-        <p role="alert" data-slot="binder-transaction-error">
-          {error}
-        </p>
-      )}
-      {editor.warnings.length > 0 && (
-        <div role="alert" data-slot="binder-transaction-warnings">
-          <p>{`${stage ? "Applied" : "Saved"}, but a step after it failed:`}</p>
-          <ul>
-            {editor.warnings.map((warning, index) => (
-              <li key={index}>
-                {describeError(warning)}
-                {warning.suggestion && <div>{warning.suggestion}</div>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <TransactionError editor={editor} />
       {hasFooter && (
         <footer data-slot="binder-transaction-footer">
           {!isSaved && status !== "unknown" && (
@@ -615,6 +541,6 @@ export const TransactionEditor = ({
           </span>
         </footer>
       )}
-    </form>
+    </TransactionForm>
   );
 };

@@ -86,7 +86,7 @@ export type {
   TransactionProposal,
 } from "./data-source.ts";
 export { createHttpDataSource, createHttpStage } from "./http-data-source.ts";
-export type { StagedConfig } from "./stage.ts";
+export type { StagedConfig, StageWording } from "./stage.ts";
 export {
   createRecordDraft,
   type DraftField,
@@ -103,6 +103,15 @@ export {
   type FieldsetEditorProps,
 } from "./fieldset-editor.tsx";
 export {
+  type RecordEditing,
+  TransactionChanges,
+  type TransactionChangesProps,
+  TransactionError,
+  TransactionPlaceholder,
+} from "./transaction-changes.tsx";
+export {
+  isEditorLoaded,
+  type LoadedEditor,
   type StageState,
   TransactionEditor,
   type TransactionEditorOptions,
