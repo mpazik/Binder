@@ -21,7 +21,7 @@
     },
     "packages/cli": {
       "name": "@binder.do/cli",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "bin": {
         "binder": "dist/index.js",
       },
@@ -77,7 +77,7 @@
     },
     "packages/react": {
       "name": "@binder.do/react",
-      "version": "0.5.1",
+      "version": "0.6.0",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
         "zod": "^4.6.7",
