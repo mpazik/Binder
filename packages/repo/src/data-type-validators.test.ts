@@ -4,11 +4,19 @@ import {
   configDataTypeValidators,
   type DataTypeValidator,
   recordDataTypeValidators,
+  validateAttributes,
   validateDataType,
 } from "./data-type-validators.ts";
 import "@binder/utils/tests";
 import { createUid } from "./utils/uid.ts";
-import type { EntityId, EntityKey, FieldDef, Namespace } from "./model";
+import type {
+  EntityId,
+  EntityKey,
+  FieldDef,
+  FieldValue,
+  Namespace,
+} from "./model";
+import { mockAttributedRecordSchema } from "./model/attributed-value.mock.ts";
 
 const allValidators = {
   ...recordDataTypeValidators,
@@ -774,5 +782,61 @@ describe("data-type-validators", () => {
         message: "Unknown data type: unknown",
       });
     });
+
+    it("whole number with a declared role is accepted", () =>
+      checkOk("integer", [5, { role: "lead" }], {
+        fieldDef: { attributes: ["role"] },
+      }));
+
+    it("text with a declared role is refused in an integer field", () =>
+      checkErr("integer", ["five", { role: "lead" }], {
+        fieldDef: { attributes: ["role"] },
+        message: "Expected integer",
+      }));
+
+    it("rejects a pair in a field that declares no attributes", () =>
+      checkErr("integer", [5, { role: "lead" }], {
+        message: "Expected integer",
+      }));
+  });
+
+  describe("validateAttributes", () => {
+    const check = (
+      fieldKey: string,
+      value: FieldValue,
+      expected: Record<string, string> = {},
+    ) =>
+      expect(
+        validateAttributes(
+          "record",
+          mockAttributedRecordSchema.fields[fieldKey]!,
+          value,
+          mockAttributedRecordSchema,
+        ),
+      ).toEqual(
+        Object.entries(expected).map(([attribute, message]) => ({
+          attribute,
+          message: expect.stringContaining(message),
+        })),
+      );
+
+    it("accepts declared attributes of a single value", () =>
+      check("price", [5, { role: "lead", rank: 1 }]));
+
+    it("accepts declared attributes in a list", () =>
+      check("aliases", ["a", ["b", { rank: 1 }]]));
+
+    it("rejects an attribute with the wrong type", () =>
+      check("aliases", ["a", ["b", { rank: "first" }]], {
+        rank: "Expected integer",
+      }));
+
+    it("rejects an undeclared attribute and names the accepted ones", () =>
+      check("price", [5, { other: 1 }], {
+        other: 'does not accept the attribute "other". Accepted: role, rank',
+      }));
+
+    it("accepts any attribute on a relation that declares none", () =>
+      check("members", [["user-1", { other: 1 }]]));
   });
 });

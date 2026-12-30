@@ -7,6 +7,7 @@ import {
   mockTask2Record,
   mockTaskRecord1Updated,
 } from "./record.mock.ts";
+import { mockAttributedRecordSchemaRaw } from "./attributed-value.mock.ts";
 import { mockRecordSchemaRaw } from "./schema.mock.ts";
 import { computeTextDiff } from "./text-diff.ts";
 import {
@@ -31,6 +32,14 @@ export const mockTransactionInitInput: TransactionInput = {
       changesetInputForNewEntity<"config">(type),
     ),
   ],
+};
+
+export const mockAttributedTransactionInitInput: TransactionInput = {
+  ...mockTransactionInitInput,
+  configs: [
+    ...Object.values(mockAttributedRecordSchemaRaw.fields),
+    ...Object.values(mockAttributedRecordSchemaRaw.types),
+  ].map((config) => changesetInputForNewEntity<"config">(config)),
 };
 
 export const mockTransactionInputUpdate: TransactionInput = {

@@ -92,6 +92,7 @@ export const configSchemaIds = {
   richtextFormat: newConfigMetaId(30),
   sectionDepth: newConfigMetaId(32),
   periodFormat: newConfigMetaId(31),
+  min: newConfigMetaId(33),
 } as const;
 export const fieldTypes = [fieldSystemType] as const;
 export type ConfigFieldDef = FieldDef<ConfigDataType>;
@@ -163,6 +164,7 @@ export const configFieldsDefs = {
       "value",
       "exclude",
       "only",
+      "min",
     ],
   },
   immutable: {
@@ -193,7 +195,7 @@ export const configFieldsDefs = {
     key: "attributes" as ConfigSchemaKey,
     name: "Attributes",
     dataType: "relation",
-    description: "Allowed attribute fields for this field when used in types",
+    description: "Fields whose values can annotate each value of this field",
     range: [fieldSystemType],
     allowMultiple: true,
   },
@@ -223,7 +225,6 @@ export const configFieldsDefs = {
     key: "exclude" as ConfigSchemaKey,
     name: "Exclude",
     dataType: "plaintext",
-    plaintextFormat: "identifier",
     description: "Excluded option values",
     allowMultiple: true,
   },
@@ -232,9 +233,15 @@ export const configFieldsDefs = {
     key: "only" as ConfigSchemaKey,
     name: "Only",
     dataType: "plaintext",
-    plaintextFormat: "identifier",
     description: "Allowed option values",
     allowMultiple: true,
+  },
+  min: {
+    id: configSchemaIds.min,
+    key: "min" as ConfigSchemaKey,
+    name: "Min",
+    dataType: "integer",
+    description: "Smallest number of values",
   },
   when: {
     id: configSchemaIds.when,

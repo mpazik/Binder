@@ -209,7 +209,7 @@ export const mockTaskType = {
   fields: [
     [titleFieldKey, { required: true }],
     [mockStatusFieldKey, { exclude: ["archived"] }],
-    [mockPriorityFieldKey, {}],
+    mockPriorityFieldKey,
     [mockAssignedToFieldKey, { only: ["User"] }],
     tagsFieldKey,
     mockDueDateFieldKey,

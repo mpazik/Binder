@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { type ErrorObject, throwIfError, throwIfValue } from "@binder/utils";
+import {
+  type ErrorObject,
+  omit,
+  throwIfError,
+  throwIfValue,
+} from "@binder/utils";
 import "@binder/utils/tests";
 import {
   mockProjectKey,
@@ -17,17 +22,26 @@ import { getTestDatabase, insertConfig, insertRecord } from "./db.mock.ts";
 import { type Database } from "./db.ts";
 import { processChangesetInput } from "./changeset-processor";
 import {
+  applyChangeset,
   type ConfigKey,
   type ConfigType,
   coreConfigSchema,
   type EntityChangesetInput,
   type FieldChangeset,
+  type Fieldset,
   fieldSystemType,
+  type FieldValue,
   GENESIS_ENTITY_ID,
+  inverseChangeset,
   type NamespaceEditable,
   type RecordKey,
+  type RecordSchema,
   typeSystemType,
 } from "./model";
+import {
+  mockAttributedRecordSchema,
+  mockScoresFieldKey,
+} from "./model/attributed-value.mock.ts";
 import { mockRecordSchema } from "./model/schema.mock.ts";
 import {
   mockFieldKeyEmail,
@@ -36,6 +50,7 @@ import {
   mockPriceFieldKey,
   mockPriorityFieldKey,
   mockProjectTypeKey,
+  mockTaskType,
   mockTaskTypeKey,
   mockUserTypeKey,
 } from "./model/config.mock.ts";
@@ -165,7 +180,7 @@ describe("changeset processor", () => {
             uid: mockTask1Uid,
             notes: [["insert", 2026]] as unknown as string[],
           },
-          { notes: ["seq", [["insert", "2026"]]] },
+          { notes: ["seq", [["insert", "2026", 0]]] },
         );
       });
     });
@@ -1029,7 +1044,7 @@ describe("changeset processor", () => {
             uid: mockTask1Record.uid,
             tags: [
               ["insert", "urgent", 0],
-              ["remove", "important", 1],
+              ["remove", "important", 2],
             ],
           },
         ]);
@@ -1127,6 +1142,593 @@ describe("changeset processor", () => {
           ],
           "config",
         ));
+
+      it("creates Type with rules that name options like 1h and in progress", () =>
+        checkSuccess(
+          [
+            {
+              type: fieldSystemType,
+              key: "effort" as ConfigKey,
+              dataType: "option",
+              options: ["1h", "in progress"],
+            },
+            {
+              type: typeSystemType,
+              key: "Job" as ConfigKey,
+              fields: [["effort", { only: ["1h"], exclude: ["in progress"] }]],
+            },
+          ],
+          "config",
+        ));
+
+      it("type that requires at least one alias is accepted", () =>
+        checkSuccess(
+          [
+            {
+              type: typeSystemType,
+              key: "Job" as ConfigKey,
+              fields: [["aliases", { min: 1 }]],
+            },
+          ],
+          "config",
+        ));
+
+      it("field whose attribute has its own description is accepted", () =>
+        checkSuccess(
+          [
+            {
+              type: fieldSystemType,
+              key: "rated" as ConfigKey,
+              dataType: "plaintext",
+              attributes: [["role", { description: "Why" }]],
+            },
+          ],
+          "config",
+        ));
+    });
+
+    describe("field attributes", () => {
+      const role = { role: "lead" };
+
+      const processTask = async (
+        before: Fieldset,
+        input: Fieldset,
+        schema = mockAttributedRecordSchema,
+      ) => {
+        await insertRecord(db, { ...mockTask1Record, ...before });
+        return db.transaction((tx) =>
+          processChangesetInput(
+            tx,
+            "record",
+            [{ uid: mockTask1Uid, ...input }],
+            schema,
+            GENESIS_ENTITY_ID,
+          ),
+        );
+      };
+
+      const processNew = (
+        input: Fieldset,
+        schema = mockAttributedRecordSchema,
+      ) =>
+        db.transaction((tx) =>
+          processChangesetInput(
+            tx,
+            "record",
+            [{ type: mockTaskTypeKey, title: "New", ...input }],
+            schema,
+            GENESIS_ENTITY_ID,
+          ),
+        );
+
+      const checkEdit = async (
+        before: Fieldset,
+        input: Fieldset,
+        expected: Fieldset,
+      ) => {
+        const task: Fieldset = { ...mockTask1Record, ...before };
+        const result = throwIfError(await processTask(before, input));
+        const changeset = result[mockTask1Uid]!;
+        const changed = applyChangeset(task, changeset);
+        expect(changed).toEqual({ ...task, ...expected });
+        expect(applyChangeset(changed, inverseChangeset(changeset))).toEqual(
+          task,
+        );
+      };
+
+      const checkResultError = (
+        result: Awaited<ReturnType<typeof processTask>>,
+        field: string,
+        message: string,
+      ) => {
+        expect(result).toBeErrWithKey("changeset-input-process-failed");
+        expect(throwIfValue(result).data).toEqual({
+          errors: [
+            {
+              index: 0,
+              namespace: "record",
+              field,
+              message: expect.stringContaining(message),
+            },
+          ],
+        });
+      };
+
+      const checkError = async (
+        before: Fieldset,
+        input: Fieldset,
+        field: string,
+        message: string,
+      ) => checkResultError(await processTask(before, input), field, message);
+
+      describe("stored values", () => {
+        const check = async (
+          field: string,
+          input: FieldValue,
+          expected = input,
+        ) => {
+          const result = throwIfError(await processNew({ [field]: input }));
+          const [changeset] = Object.values(result);
+          expect(applyChangeset({}, changeset!)[field]).toEqual(expected);
+        };
+
+        it.each([
+          ["text is stored with its role", "email", ["rating", role]],
+          [
+            "text named like a list insert is stored with its role",
+            "email",
+            ["insert", role],
+          ],
+          [
+            "text named like a replacement is stored with its role",
+            "email",
+            ["set", role],
+          ],
+          [
+            "text named like an attribute patch is stored with its role",
+            "email",
+            ["patch", role],
+          ],
+          [
+            "formatted text is stored with its role",
+            "summary",
+            ["Some *text*", role],
+          ],
+          ["number is stored with its rank", "price", [0.5, { rank: 2 }]],
+          [
+            "negative answer is stored with its role",
+            "favorite",
+            [false, role],
+          ],
+          ["date is stored with its role", "dueDate", ["2026-01-02", role]],
+          ["option is stored with its role", "status", ["active", role]],
+          ["object is stored with its rank", "origin", [{ a: 1 }, { rank: 2 }]],
+          [
+            "text in a list is stored with its role",
+            "aliases",
+            ["title", ["rating", role]],
+          ],
+          [
+            "number between equal ones in a list is stored with its role",
+            "scores",
+            [1, [2, role], 1],
+          ],
+          [
+            "object in a list is stored with its role",
+            "stops",
+            [{ a: 1 }, [{ b: 2 }, role]],
+          ],
+          [
+            "list that starts like a series of list edits is stored as a list",
+            "aliases",
+            ["seq", ["rating", role]],
+          ],
+          [
+            "list that starts like a text edit is stored as a list",
+            "aliases",
+            ["diff", ["rating", role]],
+          ],
+          [
+            "list that starts like a removal is stored as a list",
+            "aliases",
+            ["clear", ["rating", role]],
+          ],
+        ] as [string, string, FieldValue][])("%s", (_, field, input) =>
+          check(field, input),
+        );
+
+        it("plain value written over an attributed one has no attributes", () =>
+          checkEdit(
+            { aliases: [["rating", role]] },
+            { aliases: ["rating"] },
+            { aliases: ["rating"] },
+          ));
+      });
+
+      describe("list edits", () => {
+        const title: FieldValue = ["title", { role: "a", rank: 1 }];
+        const check = (aliases: FieldValue, expected: FieldValue) =>
+          checkEdit(
+            { aliases: [title, "rating"] },
+            { aliases },
+            { aliases: expected },
+          );
+
+        it("adds a value between two values", () =>
+          check(
+            ["insert", ["new", role], 1],
+            [title, ["new", role], "rating"],
+          ));
+
+        it("new value with a role, written as a map, is added at the end", () =>
+          check(["insert", { new: role }], [title, "rating", ["new", role]]));
+
+        it("patches a value without attributes", () =>
+          check(["patch", "rating", role], [title, ["rating", role]]));
+
+        it("changed attribute leaves the other one", () =>
+          check(
+            ["patch", "title", role],
+            [["title", { ...role, rank: 1 }], "rating"],
+          ));
+
+        it("cleared attribute leaves the other one", () =>
+          check(
+            ["patch", "title", { role: null }],
+            [["title", { rank: 1 }], "rating"],
+          ));
+
+        it("value whose attributes are all cleared becomes a plain value", () =>
+          check(
+            ["patch", "title", { role: null, rank: null }],
+            ["title", "rating"],
+          ));
+
+        it("removes a value named without its attributes", () =>
+          check(["remove", "title"], ["rating"]));
+
+        it("removes a value by its position alone", () =>
+          check(["remove", null, 0], ["rating"]));
+
+        it("patches a value by its position alone", () =>
+          check(["patch", null, role, 1], [title, ["rating", role]]));
+
+        it("value added and patched in the same update as two other edits", () =>
+          check(
+            [
+              ["insert", "new", 0],
+              ["patch", "new", role],
+              ["remove", "title"],
+              ["patch", "rating", { rank: 2 }],
+            ],
+            [
+              ["new", role],
+              ["rating", { rank: 2 }],
+            ],
+          ));
+
+        it("number in a list gets a role", () =>
+          checkEdit(
+            { scores: [1, 2] },
+            { scores: ["patch", 2, role] },
+            { scores: [1, [2, role]] },
+          ));
+
+        it("object in a list gets a role", () =>
+          checkEdit(
+            { stops: [{ a: 1 }] },
+            { stops: ["patch", { a: 1 }, role] },
+            { stops: [[{ a: 1 }, role]] },
+          ));
+
+        it("patch to the same attribute changes nothing", async () =>
+          expect(
+            await processTask(
+              { aliases: [title] },
+              { aliases: ["patch", "title", { role: "a" }] },
+            ),
+          ).toBeOkWith({}));
+
+        const checkMissing = (aliases: FieldValue) =>
+          checkError(
+            { aliases: ["title"] },
+            { aliases },
+            "aliases",
+            '"missing" is not in the list',
+          );
+
+        it("role for a value that is not in the list is refused", () =>
+          checkMissing(["patch", "missing", role]));
+
+        it("removal of a value that is not in the list is refused", () =>
+          checkMissing(["remove", "missing"]));
+      });
+
+      describe("equal values", () => {
+        const plain = ["a", "b", "a"];
+        const attributed: FieldValue = [["a", role], "b", "a"];
+        const check = (
+          before: FieldValue,
+          aliases: FieldValue,
+          expected: FieldValue,
+        ) => checkEdit({ aliases: before }, { aliases }, { aliases: expected });
+        const checkRejected = (
+          before: FieldValue,
+          aliases: FieldValue,
+          message: string,
+        ) => checkError({ aliases: before }, { aliases }, "aliases", message);
+
+        it("second of two equal values gets a role by its position", () =>
+          check(plain, ["patch", "a", role, 2], ["a", "b", ["a", role]]));
+
+        it("removal of a value that occurs twice removes its last occurrence", () =>
+          check(plain, ["remove", "a"], ["a", "b"]));
+
+        it("removes the value that has the given attributes", () =>
+          check(attributed, ["remove", ["a", role]], ["b", "a"]));
+
+        it("rejects a patch without a position", () =>
+          checkRejected(plain, ["patch", "a", role], "positions 0, 2"));
+
+        it("rejects a removal when only one of them has attributes", () =>
+          checkRejected(attributed, ["remove", "a"], "positions 0, 2"));
+
+        it("rejects a position that holds another value", () =>
+          checkRejected(
+            plain,
+            ["patch", "a", role, 1],
+            'position 1 holds "b"',
+          ));
+
+        it("rejects a position outside the list", () =>
+          checkRejected(plain, ["patch", "a", role, 3], "position 3"));
+      });
+
+      describe("edits of a single value", () => {
+        it("text without attributes gets a role", () =>
+          checkEdit(
+            { email: "x" },
+            { email: ["patch", "x", role] },
+            { email: ["x", role] },
+          ));
+
+        it("number without attributes gets a role", () =>
+          checkEdit(
+            { price: 5 },
+            { price: ["patch", 5, role] },
+            { price: [5, role] },
+          ));
+
+        it("patches the value without a selector", () =>
+          checkEdit(
+            { favorite: true },
+            { favorite: ["patch", null, role] },
+            { favorite: [true, role] },
+          ));
+
+        it("role is changed and rank cleared in one patch", () =>
+          checkEdit(
+            { email: ["x", { role: "a", rank: 1 }] },
+            { email: ["patch", "x", { ...role, rank: null }] },
+            { email: ["x", role] },
+          ));
+
+        it("text with one changed word keeps its role", () =>
+          checkEdit(
+            { summary: ["Old text", role] },
+            {
+              summary: [
+                "diff",
+                computeTextDiff("Old text", "New text"),
+              ] as FieldValue,
+            },
+            { summary: ["New text", role] },
+          ));
+
+        it("rejects a patch of an empty field", () =>
+          checkError(
+            {},
+            { email: ["patch", "x", role] },
+            "email",
+            "has no value",
+          ));
+
+        it("rejects a patch of another value", () =>
+          checkError(
+            { email: "y" },
+            { email: ["patch", "x", role] },
+            "email",
+            'holds "y"',
+          ));
+      });
+
+      describe("invalid attributes", () => {
+        const before = { aliases: ["rating"], email: "x" };
+        const objectRole = { role: { nested: 1 } };
+        const unknown = { unknown: 1 };
+
+        it.each([
+          [
+            "list value with an object as its role is refused",
+            "aliases",
+            [["rating", objectRole]],
+          ],
+          [
+            "inserted value with an object as its role is refused",
+            "aliases",
+            ["insert", ["new", objectRole]],
+          ],
+          [
+            "patch that sets an object as the role is refused",
+            "aliases",
+            ["patch", "rating", objectRole],
+          ],
+          [
+            "linked record with an object as its role is refused",
+            "owners",
+            [[mockUserUid, objectRole]],
+          ],
+          [
+            "single value with an object as its role is refused",
+            "email",
+            ["x", objectRole],
+          ],
+        ] as [string, string, FieldValue][])("%s", (_, field, input) =>
+          checkError(
+            before,
+            { [field]: input },
+            `${field}.role`,
+            "Expected string",
+          ),
+        );
+
+        it.each([
+          [
+            "list value with an undeclared attribute is refused",
+            "aliases",
+            [["rating", unknown]],
+          ],
+          [
+            "inserted value with an undeclared attribute is refused",
+            "aliases",
+            ["insert", ["new", unknown]],
+          ],
+          [
+            "patch that sets an undeclared attribute is refused",
+            "aliases",
+            ["patch", "rating", unknown],
+          ],
+          [
+            "linked record with an undeclared attribute is refused",
+            "owners",
+            [[mockUserUid, unknown]],
+          ],
+          [
+            "single value with an undeclared attribute is refused",
+            "email",
+            ["x", unknown],
+          ],
+        ] as [string, string, FieldValue][])("%s", (_, field, input) =>
+          checkError(
+            before,
+            { [field]: input },
+            `${field}.unknown`,
+            'does not accept the attribute "unknown"',
+          ),
+        );
+
+        it("rejects a wrong underlying number", () =>
+          checkError({}, { price: ["five", role] }, "price", "Expected"));
+
+        it("rejects a wrong underlying option", () =>
+          checkError({}, { status: ["other", role] }, "status", "option"));
+
+        describe.each([
+          ["notes", "a"],
+          ["tags", "a"],
+          [mockScoresFieldKey, 1],
+        ] as [string, FieldValue][])(
+          "in %s, which declares none",
+          (field, value) => {
+            const { fields } = mockAttributedRecordSchema;
+            const schema: RecordSchema = {
+              ...mockAttributedRecordSchema,
+              fields: {
+                ...fields,
+                [field]: omit(fields[field]!, ["attributes"]),
+              },
+            };
+
+            const checkRefused = async (input: FieldValue) =>
+              expect(
+                await processTask(
+                  { [field]: [value] },
+                  { [field]: input },
+                  schema,
+                ),
+              ).toBeErrWithKey("changeset-input-process-failed");
+
+            it("new list with a role on its value is refused", () =>
+              checkRefused([[value, role]]));
+
+            it("inserted value with a role is refused", () =>
+              checkRefused(["insert", [value, role]]));
+
+            it("role for a stored value is refused", () =>
+              checkRefused(["patch", value, role]));
+          },
+        );
+
+        it("rejects a patch in a new record of a field that declares none", async () =>
+          expect(
+            await processNew({
+              notes: [
+                ["insert", "a"],
+                ["patch", "a", role],
+              ],
+            }),
+          ).toBeErrWithKey("changeset-input-process-failed"));
+      });
+
+      describe("uniqueness", () => {
+        it.each([
+          ["plain value that another record has is refused", "a", "a"],
+          [
+            "plain value that another record has with a role is refused",
+            ["a", role],
+            "a",
+          ],
+          [
+            "value with a role that another record has without one is refused",
+            "a",
+            ["a", role],
+          ],
+        ] as [string, FieldValue, FieldValue][])(
+          "%s",
+          async (_, stored, email) => {
+            await insertRecord(db, { ...mockUserRecord, email: stored });
+            await checkError({}, { email }, "email", "must be unique");
+          },
+        );
+      });
+
+      describe("type rules", () => {
+        const schema: RecordSchema = {
+          ...mockAttributedRecordSchema,
+          types: {
+            ...mockAttributedRecordSchema.types,
+            [mockTaskTypeKey]: {
+              ...mockTaskType,
+              fields: [
+                ["email" as ConfigKey, { required: true }],
+                ["status" as ConfigKey, { value: "active" }],
+              ],
+            },
+          },
+        };
+
+        it("accepts an attributed value in a required and a fixed field", async () =>
+          expect(
+            await processNew(
+              { email: ["x", role], status: ["active", role] },
+              schema,
+            ),
+          ).toBeOk());
+
+        it("rejects a missing required value", async () =>
+          checkResultError(
+            await processNew({ status: "active" }, schema),
+            "email",
+            "mandatory",
+          ));
+
+        it("rejects an attributed value other than the fixed one", async () =>
+          checkResultError(
+            await processNew({ email: "x", status: ["pending", role] }, schema),
+            "status",
+            "active",
+          ));
+      });
     });
   });
 });

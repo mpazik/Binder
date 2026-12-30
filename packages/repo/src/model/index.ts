@@ -1,4 +1,5 @@
 export * from "./field.ts";
+export * from "./attributed-value.ts";
 export * from "./text-format.ts";
 export * from "./entity.ts";
 export * from "./config-schema.ts";

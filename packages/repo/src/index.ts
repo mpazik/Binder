@@ -25,7 +25,7 @@ export {
 export * from "./model";
 export type * from "./model";
 export { entityTables } from "./schema";
-export { validateDataType } from "./data-type-validators";
+export { validateAttributes, validateDataType } from "./data-type-validators";
 export {
   extractUid,
   getNestedValue,

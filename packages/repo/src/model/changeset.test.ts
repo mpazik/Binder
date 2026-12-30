@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { omit } from "@binder/utils";
+import { omit, throwIfError } from "@binder/utils";
+import "@binder/utils/tests";
 import {
   mockChangesetCreateTask1,
   mockChangesetInvert,
@@ -21,7 +22,7 @@ import {
   mapChangesetValues,
   normalizeValueChange,
   rebaseChangeset,
-  resolveListPositions,
+  resolveChangeset,
   squashChangesets,
   type ValueChange,
 } from "./changeset.ts";
@@ -333,13 +334,43 @@ describe("changeset", () => {
         [["user-1", { role: "admin", percentage: 50 }]],
       ));
 
+    it("applies a stored patch without a position to the first equal value", () =>
+      check(
+        ["a", ["a", { rank: 1 }]],
+        ["seq", [["patch", "a", { note: "n" }]]],
+        [
+          ["a", { note: "n" }],
+          ["a", { rank: 1 }],
+        ],
+      ));
+
+    it("stored null for an attribute that the value does not have changes nothing", () => {
+      const change: ValueChange = ["seq", [["patch", "a", { note: null }]]];
+      check(["a"], change, ["a"]);
+      check(["a"], inverseChange(change), ["a"]);
+    });
+
+    it("stored removal with an empty attribute removes the value that has none", () =>
+      check(
+        ["a", "b"],
+        ["seq", [["remove", ["a", { note: null }], 0]]],
+        ["b"],
+      ));
+
+    it("applies a stored remove without a position to the last identical value", () =>
+      check(
+        ["a", ["a", { rank: 1 }]],
+        ["seq", [["remove", "a"]]],
+        [["a", { rank: 1 }]],
+      ));
+
     it("throws when patching non-existent ref", () => {
       expect(() =>
         applyChange(
           ["user-1", "user-2"],
           ["seq", [["patch", "user-3", { role: "admin" }]]],
         ),
-      ).toThrowError(/not found/);
+      ).toThrowError(/patch mutation position/);
     });
 
     it("combines patch with insert/remove", () =>
@@ -370,13 +401,13 @@ describe("changeset", () => {
       ));
   });
 
-  describe("resolveListPositions", () => {
+  describe("resolveChangeset", () => {
     const check = (
       entity: Fieldset,
       input: FieldChangeset,
       expected: FieldChangeset,
     ) => {
-      expect(resolveListPositions(entity, input)).toEqual(expected);
+      expect(throwIfError(resolveChangeset(entity, input))).toEqual(expected);
     };
 
     it("remove of a duplicated value takes the last occurrence", () =>
@@ -451,27 +482,62 @@ describe("changeset", () => {
       ));
 
     it("rejects a remove of a value that is not in the list", () => {
-      expect(() =>
-        resolveListPositions(
-          { tags: ["a"] },
-          { tags: ["seq", [["remove", "b"]]] },
-        ),
-      ).toThrowError();
+      expect(
+        resolveChangeset({ tags: ["a"] }, { tags: ["seq", [["remove", "b"]]] }),
+      ).toBeErrWithKey("invalid-field-edit");
+    });
+
+    it("inverse of an insert next to an equal value restores the list", () => {
+      const entity = { tags: ["a"] };
+      const changeset = throwIfError(
+        resolveChangeset(entity, { tags: ["seq", [["insert", "a", 0]]] }),
+      );
+
+      const changed = applyChangeset(entity, changeset);
+      expect(changed).toEqual({ tags: ["a", "a"] });
+      expect(applyChangeset(changed, inverseChangeset(changeset))).toEqual(
+        entity,
+      );
+    });
+
+    it("inverse of a cleared attribute and a new one restores both values", () => {
+      const entity = { tags: ["a", ["b", { note: "old", rank: 1 }], "a"] };
+      const changeset = throwIfError(
+        resolveChangeset(entity, {
+          tags: [
+            "seq",
+            [
+              ["patch", "b", { note: "new", rank: null }],
+              ["patch", "a", { note: "n" }, 2],
+            ],
+          ],
+        }),
+      );
+
+      const changed = applyChangeset(entity, changeset);
+      expect(changed).toEqual({
+        tags: ["a", ["b", { note: "new" }], ["a", { note: "n" }]],
+      });
+      expect(applyChangeset(changed, inverseChangeset(changeset))).toEqual(
+        entity,
+      );
     });
 
     it("inverse of inserts mixed with value removes restores the original list", () => {
       const entity = { tags: ["a", "b", "c", "d"] };
-      const changeset = resolveListPositions(entity, {
-        tags: [
-          "seq",
-          [
-            ["insert", "x", 1],
-            ["insert", "y"],
-            ["remove", "b"],
-            ["remove", "d"],
+      const changeset = throwIfError(
+        resolveChangeset(entity, {
+          tags: [
+            "seq",
+            [
+              ["insert", "x", 1],
+              ["insert", "y"],
+              ["remove", "b"],
+              ["remove", "d"],
+            ],
           ],
-        ],
-      });
+        }),
+      );
 
       const changed = applyChangeset(entity, changeset);
       expect(changed).toEqual({ tags: ["a", "x", "c", "y"] });
@@ -685,6 +751,45 @@ describe("changeset", () => {
       );
     });
 
+    it("rebases a patch with a position on inserts and removes before it", () =>
+      check(
+        {
+          tags: [
+            "seq",
+            [
+              ["insert", "x", 0],
+              ["insert", "y", 0],
+              ["remove", "y", 0],
+            ],
+          ],
+        },
+        { tags: ["seq", [["patch", "a", { note: "n" }, 1]]] },
+        { tags: ["seq", [["patch", "a", { note: "n" }, 2]]] },
+      ));
+
+    it("rejects a patch of a value that the base removes", () => {
+      expect(() =>
+        rebaseChangeset(
+          { tags: ["seq", [["remove", "a", 1]]] },
+          { tags: ["seq", [["patch", "a", { note: "n" }, 1]]] },
+        ),
+      ).toThrowError(/base change removes/);
+    });
+
+    it("rebases only the patch at the same position on another patch", () => {
+      const base: FieldChangeset = {
+        tags: ["seq", [["patch", "a", { note: ["set", "x", "old"] }, 0]]],
+      };
+      const patchAt = (position: number, previous: string): FieldChangeset => ({
+        tags: [
+          "seq",
+          [["patch", "a", { note: ["set", "y", previous] }, position]],
+        ],
+      });
+      check(base, patchAt(0, "old"), patchAt(0, "x"));
+      check(base, patchAt(2, "old"), patchAt(2, "old"));
+    });
+
     it("rebases single relation patch on same field", () => {
       check(
         { owner: ["patch", { role: ["set", "editor", "viewer"] }] },
@@ -867,6 +972,71 @@ describe("changeset", () => {
         { owner: ["set", "user-1"] },
         { owner: ["patch", { role: "admin" }] },
         { owner: ["set", ["user-1", { role: "admin" }]] },
+      ));
+
+    it("squashes changes of an attribute and a field that hold 0", () => {
+      check(
+        { tags: ["seq", [["patch", "a", { rank: 0 }]]] },
+        { tags: ["seq", [["patch", "a", { rank: ["set", 2, 0] }]]] },
+        { tags: ["seq", [["patch", "a", { rank: ["set", 2] }]]] },
+      );
+      check({ score: 0 }, { score: ["set", 2, 0] }, { score: ["set", 2] });
+    });
+
+    it("squashes a single value patch followed by set or clear", () => {
+      const patch: FieldChangeset = { label: ["patch", { note: "n" }] };
+      check(
+        patch,
+        { label: ["set", "y", ["x", { note: "n" }]] },
+        { label: ["set", "y", "x"] },
+      );
+      check(
+        patch,
+        { label: ["clear", ["x", { note: "n" }]] },
+        { label: ["clear", "x"] },
+      );
+      check(patch, { label: ["set", "x", ["x", { note: "n" }]] }, {});
+    });
+
+    it("patch after a removal and insert of its value is not merged with an earlier patch", () =>
+      check(
+        { tags: ["seq", [["patch", "a", { note: "n" }]]] },
+        {
+          tags: [
+            "seq",
+            [
+              ["remove", ["a", { note: "n" }]],
+              ["insert", "a"],
+              ["patch", "a", { note: "m" }],
+            ],
+          ],
+        },
+        {
+          tags: [
+            "seq",
+            [
+              ["patch", "a", { note: "n" }],
+              ["remove", ["a", { note: "n" }]],
+              ["insert", "a"],
+              ["patch", "a", { note: "m" }],
+            ],
+          ],
+        },
+      ));
+
+    it("patches of equal values at two positions are not merged", () =>
+      check(
+        { tags: ["seq", [["patch", "a", { note: "n" }, 0]]] },
+        { tags: ["seq", [["patch", "a", { note: "m" }, 2]]] },
+        {
+          tags: [
+            "seq",
+            [
+              ["patch", "a", { note: "n" }, 0],
+              ["patch", "a", { note: "m" }, 2],
+            ],
+          ],
+        },
       ));
 
     it("keeps patches on different refs separate", () =>

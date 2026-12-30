@@ -12,12 +12,13 @@ import {
   type EntitiesChangeset,
   type Fieldset,
   incrementEntityId,
+  isPatchChange,
   isSeqChange,
   isSetChange,
   type NamespaceEditable,
   normalizeValueChange,
   type RecordSchema,
-  resolveListPositions,
+  resolveChangeset,
   type Transaction,
   type TransactionInput,
   withHashTransaction,
@@ -28,17 +29,18 @@ import { applyConfigChangesetToSchema } from "./changeset-applier.ts";
 import { getVersion } from "./transaction-store";
 import { fetchEntityFieldset, getLastEntityId } from "./entity-store";
 
-const resolveEntitiesListPositions = async <N extends NamespaceEditable>(
+const resolveEntitiesChangesets = async <N extends NamespaceEditable>(
   tx: DbTransaction,
   namespace: N,
   changesets: EntitiesChangeset<N>,
 ): ResultAsync<EntitiesChangeset<N>> => {
   const resolved = { ...changesets };
   for (const [ref, changeset] of objEntries(changesets)) {
-    const seqKeys = objKeys(changeset).filter((key) =>
-      isSeqChange(normalizeValueChange(changeset[key])),
-    );
-    if (seqKeys.length === 0) continue;
+    const editedKeys = objKeys(changeset).filter((key) => {
+      const change = normalizeValueChange(changeset[key]);
+      return isSeqChange(change) || isPatchChange(change);
+    });
+    if (editedKeys.length === 0) continue;
 
     const idChange =
       changeset.id === undefined ? null : normalizeValueChange(changeset.id);
@@ -50,12 +52,14 @@ const resolveEntitiesListPositions = async <N extends NamespaceEditable>(
         tx,
         namespace,
         ref,
-        seqKeys,
+        editedKeys,
       );
       if (isErr(fieldsResult)) return fieldsResult;
       fields = fieldsResult.data;
     }
-    resolved[ref] = resolveListPositions(fields, changeset);
+    const resolvedResult = resolveChangeset(fields, changeset);
+    if (isErr(resolvedResult)) return resolvedResult;
+    resolved[ref] = resolvedResult.data;
   }
   return ok(resolved);
 };
@@ -102,13 +106,13 @@ export const processTransactionInput = async (
   );
   if (isErr(recordsResult)) return recordsResult;
 
-  const configsResolved = await resolveEntitiesListPositions(
+  const configsResolved = await resolveEntitiesChangesets(
     tx,
     "config",
     configsResult.data,
   );
   if (isErr(configsResolved)) return configsResolved;
-  const recordsResolved = await resolveEntitiesListPositions(
+  const recordsResolved = await resolveEntitiesChangesets(
     tx,
     "record",
     recordsResult.data,

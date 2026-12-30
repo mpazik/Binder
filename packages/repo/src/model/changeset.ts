@@ -1,22 +1,34 @@
 import {
-  assert,
   assertEqual,
   assertFailed,
   assertInArrayRange,
   assertInRange,
   assertType,
   assertUndefined,
+  fail,
   filterObjectValues,
+  isErr,
   isObjectEmpty,
   isEqual,
   isTuple,
   mapObjectValues,
   objEntries,
+  ok,
+  type Result,
   transformEntries,
 } from "@binder/utils";
 import type { NamespaceEditable, NamespaceSchema } from "./namespace.ts";
 import type { RecordUid } from "./record.ts";
 import type { ConfigKey } from "./config.ts";
+import {
+  type AttributedValue,
+  getAttributes,
+  hasSameUnderlyingValue,
+  isAttributedValue,
+  isPlainObject,
+  stripAttributes,
+  withAttributes,
+} from "./attributed-value.ts";
 import { type FieldKey, type Fieldset, type FieldValue } from "./field.ts";
 import { type EntitySchema } from "./schema.ts";
 import {
@@ -38,10 +50,12 @@ export type ListMutationRemove = [
   value: FieldValue,
   position?: number,
 ];
+/** Has a position only when the list holds several equal underlying values. */
 export type ListMutationPatch = [
   kind: "patch",
-  ref: string,
+  value: FieldValue,
   attrChangeset: FieldChangeset,
+  position?: number,
 ];
 
 export type ListMutation =
@@ -113,6 +127,15 @@ export const compactValueChange = (
     ? change[1]
     : change;
 
+const createPatchMutation = (
+  value: FieldValue,
+  attrChangeset: FieldChangeset,
+  position: number | null | undefined,
+): ListMutationPatch =>
+  position == null
+    ? ["patch", value, attrChangeset]
+    : ["patch", value, attrChangeset, position];
+
 export const inverseMutation = (mutation: ListMutation): ListMutation => {
   if (isInsertMutation(mutation)) {
     const [, value, position] = mutation;
@@ -123,8 +146,12 @@ export const inverseMutation = (mutation: ListMutation): ListMutation => {
     return ["insert", value, position];
   }
   if (isPatchMutation(mutation)) {
-    const [, ref, attrChangeset] = mutation;
-    return ["patch", ref, inverseChangeset(attrChangeset)];
+    const [, value, attrChangeset, position] = mutation;
+    return createPatchMutation(
+      value,
+      inverseChangeset(attrChangeset),
+      position,
+    );
   }
   assertFailed("Unknown mutation kind");
 };
@@ -197,19 +224,28 @@ const rebasePatchMutation = (
   mutation: ListMutationPatch,
   baseMutations: ListMutation[],
 ): ListMutationPatch => {
-  const [, ref, attrChangeset] = mutation;
+  const [, value] = mutation;
+  let [, , attrChangeset, position] = mutation;
 
-  const basePatchForSameRef = baseMutations.find(
-    (m): m is ListMutationPatch => isPatchMutation(m) && m[1] === ref,
-  );
-
-  if (!basePatchForSameRef) return mutation;
-
-  const rebasedAttrChangeset = rebaseChangeset(
-    basePatchForSameRef[2],
-    attrChangeset,
-  );
-  return ["patch", ref, rebasedAttrChangeset];
+  for (const baseMutation of baseMutations) {
+    if (isPatchMutation(baseMutation)) {
+      const isSameTarget =
+        isEqual(baseMutation[1], value) &&
+        (baseMutation[3] ?? null) === (position ?? null);
+      if (isSameTarget)
+        attrChangeset = rebaseChangeset(baseMutation[2], attrChangeset);
+      continue;
+    }
+    const [baseKind, , basePosition] = baseMutation;
+    if (position == null || basePosition == null) continue;
+    if (baseKind === "insert" && basePosition <= position) position++;
+    else if (baseKind === "remove" && basePosition < position) position--;
+    else if (baseKind === "remove" && basePosition === position)
+      assertFailed(
+        `Cannot rebase patch operation at position ${position}: the base change removes the value`,
+      );
+  }
+  return createPatchMutation(value, attrChangeset, position);
 };
 
 const rebaseChange = (
@@ -284,124 +320,239 @@ export const rebaseChangeset = (
   changeset: FieldChangeset,
 ): FieldChangeset =>
   mapObjectValues(changeset, (change, key) => {
-    const baseChange = base[key];
     const normalizedChange = normalizeValueChange(change);
-    return baseChange
-      ? rebaseChange(normalizeValueChange(baseChange), normalizedChange)
+    return key in base
+      ? rebaseChange(normalizeValueChange(base[key]), normalizedChange)
       : normalizedChange;
   });
 
-export type RelationTuple = [ref: string, attrs: Fieldset];
+export type RelationTuple = AttributedValue & [ref: string, attrs: Fieldset];
 
 export const isRelationTuple = (value: FieldValue): value is RelationTuple =>
-  Array.isArray(value) &&
-  value.length === 2 &&
-  typeof value[0] === "string" &&
-  typeof value[1] === "object" &&
-  value[1] !== null &&
-  !Array.isArray(value[1]);
+  isAttributedValue(value) && typeof value[0] === "string";
 
-export const getRelationRef = (value: FieldValue): string | undefined => {
-  if (typeof value === "string") return value;
-  if (isRelationTuple(value)) return value[0];
-  return undefined;
+export const getRelationRef = (
+  value: FieldValue | undefined,
+): string | undefined => {
+  const ref = stripAttributes(value ?? null);
+  return typeof ref === "string" ? ref : undefined;
 };
 
-const getMutationPosition = (
-  arr: FieldValue[],
-  mutation: ListMutationInsert | ListMutationRemove,
-): number => {
-  const [kind, value, position] = mutation;
-  if (position != null) return position;
-  if (kind === "insert") return arr.length;
-  const idx = arr.findLastIndex((item) => isEqual(item, value));
-  assert(idx !== -1, "remove mutation value", `value not found in array`);
-  return idx;
+const invalidEdit = (message: string): Result<never> =>
+  fail("invalid-field-edit", message);
+
+const describeValue = (value: FieldValue): string => JSON.stringify(value);
+
+const findItemPosition = (
+  list: FieldValue[],
+  mutation: ListMutationRemove | ListMutationPatch,
+): Result<number> => {
+  const isPatch = isPatchMutation(mutation);
+  const [kind, value] = mutation;
+  const position = isPatch ? mutation[3] : mutation[2];
+  const isMatch = (item: FieldValue) =>
+    isAttributedValue(value)
+      ? isEqual(item, value)
+      : hasSameUnderlyingValue(item, value);
+
+  if (position != null) {
+    const index = position < 0 ? list.length + position : position;
+    const item = list[index];
+    if (item === undefined)
+      return invalidEdit(
+        `Cannot ${kind} at position ${position}: the list has ${list.length} value(s)`,
+      );
+    return value === null || isMatch(item)
+      ? ok(index)
+      : invalidEdit(
+          `Cannot ${kind} ${describeValue(value)}: position ${index} holds ${describeValue(stripAttributes(item))}`,
+        );
+  }
+
+  const matches = list.flatMap((item, index) => (isMatch(item) ? index : []));
+  const last = matches.at(-1);
+  if (last === undefined)
+    return invalidEdit(
+      `Cannot ${kind} ${describeValue(value)}: ${describeValue(value)} is not in the list`,
+    );
+  const isAmbiguous = isPatch
+    ? matches.length > 1
+    : matches.some((index) => !isEqual(list[index], list[last]));
+  return isAmbiguous
+    ? invalidEdit(
+        `Cannot ${kind} ${describeValue(value)}: it is at the positions ${matches.join(", ")}. Give the position`,
+      )
+    : ok(last);
 };
 
-const applyInsertMutation = (
-  arr: FieldValue[],
-  mutation: ListMutationInsert,
-): FieldValue[] => {
-  const value = mutation[1];
-  const pos = getMutationPosition(arr, mutation);
-  const result = [...arr];
-  // Insert position can be 0..length (inserting at end is valid)
-  assertInRange(pos, 0, result.length, "insert mutation position");
-  if (isEqual(result[pos], value)) result.splice(pos, 1);
-  else result.splice(pos, 0, value);
-  return result;
+const resolveAttributeChanges = (
+  attributes: Fieldset,
+  changeset: FieldChangeset,
+): Result<FieldChangeset> => {
+  const result: FieldChangeset = {};
+  for (const [key, value] of objEntries(changeset)) {
+    const current = attributes[key] ?? null;
+    const change = normalizeValueChange(value);
+    if (!isSetChange(change) || change.length === 3) {
+      const resolved = resolveValueChange(current, change);
+      if (isErr(resolved)) return resolved;
+      if (resolved.data) result[key] = compactValueChange(resolved.data);
+      continue;
+    }
+    const next = change[1] ?? null;
+    if (isEqual(next, current)) continue;
+    if (next === null) result[key] = ["clear", current];
+    else
+      result[key] = compactValueChange(
+        current === null ? ["set", next] : ["set", next, current],
+      );
+  }
+  return ok(result);
 };
 
-const applyRemoveMutation = (
-  arr: FieldValue[],
-  mutation: ListMutationRemove,
-): FieldValue[] => {
-  const value = mutation[1];
-  const position = getMutationPosition(arr, mutation);
-  const result = [...arr];
-  assertInArrayRange(position, result, "remove mutation position");
-  assertEqual(result[position], value, "remove mutation value");
-  result.splice(position, 1);
-  return result;
-};
+const withoutEmptyAttributes = (item: FieldValue): FieldValue =>
+  withAttributes(stripAttributes(item), getAttributes(item));
 
-const applyPatchMutation = (
-  arr: FieldValue[],
-  mutation: ListMutationPatch,
-): FieldValue[] => {
-  const [, ref, attrChangeset] = mutation;
-  const idx = arr.findIndex((item) => getRelationRef(item) === ref);
-  assert(idx !== -1, "patch mutation ref", `ref "${ref}" not found in array`);
-
-  const currentItem = arr[idx]!;
-  const currentAttrs = isRelationTuple(currentItem) ? currentItem[1] : {};
-  const newAttrs = applyChangeset(currentAttrs, attrChangeset);
-
-  const result = [...arr];
-  result[idx] = [ref, newAttrs];
-  return result;
-};
-
+/**
+ * Applies a stored mutation. A transaction from an earlier version can have no
+ * position: a remove then means the last identical value, and a patch the first
+ * equal one. It can also hold attributes with the value `null`.
+ */
 const applyMutation = (
-  arr: FieldValue,
+  list: FieldValue[],
   mutation: ListMutation,
 ): FieldValue[] => {
-  assertType(arr, (it): it is FieldValue[] => Array.isArray(it), "field value");
-  if (isInsertMutation(mutation)) return applyInsertMutation(arr, mutation);
-  if (isRemoveMutation(mutation)) return applyRemoveMutation(arr, mutation);
-  return applyPatchMutation(arr, mutation);
+  if (isInsertMutation(mutation)) {
+    const position = mutation[2] ?? list.length;
+    assertInRange(position, 0, list.length, "insert mutation position");
+    return list.toSpliced(position, 0, mutation[1]);
+  }
+  if (isRemoveMutation(mutation)) {
+    const value = withoutEmptyAttributes(mutation[1]);
+    const items = list.map(withoutEmptyAttributes);
+    const position =
+      mutation[2] ?? items.findLastIndex((item) => isEqual(item, value));
+    assertInArrayRange(position, list, "remove mutation position");
+    assertEqual(items[position], value, "remove mutation value");
+    return list.toSpliced(position, 1);
+  }
+  const [, value, attrChangeset] = mutation;
+  const index =
+    mutation[3] ??
+    list.findIndex((item) => hasSameUnderlyingValue(item, value));
+  assertInArrayRange(index, list, "patch mutation position");
+  assertEqual(stripAttributes(list[index]!), value, "patch mutation value");
+  const attributes = getAttributes(list[index]!);
+  return list.with(
+    index,
+    withAttributes(value, applyChangeset(attributes, attrChangeset)),
+  );
+};
+
+const resolveMutation = (
+  list: FieldValue[],
+  mutation: ListMutation,
+): Result<ListMutation | null> => {
+  if (isInsertMutation(mutation)) {
+    const [, value] = mutation;
+    const position = mutation[2] ?? list.length;
+    return Number.isInteger(position) &&
+      position >= 0 &&
+      position <= list.length
+      ? ok(["insert", value, position])
+      : invalidEdit(
+          `Cannot insert at position ${position}: the list has ${list.length} value(s)`,
+        );
+  }
+  const found = findItemPosition(list, mutation);
+  if (isErr(found)) return found;
+  const item = list[found.data]!;
+  if (isRemoveMutation(mutation)) return ok(["remove", item, found.data]);
+
+  const changes = resolveAttributeChanges(getAttributes(item), mutation[2]);
+  if (isErr(changes)) return changes;
+  if (isObjectEmpty(changes.data)) return ok(null);
+  const isRepeated =
+    list.filter((it) => hasSameUnderlyingValue(it, item)).length > 1;
+  return ok(
+    createPatchMutation(
+      stripAttributes(item),
+      changes.data,
+      isRepeated ? found.data : undefined,
+    ),
+  );
 };
 
 /**
- * Gives every insert and remove in the seq changes the position it takes when
- * the changeset is applied to `fields`. A remove without a position finds its
- * value by search, so without this step its inverse cannot put the value back
- * at its original position.
+ * The inverse can restore the original value only when each mutation has its
+ * position, a remove the complete value, and an attribute change the previous
+ * attribute.
  */
-export const resolveListPositions = (
+export const resolveValueChange = (
+  current: FieldValue | undefined,
+  change: ValueChange,
+): Result<ValueChange | null> => {
+  if (isPatchChange(change)) {
+    if (current === null || current === undefined)
+      return invalidEdit("Cannot patch attributes: the field has no value");
+    const changes = resolveAttributeChanges(getAttributes(current), change[1]);
+    if (isErr(changes)) return changes;
+    return ok(isObjectEmpty(changes.data) ? null : ["patch", changes.data]);
+  }
+  if (!isSeqChange(change)) return ok(change);
+
+  if (current !== null && current !== undefined && !Array.isArray(current))
+    return invalidEdit("Cannot edit list values: the field holds one value");
+  let list = (current ?? []) as FieldValue[];
+  const mutations: ListMutation[] = [];
+  for (const mutation of change[1]) {
+    const resolved = resolveMutation(list, mutation);
+    if (isErr(resolved)) return resolved;
+    if (!resolved.data) continue;
+    mutations.push(resolved.data);
+    list = applyMutation(list, resolved.data);
+  }
+  return ok(mutations.length > 0 ? ["seq", mutations] : null);
+};
+
+export const patchMutationToChange = (
+  current: FieldValue | undefined,
+  mutation: ListMutationPatch,
+): Result<ValueChange | null> => {
+  const [, value, attrChangeset, position] = mutation;
+  if (current !== null && current !== undefined) {
+    const found = findItemPosition(
+      [current],
+      createPatchMutation(value, {}, position ?? 0),
+    );
+    if (isErr(found)) return found;
+  }
+  return resolveValueChange(current, ["patch", attrChangeset]);
+};
+
+/** See {@link resolveValueChange}. Leaves out the fields that do not change. */
+export const resolveChangeset = (
   fields: Fieldset,
   changeset: FieldChangeset,
-): FieldChangeset =>
-  mapObjectValues(changeset, (value, key) => {
+): Result<FieldChangeset> => {
+  const result: FieldChangeset = {};
+  for (const [key, value] of objEntries(changeset)) {
     const change = normalizeValueChange(value);
-    if (!isSeqChange(change)) return value;
-    const current = fields[key] ?? [];
-    assertType(
-      current,
-      (it): it is FieldValue[] => Array.isArray(it),
-      "field value",
-    );
-    let list = current;
-    const mutations = change[1].map((mutation): ListMutation => {
-      const resolved: ListMutation = isPatchMutation(mutation)
-        ? mutation
-        : [mutation[0], mutation[1], getMutationPosition(list, mutation)];
-      list = applyMutation(list, resolved);
-      return resolved;
-    });
-    return ["seq", mutations];
-  }) as FieldChangeset;
+    if (!isSeqChange(change) && !isPatchChange(change)) {
+      result[key] = value;
+      continue;
+    }
+    const resolved = resolveValueChange(fields[key], change);
+    if (isErr(resolved))
+      return fail(
+        resolved.error.key,
+        `${key}: ${resolved.error.message}`,
+        resolved.error,
+      );
+    if (resolved.data) result[key] = resolved.data;
+  }
+  return ok(result);
+};
 
 export const applyChange = (
   current: FieldValue,
@@ -417,37 +568,36 @@ export const applyChange = (
     return change[1];
   }
   if (isClearChange(change)) {
-    assertEqual(current, change[1], "change field");
+    assertEqual(current ?? null, change[1], "change field");
     return null;
   }
   if (isSeqChange(change)) {
-    let result = current ?? [];
-    for (const mutation of change[1]) {
-      result = applyMutation(result, mutation);
-    }
-    return Array.isArray(result) && result.length === 0 ? null : result;
+    const list = current ?? [];
+    assertType(
+      list,
+      (it): it is FieldValue[] => Array.isArray(it),
+      "field value",
+    );
+    const result = change[1].reduce(applyMutation, list);
+    return result.length === 0 ? null : result;
   }
   if (isPatchChange(change)) {
-    const ref = getRelationRef(current);
-    if (ref === undefined) {
-      assertFailed("Patch operation requires a relation value with a ref");
-    }
-    const currentAttrs = isRelationTuple(current) ? current[1] : {};
-    const newAttrs = applyChangeset(currentAttrs, change[1]);
-    return [ref, newAttrs];
+    if (current === null || current === undefined)
+      assertFailed("Patch operation requires a value");
+    return withAttributes(
+      stripAttributes(current),
+      applyChangeset(getAttributes(current), change[1]),
+    );
   }
   if (isDiffChange(change)) {
-    if (
-      current !== null &&
-      current !== undefined &&
-      typeof current !== "string"
-    ) {
+    const text = stripAttributes(current);
+    if (text !== null && text !== undefined && typeof text !== "string") {
       assertFailed(
-        `Diff change requires string field value, got ${typeof current}`,
+        `Diff change requires string field value, got ${typeof text}`,
       );
     }
-    const base = typeof current === "string" ? current : "";
-    const result = applyTextDiff(base, change[1]);
+    const result = applyTextDiff(text ?? "", change[1]);
+    if (isAttributedValue(current)) return [result, current[1]];
     return result === "" ? null : result;
   }
   assertFailed("Unknown change kind");
@@ -509,7 +659,16 @@ const squashPositionalMutation = (
       if (removedInsertPos != null) {
         for (let i = cancelIndex; i < combinedMutations.length; i++) {
           const m = combinedMutations[i]!;
-          if (isPatchMutation(m)) continue;
+          if (isPatchMutation(m)) {
+            const [, patched, attrChangeset, patchPosition] = m;
+            if (patchPosition != null && patchPosition > removedInsertPos)
+              combinedMutations[i] = createPatchMutation(
+                patched,
+                attrChangeset,
+                patchPosition - 1,
+              );
+            continue;
+          }
           const pos = m[2];
           if (pos != null && pos > removedInsertPos) {
             combinedMutations[i] = [m[0], m[1], pos - 1];
@@ -543,10 +702,19 @@ const squashPatchMutation = (
   mutation: ListMutationPatch,
   combinedMutations: ListMutation[],
 ): ListMutation => {
-  const [, ref, attrChangeset] = mutation;
-
+  const [, value, attrChangeset, position] = mutation;
+  // A position refers to the list at that moment, and an insert or remove can
+  // replace the patched value, so such patches stay apart.
+  if (position != null) return mutation;
+  const lastListEditIdx = combinedMutations.findLastIndex(
+    (m) => !isPatchMutation(m),
+  );
   const existingPatchIdx = combinedMutations.findIndex(
-    (m): m is ListMutationPatch => isPatchMutation(m) && m[1] === ref,
+    (m, index) =>
+      index > lastListEditIdx &&
+      isPatchMutation(m) &&
+      m[3] == null &&
+      isEqual(m[1], value),
   );
 
   if (existingPatchIdx !== -1) {
@@ -555,7 +723,7 @@ const squashPatchMutation = (
     ] as ListMutationPatch;
     const squashedAttrs = squashChangesets(existingPatch[2], attrChangeset);
     combinedMutations.splice(existingPatchIdx, 1);
-    return ["patch", ref, squashedAttrs];
+    return ["patch", value, squashedAttrs];
   }
 
   return mutation;
@@ -657,22 +825,22 @@ export const squashChange = (
     return ["diff", composed];
   }
 
-  // diff ⇨ set/clear: the diff has no stored pre-value, but the follow-up
-  // set/clear carries the post-diff state as its `previous`. We can recover
-  // the pre-diff value by applying the inverse diff to that post-diff state,
-  // then fold everything into a single set/clear.
+  // diff or patch ⇨ set/clear: the base has no stored pre-value, but the
+  // follow-up set/clear carries the value after the base as its `previous`. We
+  // can recover the pre-value by applying the inverse of the base to it, then
+  // fold everything into a single set/clear.
   if (
-    isDiffChange(baseChange) &&
+    (isDiffChange(baseChange) || isPatchChange(baseChange)) &&
     (isSetChange(change) || isClearChange(change))
   ) {
-    const postDiffValue = getPreviousOrNull(change);
-    const preDiffValue = applyChange(postDiffValue, [
-      "diff",
-      inverseTextDiff(baseChange[1]),
-    ]);
+    const valueAfterBase = getPreviousOrNull(change);
+    const valueBeforeBase = applyChange(
+      valueAfterBase,
+      inverseChange(baseChange),
+    );
     const changeValue = getValueOrNull(change);
-    if (changeValue === null && preDiffValue === null) return null;
-    return makeSetOrClear(changeValue, preDiffValue ?? undefined);
+    if (isEqual(changeValue, valueBeforeBase)) return null;
+    return makeSetOrClear(changeValue, valueBeforeBase ?? undefined);
   }
 
   assertFailed(`Cannot squash ${baseChange[0]} and ${change[0]} operations`);
@@ -685,7 +853,7 @@ export const squashChangesets = (
   const squashedChanges = { ...base };
   for (const [key, change] of objEntries(changeset)) {
     const normalizedChange = normalizeValueChange(change);
-    if (squashedChanges[key]) {
+    if (key in squashedChanges) {
       const squashed = squashChange(
         normalizeValueChange(squashedChanges[key]),
         normalizedChange,
@@ -709,7 +877,11 @@ export const squashChangesets = (
 export const isListMutation = (value: unknown): value is ListMutation => {
   if (!Array.isArray(value)) return false;
   const [kind, ...payload] = value;
-  if (kind === "patch") return isTuple(payload);
+  if (kind === "patch")
+    return (
+      (payload.length === 2 || payload.length === 3) &&
+      isPlainObject(payload[1])
+    );
   return (
     (kind === "insert" || kind === "remove") &&
     (payload.length === 1 || payload.length === 2)
@@ -787,7 +959,11 @@ export const mapChangesetValues = (
         "seq",
         change[1].map((mutation): ListMutation => {
           if (isPatchMutation(mutation))
-            return ["patch", mutation[1], mapChangesetValues(mutation[2], fn)];
+            return createPatchMutation(
+              mutation[1],
+              mapChangesetValues(mutation[2], fn),
+              mutation[3],
+            );
           const mapped = mapDeep(mutation[1]);
           return mutation[2] !== undefined
             ? [mutation[0], mapped, mutation[2]]

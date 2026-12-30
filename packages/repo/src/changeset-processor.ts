@@ -7,7 +7,6 @@ import {
   includes,
   isEqual,
   isErr,
-  isTuple,
   objEntries,
   objKeys,
   ok,
@@ -21,6 +20,7 @@ import {
 import { and, eq, ne, sql } from "drizzle-orm";
 import { createUid, isValidUid } from "./utils/uid.ts";
 import {
+  applyChange,
   type ChangesetsInput,
   type ConfigKey,
   coreIdentityFieldKeys,
@@ -44,6 +44,8 @@ import {
   fieldTypes,
   type FieldValue,
   type Filters,
+  getAttributes,
+  getMutationInputs,
   getOptionDefsForFieldRef,
   getRelationRef,
   getTypeFieldAttrs,
@@ -57,13 +59,15 @@ import {
   getEntityInputRef,
   type EntityMutationInput,
   isInsertMutation,
-  isListMutation,
   isListMutationArray,
+  isPatchChange,
   isPatchMutation,
+  isRelationTuple,
   isRemoveMutation,
   isReservedEntityKey,
   isSeqChange,
   isSetChange,
+  isStoredOnLinkedRecords,
   type ListMutation,
   type NamespaceEditable,
   type NamespaceSchema,
@@ -73,9 +77,13 @@ import {
   normalizeOptionSet,
   normalizeValueChange,
   type OptionDefInput,
+  patchMutationToChange,
+  resolveValueChange,
+  stripAttributes,
   type TypeFieldRef,
   typeSystemType,
   CONFIG_APP_ID_OFFSET,
+  type ValueChange,
   type ValueChangeSet,
   computeTextDiff,
   isTextDiffNoop,
@@ -89,9 +97,14 @@ import {
   resolveExistingEntities,
 } from "./entity-store.ts";
 import { coerceFieldAttrs, coerceFilters } from "./model/value-coercion.ts";
-import { validateDataType } from "./data-type-validators.ts";
+import {
+  type AttributeError,
+  validateAttributes,
+  validateAttributeSet,
+  validateDataType,
+} from "./data-type-validators.ts";
 import { editableEntityTables } from "./schema.ts";
-import { matchesFilters } from "./filter-entities.ts";
+import { getFieldSql, matchesFilters } from "./filter-entities.ts";
 
 const systemGeneratedFields = ["id", "txIds"] as const;
 
@@ -200,48 +213,83 @@ const validateConditionalMandatoryFields = (
   return errors;
 };
 
-const validatePatchAttrs = <N extends NamespaceEditable>(
+const toValidationErrors = (
+  fieldKey: FieldKey,
+  errors: AttributeError[],
+): ValidationError[] =>
+  errors.map(({ attribute, message }) => ({
+    field: `${fieldKey}.${attribute}`,
+    message,
+  }));
+
+const validateAttributeChanges = <N extends NamespaceEditable>(
   namespace: N,
   fieldKey: FieldKey,
   fieldDef: FieldDef,
-  attrs: Fieldset,
+  changes: FieldChangeset,
   schema: EntitySchema,
-): ValidationError[] => {
-  const errors: ValidationError[] = [];
-  const allowedAttrs = fieldDef.attributes;
-
-  if (!allowedAttrs || allowedAttrs.length === 0) return errors;
-
-  for (const [attrKey, attrValue] of objEntries(attrs)) {
-    if (!allowedAttrs.includes(attrKey as FieldKey)) continue;
-
-    const attrFieldDef = schema.fields[attrKey as FieldKey];
-    if (!attrFieldDef) continue;
-
-    if (attrValue === undefined) continue;
-
-    const validationResult = validateDataType(
-      namespace,
-      attrFieldDef as FieldDef<never>,
-      attrValue,
+): ValidationError[] =>
+  objEntries(changes).flatMap(([attribute, value]) => {
+    const change = normalizeValueChange(value);
+    const isNestedPatch =
+      isPatchChange(change) ||
+      (isSeqChange(change) && change[1].some(isPatchMutation));
+    if (isNestedPatch)
+      return {
+        field: `${fieldKey}.${attribute}`,
+        message: "set the complete attribute instead of patching it",
+      };
+    const written = isSeqChange(change)
+      ? change[1].filter(isInsertMutation).map(([, inserted]) => inserted)
+      : isSetChange(change)
+        ? change[1]
+        : null;
+    return toValidationErrors(
+      fieldKey,
+      validateAttributeSet(
+        namespace,
+        fieldDef,
+        { [attribute]: written },
+        schema,
+      ),
     );
-    if (isErr(validationResult)) {
-      errors.push({
-        field: `${fieldKey}.${attrKey}`,
-        message: validationResult.error.message ?? "validation failed",
-      });
-    }
-  }
+  });
 
-  return errors;
+const collectMutations = (
+  value: FieldValue,
+  fieldDef: FieldDef | undefined,
+): ListMutation[] | null => {
+  if (!fieldDef) return null;
+  if (
+    fieldDef.allowMultiple &&
+    Array.isArray(value) &&
+    value.length === 2 &&
+    value[0] === "seq" &&
+    isListMutationArray(value[1])
+  )
+    return value[1];
+  return (getMutationInputs(value, fieldDef) as ListMutation[]) ?? null;
 };
 
-const collectMutationsFromValue = (value: unknown): ListMutation[] | null => {
-  if (Array.isArray(value) && value[0] === "seq" && Array.isArray(value[1]))
-    return value[1] as ListMutation[];
-  if (isListMutationArray(value)) return value;
-  if (isListMutation(value)) return [value];
-  return null;
+const validateLinkedRecordList = (
+  schema: EntitySchema,
+  fieldDef: FieldDef,
+  value: FieldValue,
+  mutations: ListMutation[] | null,
+): string | null => {
+  if (!isStoredOnLinkedRecords(schema, fieldDef)) return null;
+  const target = `The linked records store this list in "${fieldDef.inverseOf}"`;
+  if (mutations?.some((it) => isRemoveMutation(it) && it[1] === null))
+    return `${target}. Remove a record by its key or UID`;
+  const written = mutations
+    ? mutations.map((it) => it[1])
+    : Array.isArray(value)
+      ? (value as FieldValue[])
+      : [value];
+  const hasAttributes =
+    mutations?.some(isPatchMutation) ||
+    written.some((it) => Object.keys(getAttributes(it)).length > 0);
+  return hasAttributes ? `${target}. Set the attributes there` : null;
 };
 
 const validateMutations = <N extends NamespaceEditable>(
@@ -255,28 +303,39 @@ const validateMutations = <N extends NamespaceEditable>(
   for (const mutation of mutations) {
     if (isPatchMutation(mutation)) {
       errors.push(
-        ...validatePatchAttrs(
+        ...validateAttributeChanges(
           namespace,
           fieldKey,
           fieldDef,
-          mutation[2] as Fieldset,
+          mutation[2],
           schema,
         ),
       );
       continue;
     }
-    const [kind, mutationValue] = mutation;
+    const [kind, mutationValue, position] = mutation;
+    const isRemoveByPosition =
+      kind === "remove" && mutationValue === null && position != null;
+    if (isRemoveByPosition) continue;
+    const itemDef = { ...fieldDef, allowMultiple: false };
+    // A removed value can have attributes that the field no longer declares.
     const validationResult = validateDataType(
       namespace,
-      { ...fieldDef, allowMultiple: false },
-      mutationValue,
+      itemDef,
+      kind === "remove" ? stripAttributes(mutationValue) : mutationValue,
     );
     if (isErr(validationResult)) {
       errors.push({
         field: fieldKey,
         message: `Invalid ${kind} value: ${validationResult.error.message}`,
       });
-    }
+    } else if (kind === "insert")
+      errors.push(
+        ...toValidationErrors(
+          fieldKey,
+          validateAttributes(namespace, itemDef, mutationValue, schema),
+        ),
+      );
   }
   return errors;
 };
@@ -470,10 +529,11 @@ const validateChangesetInput = <N extends NamespaceEditable>(
         continue;
       }
     } else {
-      if (attrs?.value !== undefined && value !== attrs.value) {
+      const underlying = stripAttributes(value as FieldValue);
+      if (attrs?.value !== undefined && underlying !== attrs.value) {
         errors.push({
           field: fieldKey,
-          message: `field must have value "${attrs.value}", got: ${value}`,
+          message: `field must have value "${attrs.value}", got: ${underlying}`,
         });
         continue;
       }
@@ -493,10 +553,17 @@ const validateChangesetInput = <N extends NamespaceEditable>(
       continue;
     }
 
-    const mutations =
-      fieldDef.allowMultiple || fieldDef.dataType === "relation"
-        ? collectMutationsFromValue(value)
-        : null;
+    const mutations = collectMutations(value as FieldValue, fieldDef);
+    const linkedListError = validateLinkedRecordList(
+      schema,
+      fieldDef,
+      value as FieldValue,
+      mutations,
+    );
+    if (linkedListError) {
+      errors.push({ field: fieldKey, message: linkedListError });
+      continue;
+    }
     if (mutations) {
       errors.push(
         ...validateMutations(
@@ -529,7 +596,18 @@ const validateChangesetInput = <N extends NamespaceEditable>(
         field: fieldKey,
         message: validationResult.error.message ?? "validation failed",
       });
-    }
+    } else
+      errors.push(
+        ...toValidationErrors(
+          fieldKey,
+          validateAttributes(
+            namespace,
+            effectiveFieldDef,
+            value as FieldValue,
+            schema,
+          ),
+        ),
+      );
   }
 
   if (isEntityUpdate(input)) return errors;
@@ -577,6 +655,9 @@ const validateUniquenessConstraints = async <N extends NamespaceEditable>(
     if (value == null) continue;
     const fieldDef = schema.fields[fieldKey as FieldKey];
     if (!fieldDef || !fieldDef.unique) continue;
+    const isAttributePatch =
+      collectMutations(value as FieldValue, fieldDef) !== null;
+    if (isAttributePatch) continue;
     if (fieldDef.allowMultiple) {
       errors.push({
         field: fieldKey,
@@ -593,7 +674,7 @@ const validateUniquenessConstraints = async <N extends NamespaceEditable>(
           and(
             fieldKey === "key"
               ? eq(table.key, value as RecordKey | ConfigKey)
-              : sql`json_extract(fields, '$.${sql.raw(fieldKey)}') = ${value}`,
+              : sql`${getFieldSql(table, fieldKey, fieldDef)} = ${stripAttributes(value as FieldValue)}`,
             currentEntityUid ? ne(table.uid, currentEntityUid) : undefined,
           ),
         )
@@ -622,10 +703,19 @@ const validationError = <R>(
 
 type RefToUidMap = Map<string, EntityUid>;
 
-const toSeqChange = (value: FieldValue): FieldChangeset[FieldKey] => {
-  if (isListMutationArray(value)) return ["seq", value];
-  if (isListMutation(value)) return ["seq", [value]];
-  return value;
+const mutationsToChange = (
+  schema: EntitySchema,
+  fieldDef: FieldDef,
+  current: FieldValue | undefined,
+  mutations: ListMutation[],
+): Result<ValueChange | null> => {
+  const [first] = mutations;
+  if (!fieldDef.allowMultiple && first && isPatchMutation(first))
+    return patchMutationToChange(current, first);
+  // The inverse expansion moves these edits to the linked records.
+  return isStoredOnLinkedRecords(schema, fieldDef)
+    ? ok(["seq", mutations])
+    : resolveValueChange(current, ["seq", mutations]);
 };
 
 const fetchOptionalFieldValue = async <N extends NamespaceEditable>(
@@ -646,29 +736,21 @@ const fetchOptionalFieldValue = async <N extends NamespaceEditable>(
   return ok(existingResult.data[fieldKey] as EntityChangesetRef<N> | undefined);
 };
 
+type RelationKeys = {
+  mustExist: EntityRef[];
+  mayBeMissing: EntityRef[];
+};
+
 const collectRelationKeys = <N extends NamespaceEditable>(
   normalizedInputs: EntityChangesetInput<N>[],
   schema: NamespaceSchema<N>,
-): EntityRef[] => {
-  const refs: EntityRef[] = [];
+): RelationKeys => {
+  const keys: RelationKeys = { mustExist: [], mayBeMissing: [] };
 
-  const addIfKey = (ref: string): void => {
-    if (!isValidUid(ref)) refs.push(ref as EntityRef);
-  };
-
-  const collectFromValue = (value: FieldValue): void => {
-    if (typeof value === "string") {
-      addIfKey(value);
-    } else if (isTuple(value)) {
-      addIfKey(value[0]);
-    } else if (Array.isArray(value)) {
-      for (const item of value) {
-        if (typeof item === "string") {
-          addIfKey(item);
-        } else if (isTuple(item)) {
-          addIfKey(item[0]);
-        }
-      }
+  const addKeys = (value: FieldValue, target: EntityRef[]): void => {
+    for (const item of toRelationArray(value)) {
+      const ref = getRelationRef(item);
+      if (ref !== undefined && !isValidUid(ref)) target.push(ref as EntityRef);
     }
   };
 
@@ -679,18 +761,20 @@ const collectRelationKeys = <N extends NamespaceEditable>(
       if (fieldDef?.dataType !== "relation") continue;
 
       const fieldValue = value as FieldValue;
-      const fieldMutations = collectMutationsFromValue(fieldValue);
+      const fieldMutations = collectMutations(fieldValue, fieldDef);
       if (fieldMutations) {
-        for (const mutation of fieldMutations) {
-          if (mutation[0] !== "patch") collectFromValue(mutation[1]);
-        }
+        for (const mutation of fieldMutations)
+          addKeys(
+            mutation[1],
+            isPatchMutation(mutation) ? keys.mayBeMissing : keys.mustExist,
+          );
       } else {
-        collectFromValue(fieldValue);
+        addKeys(fieldValue, keys.mustExist);
       }
     }
   }
 
-  return refs;
+  return keys;
 };
 
 const collectIntraBatchKeyToUid = <N extends NamespaceEditable>(
@@ -719,17 +803,28 @@ const buildRefToUidMap = async <N extends NamespaceEditable>(
 ): ResultAsync<RefToUidMap> => {
   const intraBatchMap = collectIntraBatchKeyToUid(normalizedInputs);
 
-  const allRefs = collectRelationKeys(normalizedInputs, schema);
-  const refsToResolve = allRefs.filter(
+  const { mustExist, mayBeMissing } = collectRelationKeys(
+    normalizedInputs,
+    schema,
+  );
+  const refToUid: RefToUidMap = new Map(intraBatchMap);
+
+  const patchedResult = await resolveExistingEntities(
+    tx,
+    "record",
+    mayBeMissing,
+  );
+  if (isErr(patchedResult)) return patchedResult;
+  for (const [ref, { uid }] of patchedResult.data) refToUid.set(ref, uid);
+
+  const refsToResolve = mustExist.filter(
     (ref) => !intraBatchMap.has(String(ref)),
   );
-
-  if (refsToResolve.length === 0) return ok(intraBatchMap);
+  if (refsToResolve.length === 0) return ok(refToUid);
 
   const resolvedResult = await resolveEntityRefs(tx, "record", refsToResolve);
   if (isErr(resolvedResult)) return resolvedResult;
 
-  const refToUid: RefToUidMap = new Map(intraBatchMap);
   for (let i = 0; i < refsToResolve.length; i++) {
     const originalRef = String(refsToResolve[i]);
     const resolvedUid = resolvedResult.data[i];
@@ -748,39 +843,16 @@ const resolveRelationRef = (
   if (typeof value === "string") {
     return refToUid.get(value) ?? value;
   }
-  if (isTuple(value)) {
-    const resolvedRef = refToUid.get(value[0]) ?? value[0];
-    return [resolvedRef, value[1] as Fieldset];
-  }
+  if (isRelationTuple(value))
+    return [refToUid.get(value[0]) ?? value[0], value[1]];
   return value;
 };
 
-const resolveRelationFieldValue = (
-  fieldDef: FieldDef | undefined,
-  value: FieldValue,
-  refToUid: RefToUidMap,
-): FieldValue => {
-  if (fieldDef?.dataType !== "relation") return value;
-
-  if (Array.isArray(value)) {
-    return value.map((item) => resolveRelationRef(item, refToUid));
-  }
-  return resolveRelationRef(value, refToUid);
-};
-
 const resolveRelationMutation = (
-  fieldDef: FieldDef | undefined,
   mutation: ListMutation,
   refToUid: RefToUidMap,
-): ListMutation => {
-  if (mutation[0] === "patch") return mutation;
-  const resolvedValue = resolveRelationFieldValue(
-    fieldDef,
-    mutation[1],
-    refToUid,
-  );
-  return [mutation[0], resolvedValue, mutation[2]] as ListMutation;
-};
+): ListMutation =>
+  mutation.with(1, resolveRelationRef(mutation[1], refToUid)) as ListMutation;
 
 const resolveRelations = <N extends NamespaceEditable>(
   input: EntityChangesetInput<N>,
@@ -798,23 +870,21 @@ const resolveRelations = <N extends NamespaceEditable>(
     if (fieldDef?.dataType !== "relation") continue;
 
     const fieldValue = value as FieldValue;
+    const mutations = collectMutations(fieldValue, fieldDef)?.map((mutation) =>
+      resolveRelationMutation(mutation, refToUid),
+    );
 
-    if (isListMutationArray(fieldValue)) {
-      resolvedFields[fieldKey] = (fieldValue as ListMutation[]).map(
-        (mutation) => resolveRelationMutation(fieldDef, mutation, refToUid),
+    if (mutations) {
+      const [first] = mutations;
+      resolvedFields[fieldKey] = (
+        fieldDef.allowMultiple ? mutations : first
       ) as FieldValue;
-    } else if (isListMutation(fieldValue)) {
-      resolvedFields[fieldKey] = resolveRelationMutation(
-        fieldDef,
-        fieldValue as ListMutation,
-        refToUid,
-      ) as FieldValue;
-    } else {
-      resolvedFields[fieldKey] = resolveRelationFieldValue(
-        fieldDef,
-        fieldValue,
-        refToUid,
+    } else if (Array.isArray(fieldValue) && !isRelationTuple(fieldValue)) {
+      resolvedFields[fieldKey] = (fieldValue as FieldValue[]).map((item) =>
+        resolveRelationRef(item, refToUid),
       );
+    } else {
+      resolvedFields[fieldKey] = resolveRelationRef(fieldValue, refToUid);
     }
   }
 
@@ -841,7 +911,8 @@ const extractMutations = (
 
 const toRelationArray = (value: FieldValue | undefined): FieldValue[] => {
   if (value == null) return [];
-  if (Array.isArray(value)) return value as FieldValue[];
+  if (Array.isArray(value) && !isRelationTuple(value))
+    return value as FieldValue[];
   return [value];
 };
 
@@ -857,56 +928,56 @@ const deltasFromMutations = (mutations: ListMutation[]): RelationDeltas => {
   return { adds, removes };
 };
 
-/**
- * Normalize any relation-field change into per-item add/remove deltas.
- * Handles explicit seq/mutation-array changes, `set`/`clear` changes, and raw
- * array/value literals (the form `buildChangeset` emits for creates). For set
- * changes on existing entities without an embedded previous value, fetches the
- * stored value so we can diff against it.
- */
-const deriveRelationDeltas = async <N extends NamespaceEditable>(
+const countLinks = (value: FieldValue | undefined): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const item of toRelationArray(value)) {
+    const ref = getRelationRef(item);
+    if (ref !== undefined) counts.set(ref, (counts.get(ref) ?? 0) + 1);
+  }
+  return counts;
+};
+
+// Each occurrence needs an inverse link. Ignore changes to order and attributes,
+// which belong only to the side being edited.
+const changedLinkCounts = async <N extends NamespaceEditable>(
   tx: DbTransaction,
   namespace: N,
   parentRef: EntityChangesetRef<N>,
   fieldKey: FieldKey,
   change: FieldChangeset[FieldKey],
   newEntityRefs: Set<string>,
-): ResultAsync<RelationDeltas> => {
-  const explicit = extractMutations(change);
-  if (explicit) return ok(deltasFromMutations(explicit));
-
+): ResultAsync<Map<string, number>> => {
   const normalized = normalizeValueChange(change);
-  let newArray: FieldValue[] = [];
-  let oldArray: FieldValue[] = [];
+  const mutations = extractMutations(change);
+  if (mutations?.every(isPatchMutation)) return ok(new Map());
 
-  if (isSetChange(normalized)) {
-    newArray = toRelationArray(normalized[1]);
-    if (normalized.length > 2) {
-      oldArray = toRelationArray(normalized[2]);
-    } else if (!newEntityRefs.has(String(parentRef))) {
-      const currentResult = await fetchOptionalFieldValue(
-        tx,
-        namespace,
-        parentRef,
-        fieldKey,
-        newEntityRefs,
-      );
-      if (isErr(currentResult)) return currentResult;
-      oldArray = toRelationArray(currentResult.data as FieldValue | undefined);
-    }
-  } else if (isClearChange(normalized)) {
-    oldArray = toRelationArray(normalized[1]);
+  let previous: FieldValue | undefined;
+  if (isClearChange(normalized)) previous = normalized[1];
+  else if (isSetChange(normalized) && normalized.length > 2)
+    previous = normalized[2];
+  else {
+    const stored = await fetchOptionalFieldValue(
+      tx,
+      namespace,
+      parentRef,
+      fieldKey,
+      newEntityRefs,
+    );
+    if (isErr(stored)) return stored;
+    previous = stored.data;
   }
 
-  const matches = (a: FieldValue, b: FieldValue): boolean => {
-    const aRef = getRelationRef(a);
-    const bRef = getRelationRef(b);
-    if (aRef !== undefined && bRef !== undefined) return aRef === bRef;
-    return isEqual(a, b);
-  };
-  const adds = newArray.filter((v) => !oldArray.some((o) => matches(o, v)));
-  const removes = oldArray.filter((v) => !newArray.some((n) => matches(n, v)));
-  return ok({ adds, removes });
+  const next = mutations
+    ? applyChange(previous ?? null, ["seq", mutations])
+    : isSetChange(normalized)
+      ? normalized[1]
+      : null;
+  const counts = countLinks(next);
+  for (const [ref, before] of countLinks(previous)) {
+    if (!counts.has(ref)) counts.set(ref, 0);
+    else if (counts.get(ref) === before) counts.delete(ref);
+  }
+  return ok(counts);
 };
 
 /**
@@ -919,6 +990,7 @@ const deriveOneToManyDeltas = async <N extends NamespaceEditable>(
   namespace: N,
   parentRef: EntityChangesetRef<N>,
   directFieldKey: FieldKey,
+  directFieldDef: FieldDef | undefined,
   change: FieldChangeset[FieldKey],
   newEntityRefs: Set<string>,
 ): ResultAsync<RelationDeltas> => {
@@ -938,7 +1010,7 @@ const deriveOneToManyDeltas = async <N extends NamespaceEditable>(
         .select({ uid: table.uid })
         .from(table)
         .where(
-          sql`json_extract(${table.fields}, ${"$." + directFieldKey}) = ${parentRef}`,
+          sql`${getFieldSql(table, directFieldKey, directFieldDef)} = ${parentRef}`,
         )
         .then((rows) => rows),
     );
@@ -965,9 +1037,25 @@ const deriveOneToManyDeltas = async <N extends NamespaceEditable>(
   return ok({ adds, removes });
 };
 
+/**
+ * A link in the batch can have attributes or point to another record. A derived
+ * link has neither, so it must not replace the one in the batch.
+ */
+const getLinkSetInBatch = <N extends NamespaceEditable>(
+  changesets: EntitiesChangeset<N>,
+  ref: EntityChangesetRef<N>,
+  fieldKey: FieldKey,
+): string | null | undefined => {
+  const value = changesets[ref]?.[fieldKey];
+  if (value === undefined) return undefined;
+  const change = normalizeValueChange(value);
+  return isSetChange(change) ? (getRelationRef(change[1]) ?? null) : undefined;
+};
+
 const expandOneToManyInverse = async <N extends NamespaceEditable>(
   tx: DbTransaction,
   namespace: N,
+  changesets: EntitiesChangeset<N>,
   parentRef: EntityChangesetRef<N>,
   directFieldKey: FieldKey,
   deltas: RelationDeltas,
@@ -976,6 +1064,8 @@ const expandOneToManyInverse = async <N extends NamespaceEditable>(
 ): ResultAsync<void> => {
   for (const added of deltas.adds) {
     const childRef = (getRelationRef(added) ?? added) as EntityChangesetRef<N>;
+    if (getLinkSetInBatch(changesets, childRef, directFieldKey) === parentRef)
+      continue;
     const currentValueResult = await fetchOptionalFieldValue(
       tx,
       namespace,
@@ -986,7 +1076,7 @@ const expandOneToManyInverse = async <N extends NamespaceEditable>(
     if (isErr(currentValueResult)) return currentValueResult;
     const current = currentValueResult.data;
     // Idempotent: skip when child already points at this parent.
-    if (current != null && isEqual(current, parentRef)) continue;
+    if (getRelationRef(current) === parentRef) continue;
 
     const childChange: ValueChangeSet =
       current != null ? ["set", parentRef, current] : ["set", parentRef];
@@ -1010,8 +1100,12 @@ const expandOneToManyInverse = async <N extends NamespaceEditable>(
     const current = currentValueResult.data;
     // Tolerance: if the child's declaring side isn't pointing at this parent,
     // there's nothing to clear. Skip to avoid an assertion at apply time.
-    if (current == null || !isEqual(current, parentRef)) continue;
-    mergeFieldInto(result, childRef, directFieldKey, ["set", null, parentRef]);
+    if (getRelationRef(current) !== parentRef) continue;
+    const linkInBatch = getLinkSetInBatch(changesets, childRef, directFieldKey);
+    const isMovedInBatch =
+      linkInBatch !== undefined && linkInBatch !== parentRef;
+    if (isMovedInBatch) continue;
+    mergeFieldInto(result, childRef, directFieldKey, ["set", null, current!]);
   }
   return okVoid;
 };
@@ -1019,6 +1113,7 @@ const expandOneToManyInverse = async <N extends NamespaceEditable>(
 const expandOneToOneInverse = async <N extends NamespaceEditable>(
   tx: DbTransaction,
   namespace: N,
+  changesets: EntitiesChangeset<N>,
   parentRef: EntityChangesetRef<N>,
   fieldKey: FieldKey,
   inverseFieldKey: FieldKey,
@@ -1029,11 +1124,12 @@ const expandOneToOneInverse = async <N extends NamespaceEditable>(
   const normalized = normalizeValueChange(change);
   if (!isSetChange(normalized)) return okVoid;
 
-  const newTargetRef = normalized[1] as EntityChangesetRef<N> | null;
-  const oldTargetRef = (normalized.length > 2 ? normalized[2] : undefined) as
+  const newTargetRef = getRelationRef(normalized[1]) as
     EntityChangesetRef<N> | undefined;
+  const oldTargetRef = (
+    normalized.length > 2 ? getRelationRef(normalized[2]) : undefined
+  ) as EntityChangesetRef<N> | undefined;
 
-  // If we're setting a new target, update its inverse field to point back
   if (newTargetRef != null) {
     const currentInverseValueResult = await fetchOptionalFieldValue(
       tx,
@@ -1045,28 +1141,38 @@ const expandOneToOneInverse = async <N extends NamespaceEditable>(
     if (isErr(currentInverseValueResult)) return currentInverseValueResult;
 
     const currentInverseValue = currentInverseValueResult.data;
+    const currentInverseRef = getRelationRef(currentInverseValue) as
+      EntityChangesetRef<N> | undefined;
     const targetChange: ValueChangeSet =
       currentInverseValue != null
         ? ["set", parentRef, currentInverseValue]
         : ["set", parentRef];
 
-    mergeFieldInto(result, newTargetRef, inverseFieldKey, targetChange);
+    // An equal link can have attributes, which the change would remove.
+    if (
+      currentInverseRef !== parentRef &&
+      getLinkSetInBatch(changesets, newTargetRef, inverseFieldKey) !== parentRef
+    )
+      mergeFieldInto(result, newTargetRef, inverseFieldKey, targetChange);
 
     // The target's inverse was pointing to a different entity — clear that
     // entity's declaring field so it doesn't dangle.
-    if (currentInverseValue != null && currentInverseValue !== parentRef) {
+    if (currentInverseRef !== undefined && currentInverseRef !== parentRef) {
       const displacedFieldValueResult = await fetchOptionalFieldValue(
         tx,
         namespace,
-        currentInverseValue,
+        currentInverseRef,
         fieldKey,
         newEntityRefs,
         newTargetRef,
       );
       if (isErr(displacedFieldValueResult)) return displacedFieldValueResult;
 
-      if (displacedFieldValueResult.data != null) {
-        mergeFieldInto(result, currentInverseValue, fieldKey, [
+      const isSetInBatch =
+        getLinkSetInBatch(changesets, currentInverseRef, fieldKey) !==
+        undefined;
+      if (displacedFieldValueResult.data != null && !isSetInBatch) {
+        mergeFieldInto(result, currentInverseRef, fieldKey, [
           "set",
           null,
           displacedFieldValueResult.data,
@@ -1087,11 +1193,15 @@ const expandOneToOneInverse = async <N extends NamespaceEditable>(
     );
     if (isErr(oldTargetInverseValueResult)) return oldTargetInverseValueResult;
 
-    if (oldTargetInverseValueResult.data === parentRef) {
+    const oldTargetInverseValue = oldTargetInverseValueResult.data;
+    const isSetInBatch =
+      getLinkSetInBatch(changesets, oldTargetRef, inverseFieldKey) !==
+      undefined;
+    if (getRelationRef(oldTargetInverseValue) === parentRef && !isSetInBatch) {
       mergeFieldInto(result, oldTargetRef, inverseFieldKey, [
         "set",
         null,
-        oldTargetInverseValueResult.data,
+        oldTargetInverseValue!,
       ]);
     }
   }
@@ -1104,52 +1214,51 @@ const expandManyToManyInverse = async <N extends NamespaceEditable>(
   namespace: N,
   parentRef: EntityChangesetRef<N>,
   inverseFieldKey: FieldKey,
-  deltas: RelationDeltas,
+  counts: Map<string, number>,
   result: EntitiesChangeset<N>,
   newEntityRefs: Set<string>,
 ): ResultAsync<void> => {
-  const emit = async (
-    item: FieldValue,
-    kind: "insert" | "remove",
-  ): ResultAsync<void> => {
-    const targetRef = (getRelationRef(item) ?? item) as EntityChangesetRef<N>;
-    const currentValueResult = await fetchOptionalFieldValue(
+  for (const [ref, count] of counts) {
+    const targetRef = ref as EntityChangesetRef<N>;
+    const stored = await fetchOptionalFieldValue(
       tx,
       namespace,
       targetRef,
       inverseFieldKey,
       newEntityRefs,
     );
-    if (isErr(currentValueResult)) return currentValueResult;
-    const current = toRelationArray(
-      currentValueResult.data as FieldValue | undefined,
-    );
-    const contains = current.some(
-      (v) => (getRelationRef(v) ?? v) === parentRef,
-    );
-    // Idempotent + tolerant: skip no-op cascades so pre-existing broken state
-    // doesn't trip assertions, and double-writes don't duplicate.
-    if (kind === "insert" && contains) return okVoid;
-    if (kind === "remove" && !contains) return okVoid;
+    if (isErr(stored)) return stored;
 
-    const existingSeq = (result[targetRef] ?? {})[inverseFieldKey];
-    const existingMutations = existingSeq
-      ? (extractMutations(existingSeq) ?? [])
-      : [];
-    mergeFieldInto(result, targetRef, inverseFieldKey, [
-      "seq",
-      [...existingMutations, [kind, parentRef]],
-    ]);
-    return okVoid;
-  };
+    const existing = result[targetRef]?.[inverseFieldKey];
+    const mutations = existing ? (extractMutations(existing) ?? []) : [];
+    const list = toRelationArray(
+      mutations.length
+        ? applyChange(stored.data ?? null, ["seq", mutations])
+        : stored.data,
+    );
+    const positions = list.flatMap((link, index) =>
+      getRelationRef(link) === parentRef ? [index] : [],
+    );
+    if (positions.length === count) continue;
 
-  for (const added of deltas.adds) {
-    const r = await emit(added, "insert");
-    if (isErr(r)) return r;
-  }
-  for (const removed of deltas.removes) {
-    const r = await emit(removed, "remove");
-    if (isErr(r)) return r;
+    // Clearing every occurrence is unambiguous, even if the two sides
+    // previously disagreed about how many links existed.
+    if (
+      count > 0 &&
+      count < positions.length &&
+      positions.some((index) => !isEqual(list[index], list[positions[0]!]))
+    )
+      return fail(
+        "invalid-field-edit",
+        `Cannot remove the link: "${inverseFieldKey}" of the record ${targetRef} holds it several times with different attributes. Remove it there`,
+      );
+
+    const edits: ListMutation[] = [...mutations];
+    for (const index of positions.slice(count).reverse())
+      edits.push(["remove", list[index]!, index]);
+    for (let i = positions.length; i < count; i++)
+      edits.push(["insert", parentRef]);
+    mergeFieldInto(result, targetRef, inverseFieldKey, ["seq", edits]);
   }
   return okVoid;
 };
@@ -1192,6 +1301,7 @@ const expandInverseRelations = async <N extends NamespaceEditable>(
           namespace,
           parentRef,
           inverseFieldKey,
+          inverseFieldDef,
           change,
           newEntityRefs,
         );
@@ -1199,6 +1309,7 @@ const expandInverseRelations = async <N extends NamespaceEditable>(
         const expandResult = await expandOneToManyInverse(
           tx,
           namespace,
+          changesets,
           parentRef,
           inverseFieldKey,
           deltasResult.data,
@@ -1212,6 +1323,7 @@ const expandInverseRelations = async <N extends NamespaceEditable>(
         const expandResult = await expandOneToOneInverse(
           tx,
           namespace,
+          changesets,
           parentRef,
           fieldKey,
           inverseFieldKey,
@@ -1223,7 +1335,7 @@ const expandInverseRelations = async <N extends NamespaceEditable>(
       } else if (sourceIsMultiple && targetIsMultiple) {
         // M:M — keep declaring side, emit per-target insert/remove on inverse.
         filteredChangeset[fieldKey] = change;
-        const deltasResult = await deriveRelationDeltas(
+        const countsResult = await changedLinkCounts(
           tx,
           namespace,
           parentRef,
@@ -1231,13 +1343,13 @@ const expandInverseRelations = async <N extends NamespaceEditable>(
           change,
           newEntityRefs,
         );
-        if (isErr(deltasResult)) return deltasResult;
+        if (isErr(countsResult)) return countsResult;
         const expandResult = await expandManyToManyInverse(
           tx,
           namespace,
           parentRef,
           inverseFieldKey,
-          deltasResult.data,
+          countsResult.data,
           result,
           newEntityRefs,
         );
@@ -1345,25 +1457,26 @@ const expandDeleteCleanup = async <N extends NamespaceEditable>(
           if (counterpartHandled?.has(row.uid as string)) continue;
         }
 
-        const matchingItems = Array.isArray(value)
-          ? (value as FieldValue[]).filter(
-              (item) =>
-                item === deletedUid ||
-                (Array.isArray(item) && item[0] === deletedUid),
-            )
-          : [];
-        if (matchingItems.length > 0) {
-          const removeMutations: ListMutation[] = matchingItems.map(
-            (item) => ["remove", item] as ListMutation,
-          );
+        const isSingleLink = getRelationRef(value) === deletedUid;
+        const removalsLastToFirst: ListMutation[] =
+          Array.isArray(value) && !isSingleLink
+            ? (value as FieldValue[])
+                .flatMap((item, index): ListMutation[] =>
+                  getRelationRef(item) === deletedUid
+                    ? [["remove", item, index]]
+                    : [],
+                )
+                .reverse()
+            : [];
+        if (removalsLastToFirst.length > 0) {
           mergeFieldInto(changesets, entityRef, fieldKey as FieldKey, [
             "seq",
-            removeMutations,
+            removalsLastToFirst,
           ]);
-        } else if (value === deletedUid) {
+        } else if (isSingleLink) {
           mergeFieldInto(changesets, entityRef, fieldKey as FieldKey, [
             "clear",
-            deletedUid,
+            value,
           ]);
         }
       }
@@ -1406,7 +1519,7 @@ const buildChangeset = async <N extends NamespaceEditable>(
           changeset[key] = [
             "seq",
             (value as FieldValue[]).map(
-              (item) => ["remove", item] as ListMutation,
+              (item) => ["remove", item, 0] as ListMutation,
             ),
           ];
         } else {
@@ -1464,13 +1577,7 @@ const buildChangeset = async <N extends NamespaceEditable>(
     if (validationErrors.length > 0) return err(validationErrors);
 
     const mergedValues = { ...currentValues, ...input } as Fieldset;
-    const mandatoryErrors = validateConditionalMandatoryFields(
-      schema,
-      typeKey,
-      mergedValues,
-      keys,
-    );
-    if (mandatoryErrors.length > 0) return err(mandatoryErrors);
+    const editErrors: ValidationError[] = [];
 
     for (const key of keys) {
       const currentValue = currentValues[key];
@@ -1480,12 +1587,26 @@ const buildChangeset = async <N extends NamespaceEditable>(
         changeset[key] = ["diff", inputValue[1]];
         continue;
       }
-      const sequenceChange = toSeqChange(inputValue);
-      if (sequenceChange !== inputValue) {
-        changeset[key] = sequenceChange;
+      const fieldDef = schema.fields[key];
+      const mutations = collectMutations(inputValue, fieldDef);
+      if (fieldDef && mutations) {
+        const change = mutationsToChange(
+          schema,
+          fieldDef,
+          currentValue,
+          mutations,
+        );
+        if (isErr(change)) {
+          editErrors.push({ field: key, message: change.error.message ?? "" });
+          continue;
+        }
+        if (change.data) changeset[key] = change.data;
+        if (!isStoredOnLinkedRecords(schema, fieldDef))
+          mergedValues[key] = change.data
+            ? applyChange(currentValue ?? null, change.data)
+            : currentValue;
         continue;
       }
-      const fieldDef = schema.fields[key];
       if (
         fieldDef &&
         typeof currentValue === "string" &&
@@ -1504,6 +1625,16 @@ const buildChangeset = async <N extends NamespaceEditable>(
           ? ["set", inputValue]
           : ["set", inputValue, currentValue];
     }
+    if (editErrors.length > 0) return err(editErrors);
+
+    const mandatoryErrors = validateConditionalMandatoryFields(
+      schema,
+      typeKey,
+      mergedValues,
+      keys,
+    );
+    if (mandatoryErrors.length > 0) return err(mandatoryErrors);
+
     changesetRef = (
       namespace === "record"
         ? currentValues.uid
@@ -1572,9 +1703,16 @@ const buildChangeset = async <N extends NamespaceEditable>(
       uid: (input["uid"] ?? createUid()) as EntityUid,
     };
     for (const [key, value] of objEntries(entityData as Fieldset)) {
-      const isChangeInput =
-        isDiffInput(value) || collectMutationsFromValue(value) !== null;
-      changeset[key] = isChangeInput
+      const fieldDef = schema.fields[key];
+      const mutations = collectMutations(value, fieldDef);
+      if (fieldDef && mutations) {
+        const change = mutationsToChange(schema, fieldDef, null, mutations);
+        if (isErr(change))
+          return validationError(change.error.message ?? "", key);
+        if (change.data) changeset[key] = change.data;
+        continue;
+      }
+      changeset[key] = isDiffInput(value)
         ? value
         : compactValueChange(["set", value]);
     }

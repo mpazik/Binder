@@ -1,5 +1,6 @@
 import type { JsonValue, Result } from "@binder/utils";
 import { fail, ok, parseJson } from "@binder/utils";
+import { stripFieldAttributes } from "./attributed-value.ts";
 import type { EntityUid } from "./entity.ts";
 import type { FieldDef } from "./schema.ts";
 import {
@@ -136,10 +137,11 @@ export const parseFieldValue = (
 };
 
 export const serializeFieldValue = (
-  value: FieldValue | undefined,
+  storedValue: FieldValue | undefined,
   fieldDef: FieldDef,
 ): string => {
-  if (value === null || value === undefined) return "";
+  if (storedValue === null || storedValue === undefined) return "";
+  const value = stripFieldAttributes(fieldDef, storedValue);
 
   if (Array.isArray(value) && fieldDef.allowMultiple) {
     if (value.length === 0) return "";

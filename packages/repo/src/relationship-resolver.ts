@@ -5,6 +5,7 @@ import {
   type Fieldset,
   type FieldValue,
   type Filters,
+  getRelationRef,
   type Includes,
   isIncludesQuery,
   isObjectIncludes,
@@ -26,7 +27,8 @@ const getEntityFieldValue = (
   fieldName: FieldKey,
 ): string | string[] | undefined => {
   const value = entity[fieldName];
-  if (typeof value === "string") return value;
+  const ref = getRelationRef(value);
+  if (ref !== undefined) return ref;
   if (Array.isArray(value)) return value as string[];
   if (typeof value === "object" && value !== null && "uid" in value)
     return value.uid as string;
@@ -97,7 +99,8 @@ const mergeInverseRelation = (
     const inverseMatching = relatedEntities.filter((related) => {
       const inverseValue = getEntityFieldValue(related, inverseFieldName);
       if (!inverseValue) return false;
-      if (Array.isArray(inverseValue)) return inverseValue.includes(entityUid);
+      if (Array.isArray(inverseValue))
+        return inverseValue.some((it) => extractRelationId(it) === entityUid);
       return inverseValue === entityUid;
     });
 

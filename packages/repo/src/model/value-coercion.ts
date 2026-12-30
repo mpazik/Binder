@@ -1,4 +1,9 @@
-import { includes } from "@binder/utils";
+import { includes, isObjTuple, objTupleToTuple } from "@binder/utils";
+import {
+  canHaveAttributes,
+  isAttributedValue,
+  withAttributes,
+} from "./attributed-value.ts";
 import { configDataTypes } from "./config-schema.ts";
 import type { FieldDataTypeDefs, ValueKind } from "./data-type.ts";
 import type { FieldValue } from "./field.ts";
@@ -58,13 +63,52 @@ const coerceScalar = (dataType: string, value: FieldValue): FieldValue => {
   return value;
 };
 
+type CoercedFieldDef = Pick<
+  FieldDef,
+  "dataType" | "allowMultiple" | "attributes"
+>;
+
+const coerceItem = (
+  fieldDef: CoercedFieldDef,
+  item: FieldValue,
+  schema?: FieldDefs,
+): FieldValue => {
+  const { dataType } = fieldDef;
+  if (!canHaveAttributes(fieldDef)) return coerceScalar(dataType, item);
+  // `{ rating: { note: "x" } }` is a shorter way to write the pair. An object
+  // field stores such a value literally, and a relation may hold a nested record.
+  const kind = getValueKind(dataType);
+  const isMapForm =
+    kind !== undefined && kind !== "reference" && isObjTuple(item);
+  const value = (isMapForm ? objTupleToTuple(item) : item) as FieldValue;
+  if (!isAttributedValue(value)) return coerceScalar(dataType, value);
+  const [underlying, attributes] = value;
+  return withAttributes(
+    coerceScalar(dataType, underlying),
+    schema ? coerceFieldset(attributes, schema) : attributes,
+  );
+};
+
+/**
+ * Pass the schema to also read the attributes of the value as the types of
+ * their fields.
+ */
 export const coerceFieldValue = (
-  fieldDef: Pick<FieldDef, "dataType">,
+  fieldDef: CoercedFieldDef,
   value: FieldValue,
-): FieldValue =>
-  Array.isArray(value)
-    ? value.map((item) => coerceScalar(fieldDef.dataType, item as FieldValue))
-    : coerceScalar(fieldDef.dataType, value);
+  schema?: FieldDefs,
+): FieldValue => {
+  const isSingleWithAttributes =
+    !fieldDef.allowMultiple &&
+    canHaveAttributes(fieldDef) &&
+    isAttributedValue(value);
+  if (Array.isArray(value) && !isSingleWithAttributes)
+    return value.map((item) =>
+      coerceItem(fieldDef, item as FieldValue, schema),
+    );
+  const item = coerceItem(fieldDef, value, schema);
+  return fieldDef.allowMultiple && isAttributedValue(item) ? [item] : item;
+};
 
 export const coerceFieldAttrs = <
   T extends { default?: FieldValue; value?: FieldValue },
@@ -88,7 +132,7 @@ export const coerceFieldset = <T extends Record<string, FieldValue>>(
   const result: Record<string, FieldValue> = { ...fieldset };
   for (const [key, value] of Object.entries(fieldset)) {
     const fieldDef = schema.fields[key];
-    if (fieldDef) result[key] = coerceFieldValue(fieldDef, value);
+    if (fieldDef) result[key] = coerceFieldValue(fieldDef, value, schema);
   }
   return result as T;
 };
