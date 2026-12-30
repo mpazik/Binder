@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { groupBy, isErr } from "@binder/utils";
 import {
   type EntityRef,
@@ -17,6 +17,12 @@ export const toMatch = (record: Fieldset): RelationMatch => ({
   type: typeof record.type === "string" ? record.type : undefined,
 });
 
+export type WorkspaceVersion = string | number | undefined;
+
+/** Linked records are read again when it changes. */
+export const WorkspaceVersionContext =
+  createContext<WorkspaceVersion>(undefined);
+
 export const useLinkedRecords = (
   refs: readonly string[],
   search: RecordSearch | undefined,
@@ -26,9 +32,15 @@ export const useLinkedRecords = (
   );
   const requested = useRef(new Set<string>());
   const latestSearch = useLatest(search);
+  const version = useContext(WorkspaceVersionContext);
+  const requestedVersion = useRef(version);
 
   const refsKey = JSON.stringify(refs);
   useEffect(() => {
+    if (requestedVersion.current !== version) {
+      requestedVersion.current = version;
+      requested.current.clear();
+    }
     const missing = (JSON.parse(refsKey) as string[]).filter(
       (ref) => !requested.current.has(ref),
     );
@@ -44,13 +56,16 @@ export const useLinkedRecords = (
           pagination: { limit: value.length },
         })
         .then((result) => {
-          if (isErr(result)) return;
+          if (isErr(result) || requestedVersion.current !== version) return;
           const found = result.data.items.map(
             (record) => [String(record[refType]), record] as const,
           );
-          setRecords((current) => new Map([...current, ...found]));
+          setRecords((current) => {
+            const others = [...current].filter(([ref]) => !value.includes(ref));
+            return new Map([...others, ...found]);
+          });
         });
-  }, [refsKey, latestSearch]);
+  }, [refsKey, latestSearch, version]);
 
   return records;
 };

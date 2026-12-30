@@ -55,6 +55,7 @@ To add your own title, message and actions, call `useTransactionEditor` and show
 
 ## Show or edit a part
 
+- **A saved transaction:** `TransactionDisplay` shows what it changed.
 - **One record:** `FieldsetDisplay` shows it as text, and `FieldsetEditor` as a form.
 - **One field:** `FieldDisplay` shows the value, and `Field` edits it with a label and errors. Use `FieldEditor` for the input only.
 - **Linked records:** `RelationDisplay` shows them as links.
@@ -73,6 +74,8 @@ To adapt the default look, set the variables of `@binder.do/react/styles.css` on
 ```
 
 To replace an input, pass your component in `editors` by data type, or in `fieldEditors` by field key. Hooks such as `useChoiceEditor` have the behavior of the built-in inputs.
+
+To replace how a value is shown, for example to format Markdown, pass your component in `displays` by data type.
 
 ## Develop
 

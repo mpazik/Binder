@@ -1,5 +1,6 @@
 import { fail, ok } from "@binder/utils";
 import {
+  computeTextDiff,
   createSchema,
   type EntityId,
   type EntityKey,
@@ -9,6 +10,7 @@ import {
   GENESIS_VERSION,
   type RecordFieldDef,
   type RecordSchema,
+  type Transaction,
   type TypeDef,
 } from "@binder/repo/model";
 import type {
@@ -122,6 +124,8 @@ export const mockLinkedSearch = createSearch([...mockRecords, ...projectTasks]);
 
 const stored = [...mockRecords, mockTask, mockOldTask];
 
+export const mockStoredSearch = createSearch(stored);
+
 export const mockDataSource: DataSource = {
   getRecordSchema: async () => ok(mockSchema),
   fetchEntity: async (ref) => {
@@ -143,6 +147,99 @@ export const mockProposal: TransactionProposal = {
     { $ref: "old-banner", $delete: true },
   ],
 };
+
+const oldNotes = `Pack light. Bring two shirts and the grey jacket.
+
+## List
+- Passport
+- **Shoes** for the beach
+- Charger`;
+
+const newNotes = `Pack for a week. Bring four shirts, a rain jacket and a hat.
+
+## List
+- Passport and tickets
+- **Boots** for the hills
+- Charger`;
+
+export const mockNotesTransaction = {
+  hash: GENESIS_VERSION.hash,
+  configs: {},
+  records: {
+    "0ppppppppp0": {
+      uid: "0ppppppppp0",
+      type: "Task",
+      title: "Pack the bags",
+      outcome: oldNotes,
+    },
+    "0eeeeeeeeee": { outcome: ["set", newNotes, oldNotes] },
+    [mockTask.uid as string]: {
+      outcome: ["diff", computeTextDiff(oldNotes, newNotes)],
+    },
+  },
+} as unknown as Transaction;
+
+export const mockTransaction = {
+  hash: GENESIS_VERSION.hash,
+  configs: {
+    budget: {
+      id: 90,
+      uid: "0kkkkkkkkkk",
+      key: "budget",
+      type: "Field",
+      name: "Budget",
+      dataType: "integer",
+    },
+    due: { name: ["set", "Due date", "Due"] },
+  },
+  records: {
+    "0jjjjjjjjjj": {
+      id: 91,
+      uid: "0jjjjjjjjjj",
+      key: "kim",
+      type: "Person",
+      title: "Kim Lee",
+    },
+    [mockTask.uid as string]: {
+      title: ["set", "Write and check the copy", "Write the copy"],
+      status: ["set", "complete", "active"],
+      outcome: [
+        "diff",
+        [
+          ["retain", 24],
+          ["delete", "two pages"],
+          ["insert", "three pages"],
+          ["retain", 40],
+          ["insert", " The legal team agreed."],
+        ],
+      ],
+      due: ["clear", "2024-03-25"],
+      labels: [
+        "seq",
+        [
+          ["remove", "content", 0],
+          ["insert", "legal", 0],
+        ],
+      ],
+      owner: "0aaaaaaaaaa",
+    },
+    [mockProject.uid as string]: {
+      members: [
+        "seq",
+        [["patch", "0bbbbbbbbbb", { role: ["set", "reviewer", "lead"] }]],
+      ],
+    },
+    "0mmmmmmmmmm": {
+      id: ["clear", 92],
+      uid: ["clear", "0mmmmmmmmmm"],
+      type: ["clear", "Task"],
+      title: ["clear", "Update the old banner"],
+      status: ["clear", "draft"],
+      labels: ["seq", [["remove", "design", 0]]],
+    },
+    "0nnnnnnnnnn": { status: ["set", "active", "draft"] },
+  },
+} as unknown as Transaction;
 
 export const mockStage: StageSource = {
   getRecordSchema: async () => ok(mockSchema),

@@ -7,6 +7,7 @@ import type {
 } from "@binder/repo/model";
 import {
   createRecordDraft,
+  type FieldDisplayProps,
   type FieldEditorProps,
   FieldsetDisplay,
   FieldsetEditor,
@@ -14,6 +15,7 @@ import {
   isEditorLoaded,
   type RecordItemProps,
   TransactionChanges,
+  TransactionDisplay,
   TransactionEditor,
   TransactionError,
   TransactionPlaceholder,
@@ -27,11 +29,14 @@ import {
   mockDataSource,
   mockLinkedSearch,
   mockMixedStage,
+  mockNotesTransaction,
   mockProject,
   mockProposal,
   mockSchema,
   mockStage,
+  mockStoredSearch,
   mockTask,
+  mockTransaction,
 } from "./record-fixtures.ts";
 
 const EditorExample = ({
@@ -82,6 +87,28 @@ const TaskItem = ({ record, label, href }: RecordItemProps) => (
     <a href={href}>{label}</a>
     <span className="text-xs opacity-60">{String(record.status)}</span>
   </span>
+);
+
+const FormattedNotes = ({ value }: Omit<FieldDisplayProps, "displays">) => (
+  <div>
+    {String(value)
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => (
+        <p
+          key={line}
+          className={
+            line.startsWith("#")
+              ? "font-semibold"
+              : line.startsWith("-")
+                ? "ml-4 list-item list-disc"
+                : undefined
+          }
+        >
+          {line.replace(/^(#+|-) /, "").replaceAll("**", "")}
+        </p>
+      ))}
+  </div>
 );
 
 const linkOptions = {
@@ -275,6 +302,20 @@ export const TransactionPage = (): ReactElement => (
     </Case>
     <Case title="Saved with a warning">
       <SavedExample />
+    </Case>
+    <Case title="Saved transaction" wide mobile dark>
+      <TransactionDisplay
+        transaction={mockTransaction}
+        dataSource={{ ...mockDataSource, search: mockStoredSearch }}
+        getRecordHref={linkOptions.getRecordHref}
+      />
+    </Case>
+    <Case title="Saved transaction with rewritten notes" wide mobile>
+      <TransactionDisplay
+        transaction={mockNotesTransaction}
+        dataSource={{ ...mockDataSource, search: mockStoredSearch }}
+        displays={{ richtext: FormattedNotes }}
+      />
     </Case>
     <Case title="Stage" wide mobile dark>
       <TransactionEditor dataSource={mockDataSource} stage={mockStage} />

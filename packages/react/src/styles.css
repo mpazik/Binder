@@ -828,6 +828,30 @@ textarea[data-slot="binder-text-input"] {
   }
 }
 
+[data-slot="binder-attribute-change"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--binder-muted);
+}
+
+[data-slot="binder-text-change"] {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+
+  & > :is(del, span) {
+    color: var(--binder-muted);
+  }
+
+  & > del + ins {
+    margin-left: 4px;
+  }
+
+  & > ins {
+    text-decoration: none;
+  }
+}
+
 [data-slot="binder-value-missing"] {
   color: var(--binder-danger);
 }

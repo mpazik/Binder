@@ -7,10 +7,11 @@ import {
   type RecordSchema,
 } from "@binder/repo/model";
 import { getItems, type RecordLinkOptions } from "./editor.ts";
-import { FieldDisplay } from "./field-display.tsx";
+import { FieldDisplay, type FieldDisplayProps } from "./field-display.tsx";
 import { getDraftFields, pickFieldsInKeyOrder } from "./record-draft.ts";
 
 export type FieldsetDisplayProps = RecordLinkOptions & {
+  displays?: FieldDisplayProps["displays"];
   schema: RecordSchema;
   values: Fieldset;
   fields?: readonly FieldKey[];

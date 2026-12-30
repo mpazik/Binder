@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ComponentType, ReactElement } from "react";
 import {
   type FieldDef,
   type FieldValue,
@@ -16,6 +16,9 @@ export type FieldDisplayProps = RecordLinkOptions & {
   field: FieldDef;
   value: FieldValue | undefined;
   relatedTo?: string;
+  displays?: Partial<
+    Record<string, ComponentType<Omit<FieldDisplayProps, "displays">>>
+  >;
 };
 
 const formatText = (field: FieldDef, value: FieldValue): string => {
@@ -80,10 +83,15 @@ const SingleValue = ({
   );
 };
 
-export const FieldDisplay = (props: FieldDisplayProps): ReactElement => {
-  const { field, value } = props;
-  if (field.dataType === "relation") return <RelationDisplay {...props} />;
+export const FieldDisplay = ({
+  displays,
+  ...props
+}: FieldDisplayProps): ReactElement => {
+  const { field, value, relatedTo } = props;
   const items = getItems(value);
+  const Display = displays?.[field.dataType];
+  if (Display && (relatedTo || items.length > 0)) return <Display {...props} />;
+  if (field.dataType === "relation") return <RelationDisplay {...props} />;
   if (value === null || value === undefined || items.length === 0)
     return <span data-slot="binder-value-empty">Not set</span>;
   if (!field.allowMultiple) return <SingleValue field={field} value={value} />;

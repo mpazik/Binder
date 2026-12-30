@@ -74,6 +74,10 @@ export {
   FieldsetDisplay,
   type FieldsetDisplayProps,
 } from "./fieldset-display.tsx";
+export {
+  TransactionDisplay,
+  type TransactionDisplayProps,
+} from "./transaction-display.tsx";
 export { validateField } from "./validate-field.ts";
 export type {
   DataSource,

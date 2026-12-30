@@ -7,7 +7,7 @@ import {
   type RecordSchema,
 } from "@binder/repo/model";
 import { getItems, type RecordLinkOptions } from "./editor.ts";
-import { FieldDisplay } from "./field-display.tsx";
+import { FieldDisplay, type FieldDisplayProps } from "./field-display.tsx";
 import { ArrowIcon, UndoIcon } from "./icons.tsx";
 import {
   type DraftField,
@@ -19,13 +19,43 @@ import {
   validateDraft,
 } from "./record-draft.ts";
 
-type ChangeProps = Omit<RecordLinkOptions, "relationLayouts"> & {
+type DisplayOptions = Omit<
+  FieldDisplayProps,
+  "field" | "value" | "relatedTo" | "relationLayouts"
+>;
+
+export const ListChange = ({
+  field,
+  removed,
+  added,
+  ...links
+}: DisplayOptions & {
+  field: FieldDef;
+  removed: FieldValue[];
+  added: FieldValue[];
+}): ReactElement => (
+  <>
+    {removed.length > 0 && (
+      <del>
+        <FieldDisplay field={field} value={removed} {...links} />
+      </del>
+    )}
+    {added.length > 0 && (
+      <ins>
+        <span aria-hidden="true">+</span>
+        <FieldDisplay field={field} value={added} {...links} />
+      </ins>
+    )}
+  </>
+);
+
+type ChangeProps = DisplayOptions & {
   field: FieldDef;
   stored: FieldValue | undefined;
   value: FieldValue | undefined;
 };
 
-const Change = ({
+export const Change = ({
   field,
   stored,
   value,
@@ -42,19 +72,7 @@ const Change = ({
     removed.length + added.length > 0;
   if (isListEdit)
     return (
-      <>
-        {removed.length > 0 && (
-          <del>
-            <FieldDisplay field={field} value={removed} {...links} />
-          </del>
-        )}
-        {added.length > 0 && (
-          <ins>
-            <span aria-hidden="true">+</span>
-            <FieldDisplay field={field} value={added} {...links} />
-          </ins>
-        )}
-      </>
+      <ListChange field={field} removed={removed} added={added} {...links} />
     );
   return (
     <>
