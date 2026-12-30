@@ -13,6 +13,7 @@ import {
 } from "@binder/utils";
 import {
   FiltersSchema,
+  normalizeEntityRef,
   QueryParamsSchema,
   TransactionInputSchema,
 } from "@binder/repo";
@@ -88,6 +89,7 @@ const ERROR_STATUS: Record<string, ContentfulStatusCode> = {
   "stage-not-found": 404,
   "stage-change-not-found": 404,
   "entity-not-found": 404,
+  "transaction-not-found": 404,
   "stage-changed": 409,
   "stage-conflict": 409,
   "stage-empty": 409,
@@ -308,6 +310,14 @@ export const createHttpApp = (
     }
     const { transaction, warnings } = result.data;
     return c.json({ ...transaction, warnings }, 201);
+  });
+
+  app.get("/api/transactions/:ref", async (c) => {
+    const transaction = await kg.fetchTransaction(
+      normalizeEntityRef<"transaction">(c.req.param("ref")),
+    );
+    if (isErr(transaction)) return jsonFailureByKey(c, transaction.error);
+    return c.json(transaction.data);
   });
 
   app.get("/api/stages", async (c) => {

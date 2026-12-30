@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { throwIfError } from "@binder/utils";
+import { fail, throwIfError } from "@binder/utils";
 import "@binder/utils/tests";
 import {
   mockTask1Record,
@@ -60,6 +60,23 @@ describe("transaction applier", () => {
 
       expect(updatedRecord).toEqual(mockTaskRecord1Updated);
       expect(transaction).toEqual(mockTransactionUpdate);
+    });
+
+    it("fetch of a transaction that was never saved fails as not found, by id and by hash", async () => {
+      const results = await db.transaction(async (tx) => [
+        await fetchTransaction(tx, mockTransactionInit.id),
+        await fetchTransaction(tx, mockTransactionInit.hash),
+      ]);
+      expect(results).toEqual([
+        fail(
+          "transaction-not-found",
+          `Transaction not found: ${mockTransactionInit.id}`,
+        ),
+        fail(
+          "transaction-not-found",
+          `Transaction not found: ${mockTransactionInit.hash}`,
+        ),
+      ]);
     });
 
     it("rejects a transaction that does not extend the current head", async () => {

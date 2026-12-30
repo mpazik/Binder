@@ -16,7 +16,9 @@ export type {
   FieldValue,
   QueryParams,
   RecordSchema,
+  Transaction,
   TransactionHash,
+  TransactionRef,
 } from "@binder/repo/model";
 export type {
   FieldEditorProps,

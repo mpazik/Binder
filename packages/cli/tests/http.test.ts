@@ -2,7 +2,7 @@ import { type ChildProcess } from "node:child_process";
 import { chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "bun:test";
-import type { EntityRef } from "@binder/repo";
+import type { EntityRef, Transaction } from "@binder/repo";
 import { isErr, ok, throwIfError } from "@binder/utils";
 // The package name resolves to the build, which these tests do not need.
 import {
@@ -245,6 +245,95 @@ describe("HTTP server", () => {
     });
   });
 
+  describe("GET /api/transactions/:ref", () => {
+    const read = async (ref: string | number) => {
+      const res = await fetch(`${BASE}/api/transactions/${ref}`);
+      return { status: res.status, body: await res.json() };
+    };
+    const commit = async (body: object) => {
+      const res = await post("/api/transactions", body);
+      expect(res.status).toBe(201);
+      const { warnings, ...transaction } = (await res.json()) as {
+        id: number;
+        hash: string;
+        records: object;
+        configs: object;
+        warnings: unknown[];
+      };
+      expect(warnings).toEqual([]);
+      return transaction;
+    };
+    const checkNotFound = async (ref: string) =>
+      expect(await read(ref)).toEqual({
+        status: 404,
+        body: {
+          error: `Transaction not found: ${decodeURIComponent(ref)}`,
+          key: "transaction-not-found",
+        },
+      });
+
+    it("transaction is read by id and hash as it was saved, also after a later one", async () => {
+      const created = await commit({
+        records: [
+          {
+            type: "Task",
+            uid: "_readTxTask",
+            key: "read-tx",
+            title: "First title",
+          },
+        ],
+      });
+      const changed = await commit({
+        message: "Rename and add a field",
+        tags: ["review"],
+        records: [{ key: "read-tx", title: "Second title" }],
+        configs: [
+          {
+            type: "Field",
+            key: "readTxNote",
+            name: "Note",
+            dataType: "plaintext",
+          },
+        ],
+      });
+      const later = await commit({
+        records: [{ key: "read-tx", title: "Third title" }],
+      });
+
+      expect(changed).toMatchObject({
+        id: created.id + 1,
+        previous: created.hash,
+        message: "Rename and add a field",
+        tags: ["review"],
+      });
+      expect(changed.records).toEqual({
+        _readTxTask: { title: ["set", "Second title", "First title"] },
+      });
+      expect(changed.configs).toEqual({
+        readTxNote: expect.objectContaining({
+          key: "readTxNote",
+          name: "Note",
+          dataType: "plaintext",
+        }),
+      });
+      expect(later.id).toBe(changed.id + 1);
+      expect(await read(changed.id)).toEqual({ status: 200, body: changed });
+      expect(await read(changed.hash)).toEqual({ status: 200, body: changed });
+      expect(await read(created.hash)).toEqual({ status: 200, body: created });
+    });
+
+    it("read by an id that no saved transaction has is refused as not found", () =>
+      checkNotFound("999999"));
+
+    it("read by a hash that no saved transaction has is refused as not found", () =>
+      checkNotFound(
+        new Bun.CryptoHasher("sha256").update("not saved").digest("base64url"),
+      ));
+
+    it("read by malformed text instead of an id or hash is refused as not found", () =>
+      checkNotFound("-1%20or%2F.."));
+  });
+
   describe("writes from web pages", () => {
     const FOREIGN_ORIGIN = "https://other-site.example";
 
@@ -361,6 +450,24 @@ describe("HTTP server", () => {
       ]);
       expect(await source.transact(input)).toEqual(ok({ warnings: [] }));
       expect((await fetchByKey("from-react")).title).toBe("From React");
+    });
+
+    it("saved transaction can be fetched by its id and by its hash", async () => {
+      const res = await post("/api/transactions", {
+        records: [{ type: "Task", title: "Fetched as a transaction" }],
+      });
+      const { warnings: _, ...saved } = (await res.json()) as Transaction & {
+        warnings: unknown[];
+      };
+      expect(await source.fetchTransaction(saved.id)).toEqual(ok(saved));
+      expect(await source.fetchTransaction(saved.hash)).toEqual(ok(saved));
+    });
+
+    it("fetch of a transaction with an unknown hash fails as not found", async () => {
+      const unknown = await source.fetchTransaction(
+        "unknown" as Transaction["hash"],
+      );
+      expect(isErr(unknown) && unknown.error.key).toBe("transaction-not-found");
     });
 
     it("transaction with one invalid record is rejected with its position and field", async () => {

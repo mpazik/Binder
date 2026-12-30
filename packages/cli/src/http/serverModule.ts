@@ -77,7 +77,9 @@ const READ_PATHS = [
 export const RESERVED_PATHS = [
   ...READ_PATHS.map((path) => `/api${path}`),
   ...READ_PATHS.map((path) => `/api/stages/:name${path}`),
+  "/api/version",
   "/api/transactions",
+  "/api/transactions/:ref",
   "/api/stages",
   "/api/stages/:name",
   "/api/stages/:name/validate",

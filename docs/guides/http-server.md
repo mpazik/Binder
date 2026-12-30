@@ -200,6 +200,10 @@ When your transaction was not saved, read the hash again and send the transactio
 
 If the first attempt was saved and then undone, a second attempt saves it again.
 
+### `GET /api/transactions/:ref`
+
+Fetch a saved transaction by id or hash. For links, use the hash, because an id can be used again after an undo.
+
 ### Stages
 
 A stage is one named transaction that is prepared but not saved to the workspace. Use it to collect changes in several requests, show them to a user, and save them together. The HTTP API, the `--stage` option of the CLI and the MCP tools use the same stages.

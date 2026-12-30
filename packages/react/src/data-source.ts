@@ -4,8 +4,10 @@ import type {
   FieldChangesetInput,
   Fieldset,
   RecordSchema,
+  Transaction,
   TransactionHash,
   TransactionInput,
+  TransactionRef,
 } from "@binder/repo/model";
 import type { RecordSearch } from "./editor.ts";
 
@@ -40,6 +42,11 @@ export type DataSource = {
    *   saved or not. The editor sends the same input again.
    */
   transact: (input: TransactInput) => ResultAsync<SavedTransaction>;
+  /**
+   * Reads one saved transaction by id or hash. The editors do not use it. Fails
+   * with the key `transaction-not-found` when the transaction does not exist.
+   */
+  fetchTransaction?: (ref: TransactionRef) => ResultAsync<Transaction>;
 };
 
 export type TransactionProposal = {

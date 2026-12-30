@@ -97,6 +97,30 @@ describe("HTTP server with --auth", () => {
     expect(record.status).toBe(404);
   });
 
+  it("read of a saved transaction is rejected without a valid token and accepted with it", async () => {
+    const saved = await request("/api/transactions", {
+      method: "POST",
+      ...authorized(),
+      body: JSON.stringify({
+        records: [{ type: "Task", title: "Read with a token" }],
+      }),
+    });
+    const { hash } = (await saved.json()) as { hash: string };
+    const path = `/api/transactions/${hash}`;
+    const wrong = { headers: { Authorization: "Bearer wrong" } };
+
+    for (const init of [undefined, wrong]) {
+      const refused = await request(path, init);
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({
+        error: "Missing or invalid bearer token",
+      });
+    }
+    const read = await request(path, authorized());
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({ hash });
+  });
+
   it("token is not written to the log", async () => {
     const log = await readFile(join(dir, binderDir, "logs/http.log"), "utf8");
     expect(log).toContain("HTTP server listening");

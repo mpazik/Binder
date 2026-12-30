@@ -206,7 +206,7 @@ bun packages/cli/scripts/lsp-test.ts tasks/my-task.md diagnostics --cwd=/path/to
 
 ## MCP issues
 
-The MCP server runs over stdio via `bun run dev mcp`. It exposes three tools: `schema`, `search`, and `transact`.
+The MCP server runs over stdio via `bun run dev mcp`. It exposes the tools `schema`, `search`, `transact`, `read_transaction`, and `stage`.
 
 ### Logs
 

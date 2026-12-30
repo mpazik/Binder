@@ -257,6 +257,7 @@ For browser UIs, webhooks, and integrations. `binder http` starts a local server
 - `GET  /api/records?type=Task&status=active` - query records
 - `GET  /api/records/:key` - fetch one
 - `POST /api/transactions` - apply a transaction
+- `GET  /api/transactions/:ref` - read a transaction by id or hash
 
 Bring your own UI with `--static <dir>`, or drop one at `.binder/web/` for zero config. The built-in record browser is the fallback.
 

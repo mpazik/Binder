@@ -94,6 +94,7 @@ GET  /api/schema                          # types and fields
 GET  /api/records?type=Task&status=active # filter; reserved: limit, after, before, orderBy
 GET  /api/records/:ref                    # by key, uid, or id; relations rendered as keys
 POST /api/transactions                    # apply a transaction, returns 201
+GET  /api/transactions/:ref               # by id or hash, with the old and new values
 ```
 
 If the user must review several changes before they are saved, follow [Stages](references/stages.md).

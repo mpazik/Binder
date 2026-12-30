@@ -1,7 +1,7 @@
 import {
-  assertNotEmpty,
   fail,
   isErr,
+  ok,
   okVoid,
   type ResultAsync,
   tryCatch,
@@ -73,7 +73,7 @@ export const fetchTransaction = async (
   tx: DbTransaction,
   ref: TransactionRef,
 ): ResultAsync<Transaction> => {
-  return tryCatch(
+  const rows = await tryCatch(
     tx
       .select()
       .from(transactionTable)
@@ -83,11 +83,13 @@ export const fetchTransaction = async (
           : eq(transactionTable.hash, ref),
       )
       .limit(1)
-      .then((result) => {
-        assertNotEmpty(result);
-        return rowToTransaction(result[0]);
-      }),
+      .then((result) => result),
   );
+  if (isErr(rows)) return rows;
+  const row = rows.data[0];
+  return row
+    ? ok(rowToTransaction(row))
+    : fail("transaction-not-found", `Transaction not found: ${ref}`);
 };
 
 /**

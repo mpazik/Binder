@@ -56,7 +56,11 @@ import {
   track,
 } from "./telemetry.ts";
 
-const SILENT_ERROR_KEYS = new Set(["entity-not-found", "workspace-not-found"]);
+const SILENT_ERROR_KEYS = new Set([
+  "entity-not-found",
+  "transaction-not-found",
+  "workspace-not-found",
+]);
 
 type RuntimeOptions = {
   logLevel?: LogLevel;

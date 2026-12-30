@@ -100,6 +100,7 @@ describe("MCP", () => {
       expect(names).toContain("schema");
       expect(names).toContain("search");
       expect(names).toContain("transact");
+      expect(names).toContain("read_transaction");
       expect(names).toContain("stage");
     });
   });
@@ -281,6 +282,35 @@ describe("MCP", () => {
         "The transaction is committed. Do not submit it again.",
       );
       expect(await readFile(fullPath, "utf-8")).toBe(edited);
+    });
+  });
+
+  describe("read_transaction tool", () => {
+    const call = async (name: string, args: object) =>
+      (await client.send("tools/call", { name, arguments: args })) as any;
+    const read = async (ref: string | number) =>
+      (await call("read_transaction", { ref })).result.structuredContent;
+
+    it("committed transaction is read by id and hash with its changes", async () => {
+      const committed = await call("transact", {
+        records: [{ type: "Task", uid: "_mcpReadTx1", title: "Read by MCP" }],
+      });
+      const { warnings: _, ...transaction } =
+        committed.result.structuredContent;
+
+      expect(transaction.records).toEqual({
+        _mcpReadTx1: expect.objectContaining({ title: "Read by MCP" }),
+      });
+      expect(await read(transaction.id)).toEqual(transaction);
+      expect(await read(String(transaction.id))).toEqual(transaction);
+      expect(await read(transaction.hash)).toEqual(transaction);
+    });
+
+    it("unknown hash is refused with the key of the error", async () => {
+      const res = await call("read_transaction", { ref: "unknown" });
+      expect(res.error.message).toContain(
+        "transaction-not-found: Transaction not found: unknown",
+      );
     });
   });
 

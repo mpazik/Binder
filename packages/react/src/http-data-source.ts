@@ -14,6 +14,7 @@ import {
   type QueryParams,
   type RecordSchema,
   resolveEntityRefType,
+  type Transaction,
   type TransactionHash,
 } from "@binder/repo/model";
 import type {
@@ -88,7 +89,9 @@ const toSavedTransaction = (
     ? markLostAnswer(result)
     : ok({ warnings: result.data.warnings.map(({ error }) => error) });
 
-export const createHttpDataSource = (baseUrl = PAGE_ORIGIN): DataSource => {
+export const createHttpDataSource = (
+  baseUrl = PAGE_ORIGIN,
+): Required<DataSource> => {
   const request = createRequest(baseUrl);
   const search = (query: QueryParams) =>
     request<{ items: Fieldset[] }>("/api/records/search", query);
@@ -117,6 +120,8 @@ export const createHttpDataSource = (baseUrl = PAGE_ORIGIN): DataSource => {
       toSavedTransaction(
         await request<SavedAnswer>("/api/transactions", input),
       ),
+    fetchTransaction: (ref) =>
+      request<Transaction>(`/api/transactions/${encodeURIComponent(ref)}`),
   };
 };
 
