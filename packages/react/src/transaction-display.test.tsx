@@ -131,8 +131,8 @@ describe("transaction display", () => {
       rows: record!.rows,
       text: document.querySelector("dd")!.textContent,
     }).toEqual({
-      rows: { Description: ["del and registration ", "del  JWT"] },
-      text: " … and registration  …  JWT",
+      rows: { Description: ["del and registration ", "del JWT "] },
+      text: " … and registration  … JWT ",
     });
   });
 

@@ -1,5 +1,6 @@
 import {
   diff as dmpDiff,
+  diffCleanupSemantic,
   DIFF_EQUAL,
   DIFF_INSERT,
   type Diff as DmpDiff,
@@ -158,6 +159,9 @@ export const canonicalizeOps = (ops: TextDiffOp[]): TextDiffOp[] => {
  * Compute a canonical text diff between two strings.
  * Uses Myers diff via diff-match-patch-es over UTF-16 code units.
  * Character-level only (no line-level pre-pass) for determinism.
+ *
+ * Unchanged characters between close edits become part of the edit. A rewritten
+ * word is then one change that people can read, not a series of letters.
  */
 export const computeTextDiff = (
   before: string,
@@ -165,6 +169,7 @@ export const computeTextDiff = (
 ): TextDiffOp[] => {
   if (before === after) return [];
   const diffs = dmpDiff(before, after, { diffTimeout: 0 }, false);
+  diffCleanupSemantic(diffs);
   return canonicalizeOps(fromDmpDiffs(diffs));
 };
 

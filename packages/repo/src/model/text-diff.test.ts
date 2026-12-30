@@ -65,6 +65,14 @@ describe("text-diff", () => {
       ]);
     });
 
+    it("neighboring words replaced by words with some equal letters are one change", () => {
+      check("Bring two shoes and a hat", "Bring four boots and a hat", [
+        ["retain", 6],
+        ["delete", "two shoe"],
+        ["insert", "four boot"],
+      ]);
+    });
+
     it("diffs full rewrite with no common characters", () => {
       check("abc", "xyz", [
         ["delete", "abc"],

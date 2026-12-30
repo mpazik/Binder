@@ -51,7 +51,7 @@ export const mockTransactionInit: Transaction = {
 
 export const mockTransactionUpdateId = 2 as TransactionId;
 export const mockTransactionUpdateHash =
-  "5n9hhpMoWzF_8oWzP9D0ImRopWfppMKV03Zz4ehnpcY" as TransactionHash;
+  "nDFGYW3IrqiVZB99uRy6SvJJPb-05sSSA0CmdlSsSQ4" as TransactionHash;
 export const mockTransactionUpdate: Transaction = {
   id: mockTransactionUpdateId,
   hash: mockTransactionUpdateHash,
