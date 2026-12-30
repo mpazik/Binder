@@ -63,7 +63,7 @@ describe("renderHoverContent", () => {
     it("renders field with allowMultiple constraint", () => {
       check(
         mockOwnersField,
-        "**Owners** (relation)\n\nMultiple responsible parties\n\n---\n\n**Constraints:**\n- Allow Multiple: yes\n\n**Range:** User, Team",
+        "**Owners** (relation)\n\nMultiple responsible parties\n\n---\n\n**Constraints:**\n- Allow Multiple: yes\n- Attributes: role\n\n**Range:** User, Team",
       );
     });
 

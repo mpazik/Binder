@@ -8,9 +8,12 @@ import {
 import {
   type FieldEditorProps,
   getControlProps,
+  getItemAttributes,
   getItems,
   getLabelProps,
 } from "./editor.ts";
+import { ValueAttributes } from "./value-attributes.tsx";
+import { useUnderlyingValue } from "./view.ts";
 
 export type Choice = OptionDef & {
   name: string;
@@ -58,7 +61,10 @@ const getChoices = (
 const getChoiceLabel = ({ name, isUnavailable }: Choice): string =>
   isUnavailable ? `${name} (unavailable)` : name;
 
-export const useChoiceEditor = (props: FieldEditorProps): ChoiceEditorState => {
+export const useChoiceEditor = (
+  editorProps: FieldEditorProps,
+): ChoiceEditorState => {
+  const props = useUnderlyingValue(editorProps);
   const { field, value, onChange } = props;
   const isBoolean = field.dataType === "boolean";
   const selected = value === null || value === undefined ? null : String(value);
@@ -106,8 +112,9 @@ export type MultiChoiceEditorState = {
 };
 
 export const useMultiChoiceEditor = (
-  props: FieldEditorProps,
+  editorProps: FieldEditorProps,
 ): MultiChoiceEditorState => {
+  const props = useUnderlyingValue(editorProps);
   const { value, onChange } = props;
   const selected = getItems(value).map(String);
   return {
@@ -136,6 +143,9 @@ export const MultiChoiceEditor = (props: FieldEditorProps): ReactElement => {
             onChange={() => toggle(choice.key)}
           />
           {getChoiceLabel(choice)}
+          <ValueAttributes
+            attributes={getItemAttributes(props.value, choice.key)}
+          />
         </label>
       ))}
     </div>

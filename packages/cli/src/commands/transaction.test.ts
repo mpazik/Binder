@@ -32,7 +32,7 @@ describe("transactionLogHandler", () => {
   };
 
   const onelineLog = [
-    /^#1 jTkxtwzG \(test-user\) 2024-01-01T00:00:00\.000Z - 3 records, \d+ configs$/,
+    /^#1 dmlLMhWr \(test-user\) 2024-01-01T00:00:00\.000Z - 3 records, \d+ configs$/,
   ];
 
   it("prints one line per transaction with --format oneline", async () => {

@@ -695,7 +695,7 @@ export const openKnowledgeGraph = <C extends EntitySchema<ConfigDataType>>(
 
         const orderClauses =
           orderBy && orderBy.length > 0
-            ? buildOrderByClause(table, orderBy)
+            ? buildOrderByClause(table, orderBy, schema)
             : [before ? desc(table.id) : asc(table.id)];
         const paginationClause = after
           ? sql`${table.id} > ${parseInt(after, 10)}`

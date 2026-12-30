@@ -3,12 +3,17 @@ key: field-attribute
 name: Field Attribute
 tags: [ data-model ]
 status: active
-description: Structured metadata attached to a field value. Extends values with properties like role, percentage, or confidence while keeping storage flat and the base value indexable.
+description: Structured metadata attached to a field value, such as a role, a position or a comment. Queries still match the underlying value.
 alternativeNames: [ attribute, value metadata, relation attribute ]
-sourceFiles: [ packages/repo/src/model/field.ts, packages/repo/src/model/data-type.ts ]
+sourceFiles:
+  - packages/repo/src/model/attributed-value.ts
+  - packages/repo/src/model/changeset.ts
+  - packages/repo/src/data-type-validators.ts
 relatesTo:
   - field
   - data-type
+  - changeset
+  - query
 ---
 
 # Field Attribute
@@ -17,80 +22,99 @@ relatesTo:
 
 ### Overview
 
-A field attribute attaches structured metadata to a field value without complicating the value itself. The field value stays simple and indexable; the system stores attributes in parallel using a `fieldName.attrs` suffix. This keeps storage flat and predictable while enabling rich annotations on relationships and other values.
+A field attribute attaches more information to a field value, such as a role to an assigned person or a position to a label. The value keeps its data type, and queries match it with or without attributes.
 
-An **Attribute** is a config entity defining a single property like `role`, `percentage`, or `confidence`. Fields declare which attributes they support via the `attributes` property.
-
-### Applicable Data Types
-
-Attributes work with data types where the value can serve as an object key:
-- **relation**: entity references (UIDs, keys)
-- **string**: text values
-- **option**: enumeration values
-- **number**: numeric values (converted to string keys)
-- **date**: ISO date strings
-
-For complex data types (objects, arrays), use the explicit `value` key format.
-
-### Usage
+An attribute is a normal Field. Another field accepts it when it lists the attribute in `attributes`. This works for every record data type, and for single and multi-value fields.
 
 ```yaml
-# 1. Define attributes
-- type: Attribute
-  key: role
-  dataType: string
-
-- type: Attribute
-  key: percentage
-  dataType: number
-
-# 2. Declare on field
-- type: Field
-  key: assignedTo
-  dataType: relation
-  range: [User]
-  attributes: [role, percentage]
-
-# 3. Use on entity
-assignedTo:
-  - user-1: { role: lead, percentage: 60 }
-  - user-2: { role: reviewer, percentage: 40 }
+- configs:
+    - { type: Field, key: comment, dataType: plaintext }
+    - { type: Field, key: index, dataType: integer }
+    - type: Field
+      key: labels
+      dataType: plaintext
+      allowMultiple: true
+      attributes: [comment, index]
+    - { type: Field, key: score, dataType: integer, attributes: [comment] }
 ```
 
-Common use cases: relationship metadata (role, percentage), dependency tracking (criticality, blocking type), data provenance (source, confidence).
+Type rules, such as `{required: true}` for a field of a type, use the same format. They describe the field in that type and not a value. See the Type concept.
+
+### Format
+
+A value with attributes is the pair `[value, {attributes}]`. A value without attributes is the plain value.
+
+```yaml
+labels: [title, [rating, { comment: From Max, index: 2 }]]
+score: [5, { comment: estimate }]
+payload: [{ a: 1 }, { index: 2 }]
+```
+
+Input also accepts the map form `{value: {attributes}}`, which is easier to write in a YAML list. Binder stores the pair.
+
+```yaml
+labels:
+  - title
+  - rating: { comment: From Max }
+```
+
+An `object` or `query` field stores such a map as its value, so write the pair for these data types.
+
+Binder returns the stored pair. The exception is the output of `read`, `search` and rendered files: there, the links of a multi-value relation have the map form, with the UID of the linked record.
+
+A list is read as edits when all its items look like edits. To store the values `insert`, `remove` or `patch` with attributes in a list, insert them: `[insert, [patch, {comment: x}]]`.
+
+### Validation
+
+Binder reads and validates the value and each attribute by their field definitions. An invalid attribute rejects the transaction.
+
+- A field that lists `attributes` rejects other attributes.
+- A relation that lists no `attributes` accepts any attribute and does not validate it. Other fields without `attributes` accept only plain values.
+- An attribute with the data type `relation` stores the reference as written. Binder does not check that the record exists and does not remove the reference when the record is deleted.
+- A list that the linked records store, such as the tasks of a project, has no attributes. Set them on the single-value field of the linked record.
+
+### Edit attributes
+
+A patch changes some attributes and keeps the others: `[patch, value, {attributes}, position?]`.
+
+```yaml
+labels: [patch, rating, { comment: Checked }]
+score: [patch, 5, { comment: null }]
+```
+
+- `null` removes an attribute. Without its last attribute, the value is stored as the plain value.
+- When a list has several equal values, the patch must give the position. The value can then be `null`: `[patch, null, {comment: x}, 0]`. The position `last` selects the last value.
+- For a field with a single value, the value can also be `null`.
+
+In the CLI, an accessor selects the value. A number, `first` or `last` is a position. Put a value in quotes to select a number or one of these words as a value:
+
+```bash
+binder update page 'labels:rating={comment: From Max}'
+binder update page 'labels:0={comment: From Max}'
+binder update page 'scores:"5"={comment: estimate}'
+binder update page 'labels+=[new, {comment: From Max}]'
+```
+
+Other edits:
+
+- **Set** replaces the complete field. Attributes that the new value does not contain are removed.
+- **Remove** with a plain value also removes its attributes. When equal values have different attributes, give the pair or the position.
+- **Undo** restores the values together with their attributes.
+
+### Queries
+
+Filters, `$text`, sorting and `unique` use the underlying value. `labels=rating` matches `rating` and `[rating, {comment: x}]`. A query cannot filter by an attribute.
+
+### Documents
+
+YAML files and Markdown frontmatter show attributes and can edit them. The body of a Markdown file shows only the underlying values. A body edit keeps the attributes of the values that did not change, and a changed value loses its attributes.
+
+The React editors show and keep attributes with the same rule. They do not edit attributes.
 
 ### When to Use Separate Entities
 
 Create a separate entity type instead of attributes when:
-- The relationship has many properties (more than 5-6)
-- The relationship needs its own lifecycle
-- The relationship is queryable as a primary entity
-- The relationship has relationships to other entities
-
-### Implementation
-
-#### Storage
-
-Attributes are stored alongside the field value using the `.attrs` suffix:
-
-```json
-{
-  "assignedTo": ["user-1", "user-2"],
-  "assignedTo.attrs": {
-    "user-1": { "role": "lead", "percentage": 60 },
-    "user-2": { "role": "reviewer", "percentage": 40 }
-  }
-}
-```
-
-The base value remains simple and indexable. Attributes are validated against their Attribute entity definitions.
-
-Type-level field attributes are currently enforced for relation constraints and option-field `only` constraints, while broader attribute support is still evolving.
-
-### Future: Data-Type Extensions
-
-The `.attrs` pattern could generalise to data-type-specific extensions using `fieldName.[extension-key]`:
-- **relation**: `.hierarchy` for materialised paths in hierarchical queries
-- **text/string**: `.embeddings` for vector search, `.stems` for full-text search
-
-Extensions would be inherent to the data type's capabilities, maintaining flat storage while enabling type-appropriate optimisations.
+- The information has many properties (more than 5-6)
+- It needs its own lifecycle
+- Queries must find it
+- It has relationships to other entities

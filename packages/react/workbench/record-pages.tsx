@@ -84,6 +84,14 @@ const linkOptions = {
   getRecordHref: (ref: string) => `#${ref}`,
 };
 
+const mockAttributedTask: Fieldset = {
+  ...mockTask,
+  status: ["active", { since: "May" }],
+  due: ["2024-03-25", { note: "estimate" }],
+  labels: [["content", { source: "import" }], "launch"],
+  owner: ["0aaaaaaaaaa", { role: "lead" }],
+};
+
 export const FieldsetPage = (): ReactElement => (
   <>
     <Case title="Editor" wide mobile dark>
@@ -118,6 +126,17 @@ export const FieldsetPage = (): ReactElement => (
         search={mockLinkedSearch}
         recordItems={{ Task: TaskItem }}
         relationLayouts={{ tasks: "inline" }}
+      />
+    </Case>
+    <Case title="Values with attributes" wide mobile>
+      <EditorExample
+        input={{ $ref: "write-copy", status: "complete" }}
+        base={mockAttributedTask}
+      />
+      <FieldsetDisplay
+        schema={mockSchema}
+        values={mockAttributedTask}
+        {...linkOptions}
       />
     </Case>
     <Case title="Picked fields">

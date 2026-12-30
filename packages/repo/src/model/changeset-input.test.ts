@@ -4,6 +4,7 @@ import {
   normalizeListMutationInput,
   type EntityChangesetInput,
 } from "./changeset-input.ts";
+import { mockAttributedRecordSchema } from "./attributed-value.mock.ts";
 import { mockRecordSchema } from "./schema.mock.ts";
 import {
   mockChaptersFieldKey,
@@ -194,6 +195,53 @@ Content without any delimiter.`;
         { [mockPriceFieldKey]: "cheap" },
         { [mockPriceFieldKey]: "cheap" },
       ));
+  });
+
+  describe("normalizeInput field attributes", () => {
+    const role = { role: "lead" };
+    const check = (
+      fields: Record<string, unknown>,
+      expected: Record<string, unknown> = fields,
+    ) =>
+      expect(
+        normalizeInput(
+          {
+            type: mockTaskTypeKey,
+            ...fields,
+          } as EntityChangesetInput<"record">,
+          mockAttributedRecordSchema,
+        ) as unknown,
+      ).toEqual({ type: mockTaskTypeKey, ...expected });
+
+    it("reads the map form of a single value as a pair", () =>
+      check({ email: { rating: role } }, { email: ["rating", role] }));
+
+    it("reads the map form in a list as a pair", () =>
+      check(
+        { aliases: ["title", { rating: role }] },
+        { aliases: ["title", ["rating", role]] },
+      ));
+
+    it("score written as the key of a map becomes a number", () =>
+      check({ scores: [{ 5: role }] }, { scores: [[5, role]] }));
+
+    it("object that holds one nested object stays an object", () =>
+      check({ origin: { rating: role } }));
+
+    it("object in a list that holds one nested object stays an object", () =>
+      check({ stops: [{ rating: role }] }));
+
+    it("rank written as text becomes a number, and role written as a number becomes text", () =>
+      check(
+        { aliases: [["rating", { rank: "3", role: 7 }]] },
+        { aliases: [["rating", { rank: 3, role: "7" }]] },
+      ));
+
+    it("stores a list value with no attributes as the plain value", () =>
+      check({ aliases: [["rating", {}]] }, { aliases: ["rating"] }));
+
+    it("stores a single value with an empty attribute as the plain value", () =>
+      check({ email: ["rating", { role: null }] }, { email: "rating" }));
   });
 
   describe("normalizeListMutationInput", () => {

@@ -1,3 +1,4 @@
+import { isAttributedValue, stripAttributes } from "./attributed-value.ts";
 import type { EntitySchema, FieldDef } from "./schema.ts";
 import type { Fieldset, FieldValue } from "./field.ts";
 import { periodFormats } from "./period-format.ts";
@@ -155,8 +156,31 @@ const matchesNormalizedFilter = (
   }
 };
 
-export const matchesFilter = (filter: Filter, value: FieldValue): boolean =>
-  matchesNormalizedFilter(normalizeFilter(filter), value);
+const negatedOps = {
+  not: "eq",
+  notIn: "in",
+  notContains: "contains",
+} as const;
+
+export const matchesFilter = (filter: Filter, value: FieldValue): boolean => {
+  const normalized = normalizeFilter(filter);
+  if (!Array.isArray(value) || isAttributedValue(value))
+    return matchesNormalizedFilter(normalized, stripAttributes(value));
+
+  const matchesItem = (itemFilter: NormalizedFilter) =>
+    value.some((item: FieldValue) =>
+      matchesNormalizedFilter(itemFilter, stripAttributes(item)),
+    );
+  if (!isComplexNormalized(normalized)) return matchesItem(normalized);
+  if (normalized.op === "empty")
+    return matchesNormalizedFilter(normalized, value);
+  if (normalized.op in negatedOps)
+    return !matchesItem({
+      ...normalized,
+      op: negatedOps[normalized.op as keyof typeof negatedOps],
+    } as NormalizedFilter);
+  return matchesItem(normalized);
+};
 
 const textSearchDataTypes = new Set(["plaintext", "richtext"]);
 const textSearchExcludedFields = new Set(["id", "uid", "type", "tags"]);
@@ -177,18 +201,15 @@ const matchesTextSearch = (
   const fields = getSearchableFields(schema);
   for (const field of fields) {
     const value = entity[field.key];
-    if (typeof value === "string" && value.toLowerCase().includes(lowerText)) {
-      return true;
-    }
-    if (field.allowMultiple && Array.isArray(value)) {
-      for (const item of value) {
-        if (
-          typeof item === "string" &&
-          item.toLowerCase().includes(lowerText)
-        ) {
-          return true;
-        }
-      }
+    const items: readonly FieldValue[] =
+      field.allowMultiple && Array.isArray(value) ? value : [value];
+    for (const item of items) {
+      const itemText = stripAttributes(item);
+      if (
+        typeof itemText === "string" &&
+        itemText.toLowerCase().includes(lowerText)
+      )
+        return true;
     }
   }
   return false;
@@ -209,14 +230,29 @@ export const matchesFilters = (
         return false;
       continue;
     }
+    const field = schema?.fields[fieldKey];
     if (
       schema &&
       isComplexFilter(filter) &&
       filter.op === "range" &&
-      !rangeMatchesField(filter, schema.fields[fieldKey])
+      !rangeMatchesField(filter, field)
     )
       return false;
-    if (!matchesFilter(filter, entity[fieldKey])) return false;
+    const value = entity[fieldKey];
+    // SQLite finds no rows in a missing list, so `notIn` matches it in a search.
+    const isMissingList =
+      (value === null || value === undefined) &&
+      field?.allowMultiple === true &&
+      isComplexFilter(filter) &&
+      filter.op === "notIn";
+    const isMatch =
+      field && !field.allowMultiple
+        ? matchesNormalizedFilter(
+            normalizeFilter(filter),
+            stripAttributes(value),
+          )
+        : matchesFilter(filter, isMissingList ? [] : value);
+    if (!isMatch) return false;
   }
   return true;
 };

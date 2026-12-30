@@ -9,6 +9,8 @@ import {
   type FieldValue,
   isClearChange,
   isDiffChange,
+  isPatchChange,
+  isPatchMutation,
   isSeqChange,
   isSetChange,
   type KnowledgeGraph,
@@ -281,6 +283,14 @@ const formatFieldValue = (value: FieldValue | undefined): string => {
   return `${formatted.slice(0, FIELD_VALUE_MAX - 4)}...${formatted.startsWith('"') ? '"' : ""}`;
 };
 
+const formatAttributeChanges = (
+  attributes: FieldChangeset,
+  indent: string,
+): string[] =>
+  Object.entries(attributes).flatMap(([key, value]) =>
+    formatFieldChange(key, normalizeValueChange(value), indent),
+  );
+
 const formatFieldChange = (
   fieldKey: string,
   change: ValueChange,
@@ -300,10 +310,25 @@ const formatFieldChange = (
     return [
       `${label} ` + textErr(`${formatFieldValue(change[1])} → (deleted)`),
     ];
+  if (isPatchChange(change))
+    return [
+      `${label} attributes:`,
+      ...formatAttributeChanges(change[1], `${indent}  `),
+    ];
   if (isSeqChange(change))
     return [
       `${label} list mutations:`,
-      ...change[1].map(([kind, mutValue, position]) => {
+      ...change[1].flatMap((mutation) => {
+        if (isPatchMutation(mutation)) {
+          const [kind, value, attributes, position] = mutation;
+          const posText =
+            position === undefined ? "" : ` at position ${position}`;
+          return [
+            `${indent}  ${textInfo(`[${kind}]`)} ${formatFieldValue(value)}${textDim(posText)}`,
+            ...formatAttributeChanges(attributes, `${indent}    `),
+          ];
+        }
+        const [kind, mutValue, position] = mutation;
         const posText =
           position !== undefined ? ` at position ${position}` : " at end";
         const kindColor = kind === "insert" ? textSuccess : textErr;

@@ -139,6 +139,86 @@ describe("field editors", () => {
       ));
   });
 
+  describe("values with attributes", () => {
+    const note = { note: "x" };
+
+    it("text with a note shows the note outside the input", () => {
+      renderField({ field: title, value: ["Launch", note] });
+      expect({
+        input: getValue("Title"),
+        attributes: screen.queryByText("(note: x)") !== null,
+      }).toEqual({ input: "Launch", attributes: true });
+    });
+
+    it("linked person is shown by name, with the attributes", async () => {
+      renderField({
+        field: owner,
+        value: ["anna", note],
+        search: mockSearch,
+      });
+      await waitForValue("Owner", "Anna Nowak");
+      expect(screen.getByText("(note: x)")).toBeDefined();
+    });
+
+    it("changed number loses its attributes", () =>
+      checkEdit(
+        { field: count, value: [5, note] },
+        (user) => user.type(screen.getByLabelText("Count"), "0"),
+        50,
+      ));
+
+    it("text that is changed back keeps its attributes", () =>
+      checkEdit(
+        { field: title, value: ["Launch", note] },
+        (user) => user.type(screen.getByLabelText("Title"), "e{Backspace}"),
+        ["Launch", note],
+      ));
+
+    it("edit of one row keeps the attributes of the others", () =>
+      checkEdit(
+        { field: tags, value: [["one", note], "two"] },
+        (user) => user.type(screen.getByLabelText("Tags 2"), "!"),
+        [["one", note], "two!"],
+      ));
+
+    it("moved row takes its attributes along, also between equal values", () =>
+      checkEdit(
+        {
+          field: tags,
+          value: [
+            ["one", note],
+            ["one", { note: "y" }],
+          ],
+        },
+        (user) =>
+          user.click(screen.getByRole("button", { name: "Move down: Tags 1" })),
+        [
+          ["one", { note: "y" }],
+          ["one", note],
+        ],
+      ));
+
+    it("typing a new tag keeps the note of the stored tag", () =>
+      checkEdit(
+        {
+          field: { ...tags, plaintextFormat: "identifier" },
+          value: [["web", note]],
+        },
+        (user) => user.type(screen.getByLabelText("Tags"), "new"),
+        [["web", note], "new"],
+      ));
+
+    it("checked option keeps the attributes of the others", () =>
+      checkEdit(
+        {
+          field: { ...status, allowMultiple: true },
+          value: [["draft", note]],
+        },
+        (user) => user.click(screen.getByRole("checkbox", { name: "active" })),
+        [["draft", note], "active"],
+      ));
+  });
+
   describe("numbers", () => {
     it("digits typed into an integer field are stored as a number", () =>
       checkEdit(

@@ -51,6 +51,10 @@ const tag = createField("Tags", "plaintext", {
 const anna = String(mockRecords[0]!.uid);
 const ben = String(mockRecords[1]!.uid);
 const many = (field: FieldDef): FieldDef => ({ ...field, allowMultiple: true });
+const withAttributes = (field: FieldDef): FieldDef => ({
+  ...field,
+  attributes: ["note", "position", "source"] as FieldDef["attributes"],
+});
 
 const TextPage = () => (
   <>
@@ -190,6 +194,24 @@ const SeveralValuesPage = () => (
       <Example field={many(count)} value={[1, "2x"]} />
       <Example field={many(owner)} value={[anna, ben]} search={mockSearch} />
       <Example field={many(summary)} value={["First block", "Second block"]} />
+    </Case>
+    <Case title="Values with attributes" mobile dark>
+      <Example
+        field={withAttributes(title)}
+        value={["Launch", { note: "working title" }]}
+      />
+      <Example
+        field={withAttributes(many(steps))}
+        value={[["Write the copy", { position: 1 }], "Publish"]}
+      />
+      <Example
+        field={withAttributes(many(tag))}
+        value={[["website", { source: "import" }], "launch"]}
+      />
+      <Example
+        field={withAttributes(many(status))}
+        value={[["active", { note: "since May" }]]}
+      />
     </Case>
   </>
 );

@@ -23,18 +23,23 @@ import {
   type Fieldset,
   type FieldValue,
   getDisplayName,
+  getMutationInputs,
   getRelationRef,
   getTypeFieldAttrs,
   getTypeFieldKey,
   isDiffInput,
   isEntityDelete,
-  isListMutationInput,
-  isListMutationInputArray,
+  isPatchMutation,
   isRelationTuple,
+  isStoredOnLinkedRecords,
   matchesFilters,
-  normalizeFieldChangesetInput,
   normalizeInput,
+  normalizeListMutationInput,
+  patchMutationToChange,
   type RecordSchema,
+  resolveValueChange,
+  stripAttributes,
+  stripFieldAttributes,
   type ValueChange,
 } from "@binder/repo/model";
 import { validateField } from "./validate-field.ts";
@@ -116,31 +121,42 @@ const matchesWhen = (
     schema,
   );
 
-const isListChange = (value: FieldChangeInput): boolean =>
-  isListMutationInput(value) || isListMutationInputArray(value);
-
-const isStoredOnLinkedRecords = (
+const readEdit = (
   schema: RecordSchema,
-  field: FieldDef,
-): boolean =>
-  field.allowMultiple === true &&
-  field.inverseOf !== undefined &&
-  !schema.fields[field.inverseOf]?.allowMultiple;
+  key: FieldKey,
+  current: FieldValue,
+  written: FieldChangeInput,
+): Result<ValueChange | null> | undefined => {
+  if (isDiffInput(written)) return ok(written);
+  const field: FieldDef | undefined = schema.fields[key];
+  const mutations = getMutationInputs(written, field)?.map((mutation) =>
+    normalizeListMutationInput(mutation, field, schema),
+  );
+  const first = mutations?.[0];
+  if (!mutations || !first) return undefined;
+  return !field?.allowMultiple && isPatchMutation(first)
+    ? patchMutationToChange(current, first)
+    : resolveValueChange(current, ["seq", mutations]);
+};
 
 const applyInput = (
+  schema: RecordSchema,
   base: Fieldset,
-  input: FieldChangesetInput,
+  normalizedInput: FieldChangesetInput,
+  writtenInput: FieldChangesetInput,
 ): Result<Fieldset> => {
   const values = { ...base };
-  for (const [key, written] of Object.entries(input)) {
-    if (!isListChange(written) && !isDiffInput(written)) {
-      values[key] = written as FieldValue;
+  for (const [key, normalized] of Object.entries(normalizedInput)) {
+    const current = base[key] ?? null;
+    const written = writtenInput[key] ?? normalized;
+    const edit = readEdit(schema, key, current, written);
+    if (!edit) {
+      values[key] = normalized as FieldValue;
       continue;
     }
-    const change = normalizeFieldChangesetInput({ [key]: written })[key];
-    const applied = tryCatch(() =>
-      applyChange(base[key] ?? null, change as ValueChange),
-    );
+    const applied = isErr(edit)
+      ? edit
+      : tryCatch(() => (edit.data ? applyChange(current, edit.data) : current));
     if (isErr(applied))
       return wrapError(
         applied,
@@ -198,9 +214,8 @@ const checkChange = (
   const fixed = getTypeFields(schema, draft.type).find(
     (it) => it.field.key === key,
   )?.attrs?.value;
-  const value = getDraftValues(draft)[key];
-  return fixed === undefined ||
-    isSameValue([fixed].flat(), [value ?? []].flat())
+  const value = stripFieldAttributes(field, getDraftValues(draft)[key] ?? []);
+  return fixed === undefined || isSameValue([fixed].flat(), [value].flat())
     ? okVoid
     : fail("invalid-proposal", `The field "${key}" has a fixed value`);
 };
@@ -240,7 +255,7 @@ export const createRecordDraft = (
     schema,
   ) as FieldChangesetInput;
   const proposed = { ...changes, ...Object.fromEntries(cleared) };
-  const values = applyInput(base ?? {}, proposed);
+  const values = applyInput(schema, base ?? {}, proposed, recordInput);
   if (isErr(values)) return values;
 
   const draft: RecordDraft = base
@@ -464,14 +479,16 @@ export const validateDraft = (
       matchesWhen(schema, field, draft, checkedValues);
     if (draft.kind === "update" && !isChanged && !becameRequired) continue;
 
-    const problems = validateField(field, value, attrs);
+    const problems = validateField(field, value, attrs, schema);
     // Transaction input would read such a list as a change to the list.
     if (
       Array.isArray(value) &&
       field.allowMultiple &&
-      isListChange(value as FieldChangeInput)
+      getMutationInputs(value as FieldChangeInput, field)
     )
-      problems.push(`A list cannot start with "${String(value[0])}"`);
+      problems.push(
+        `A list cannot start with "${String([stripAttributes(value[0])].flat()[0])}"`,
+      );
     if (problems.length > 0) errors[field.key] = problems;
   }
   return errors;

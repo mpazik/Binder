@@ -219,6 +219,14 @@ export type EntitySchema<D extends string = string> = {
   types: Record<FieldKey, TypeDef>;
 };
 
+export const isStoredOnLinkedRecords = (
+  schema: Pick<EntitySchema, "fields">,
+  { allowMultiple, inverseOf }: Pick<FieldDef, "allowMultiple" | "inverseOf">,
+): boolean =>
+  allowMultiple === true &&
+  inverseOf !== undefined &&
+  !schema.fields[inverseOf]?.allowMultiple;
+
 export const coreIdentityFieldKeys = ["id", "uid", "key", "type"] as const;
 export type CoreIdentityFieldKey = (typeof coreIdentityFieldKeys)[number];
 

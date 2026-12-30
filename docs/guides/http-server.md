@@ -138,6 +138,8 @@ curl -X POST http://127.0.0.1:4000/api/transactions \
 
 For an `object` field such as `properties`, send the complete JSON object because the update replaces the field. Send `null` to clear the field.
 
+A value can have attributes, such as `"labels": ["title", ["rating", {"comment": "From Max"}]]`. To change only the attributes, send `["patch", "rating", {"comment": "Checked"}]`. The Field Attribute concept describes the syntax.
+
 Returns the transaction result with changesets and HTTP `201`.
 
 `warnings` lists the problems that occurred after the transaction was saved, for example a Markdown file that could not be written. It is empty when there are none. Do not send the transaction again because of a warning: the change is already saved.

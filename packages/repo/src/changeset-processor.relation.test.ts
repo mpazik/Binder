@@ -118,8 +118,8 @@ describe("changeset processor relations", () => {
           tags: [
             "seq",
             [
-              ["remove", "urgent"],
-              ["remove", "important"],
+              ["remove", "urgent", 0],
+              ["remove", "important", 0],
             ],
           ],
         },
@@ -141,7 +141,7 @@ describe("changeset processor relations", () => {
           type: ["clear", mockTaskType.type],
           name: ["clear", mockTaskType.name],
           description: ["clear", mockTaskType.description],
-          fields: ["seq", mockTaskType.fields.map((f) => ["remove", f])],
+          fields: ["seq", mockTaskType.fields.map((f) => ["remove", f, 0])],
         },
       });
     });
@@ -195,7 +195,7 @@ describe("changeset processor relations", () => {
       );
 
       expect(result[mockTaskWithOwnersUid]).toEqual({
-        members: ["seq", [["remove", mockUserUid]]],
+        members: ["seq", [["remove", mockUserUid, 0]]],
       });
     });
 
@@ -215,7 +215,7 @@ describe("changeset processor relations", () => {
       );
 
       expect(result[mockTask2Uid]).toEqual({
-        [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid]]],
+        [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid, 0]]],
       });
     });
   });
@@ -265,7 +265,7 @@ describe("changeset processor relations", () => {
       await check(
         [{ uid: mockTaskWithOwnersUid, members: [["insert", mockUserKey]] }],
         "members",
-        ["seq", [["insert", mockUserUid]]],
+        ["seq", [["insert", mockUserUid, 0]]],
       );
     });
 
@@ -279,7 +279,7 @@ describe("changeset processor relations", () => {
           },
         ],
         "members",
-        ["seq", [["insert", [mockUserUid, { role: "admin" }]]]],
+        ["seq", [["insert", [mockUserUid, { role: "admin" }], 0]]],
       );
     });
 
@@ -750,7 +750,7 @@ describe("changeset processor relations", () => {
           },
           {
             [mockTask1Uid]: {
-              [mockRelatedToFieldKey]: ["seq", [["insert", mockTask3Uid]]],
+              [mockRelatedToFieldKey]: ["seq", [["insert", mockTask3Uid, 0]]],
             },
             [mockTask3Uid]: {
               [mockRelatedToFieldKey]: ["seq", [["insert", mockTask1Uid]]],
@@ -767,10 +767,10 @@ describe("changeset processor relations", () => {
           },
           {
             [mockTask1Uid]: {
-              [mockRelatedToFieldKey]: ["seq", [["remove", mockTask2Uid]]],
+              [mockRelatedToFieldKey]: ["seq", [["remove", mockTask2Uid, 0]]],
             },
             [mockTask2Uid]: {
-              [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid]]],
+              [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid, 0]]],
             },
           },
         ));
@@ -790,13 +790,13 @@ describe("changeset processor relations", () => {
               [mockRelatedToFieldKey]: [
                 "seq",
                 [
-                  ["remove", mockTask2Uid],
-                  ["insert", mockTask3Uid],
+                  ["remove", mockTask2Uid, 0],
+                  ["insert", mockTask3Uid, 0],
                 ],
               ],
             },
             [mockTask2Uid]: {
-              [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid]]],
+              [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid, 0]]],
             },
             [mockTask3Uid]: {
               [mockRelatedToFieldKey]: ["seq", [["insert", mockTask1Uid]]],
@@ -896,7 +896,8 @@ describe("changeset processor relations", () => {
         );
 
         expect(taskBChangeset[mockRelatedToFieldKey]).toEqual([
-          ["insert", taskAUid],
+          "seq",
+          [["insert", taskAUid, 0]],
         ]);
         expect(result[taskAUid]).toMatchObject({
           [mockRelatedToFieldKey]: ["seq", [["insert", taskBUid]]],
@@ -955,7 +956,7 @@ describe("changeset processor relations", () => {
           );
 
           expect(result[mockTask2Uid]).toEqual({
-            [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid]]],
+            [mockRelatedToFieldKey]: ["seq", [["remove", mockTask1Uid, 0]]],
           });
           expect(result[mockTask3Uid]).toEqual({
             [mockRelatedToFieldKey]: ["seq", [["insert", mockTask1Uid]]],
@@ -1027,6 +1028,270 @@ describe("changeset processor relations", () => {
       });
     });
 
+    describe("links with attributes", () => {
+      const role = { role: "lead" };
+      const projectLink = [mockProjectUid, role];
+      const task2 = { ...mockTask2Record, project: projectLink } as Fieldset;
+      const user = {
+        ...mockUserRecord,
+        [mockPartnerFieldKey]: mockUser2Uid,
+      } as Fieldset;
+      const user2 = {
+        ...mockUser2Record,
+        [mockPartnerFieldKey]: mockUserUid,
+      } as Fieldset;
+      const user3Uid = "_userBirdP0" as RecordUid;
+      const user3 = {
+        ...mockUser2Record,
+        id: 7 as EntityId,
+        uid: user3Uid,
+        email: "birdperson@example.com",
+      };
+
+      const check = async (
+        entities: Fieldset[],
+        inputs: Fieldset[],
+        expected: EntitiesChangeset<"record">,
+      ) => {
+        await setup(...entities);
+        expect(
+          await process(inputs as EntityChangesetInput<"record">[]),
+        ).toBeOkWith(expected);
+      };
+
+      it("patches a single link named by its key", () =>
+        check(
+          [mockProjectRecord, mockTask2Record],
+          [{ uid: mockTask2Uid, project: ["patch", mockProjectKey, role] }],
+          { [mockTask2Uid]: { project: ["patch", role] } },
+        ));
+
+      it("patches a link in a list named by its key", () =>
+        check(
+          [task1WithRelated, task2WithRelated],
+          [
+            {
+              uid: mockTask1Uid,
+              relatedTo: ["patch", mockTask2Record.key, role],
+            },
+          ],
+          {
+            [mockTask1Uid]: {
+              relatedTo: ["seq", [["patch", mockTask2Uid, role]]],
+            },
+          },
+        ));
+
+      it("stores a link named by its key with the UID", () =>
+        check(
+          [mockProjectRecord, task2Unlinked],
+          [{ uid: mockTask2Uid, project: [mockProjectKey, role] }],
+          { [mockTask2Uid]: { project: ["set", projectLink] } },
+        ));
+
+      it("rejects attributes on a list that the linked records store", async () => {
+        await setup(mockProjectRecord, task2Unlinked);
+        await checkErrors(
+          [{ uid: mockProjectUid, tasks: [[mockTask2Uid, role]] }],
+          [
+            expect.objectContaining({
+              message: expect.stringContaining(mockProjectFieldKey),
+            }),
+          ],
+        );
+      });
+
+      it("1:M: task linked with a role loses the link when its project removes it", () =>
+        check(
+          [mockProjectRecord, task2],
+          [{ uid: mockProjectUid, tasks: ["remove", mockTask2Uid] }],
+          { [mockTask2Uid]: { project: ["set", null, projectLink] } },
+        ));
+
+      it("1:M: keeps the attributes of a child that stays in the list", () =>
+        check(
+          [mockProjectRecord, task2],
+          [{ uid: mockProjectUid, tasks: [mockTask2Uid] }],
+          {},
+        ));
+
+      describe("1:M: role sent with a task that its project also lists", () => {
+        const task = { uid: mockTask2Uid, project: projectLink } as Fieldset;
+        const project = { uid: mockProjectUid, tasks: [mockTask2Uid] };
+        const checkRoleKept = (inputs: Fieldset[]) =>
+          check([mockProjectRecord, task2Unlinked], inputs, {
+            [mockTask2Uid]: { project: ["set", projectLink] },
+          });
+
+        it("is kept when the task comes before the project", () =>
+          checkRoleKept([task, project]));
+
+        it("is kept when the project comes before the task", () =>
+          checkRoleKept([project, task]));
+      });
+
+      describe("1:1: role sent with one of two partners that link to each other", () => {
+        const withRole = { uid: mockUserUid, partner: [mockUser2Uid, role] };
+        const withoutRole = { uid: mockUser2Uid, partner: mockUserUid };
+        const checkRoleKept = (inputs: Fieldset[]) =>
+          check([mockUserRecord, mockUser2Record], inputs, {
+            [mockUserUid]: { partner: ["set", [mockUser2Uid, role]] },
+            [mockUser2Uid]: { partner: ["set", mockUserUid] },
+          });
+
+        it("is kept when the partner with the role comes first", () =>
+          checkRoleKept([withRole, withoutRole]));
+
+        it("is kept when the partner with the role comes last", () =>
+          checkRoleKept([withoutRole, withRole]));
+      });
+
+      describe("1:M: task moves to another project when the changes come in the order", () => {
+        const otherProjectUid = "_projOther0" as RecordUid;
+        const otherProject = {
+          ...mockProjectRecord,
+          id: 10 as EntityId,
+          uid: otherProjectUid,
+          key: "other-project" as RecordKey,
+        };
+        const task = { uid: mockTask2Uid, project: otherProjectUid };
+        const oldProject = {
+          uid: mockProjectUid,
+          tasks: ["remove", mockTask2Uid],
+        };
+        const newProject = {
+          uid: otherProjectUid,
+          tasks: ["insert", mockTask2Uid],
+        };
+        const checkMoved = (inputs: Fieldset[]) =>
+          check([mockProjectRecord, mockTask2Record, otherProject], inputs, {
+            [mockTask2Uid]: {
+              project: ["set", otherProjectUid, mockProjectUid],
+            },
+          });
+
+        it("task, old project, new project", () =>
+          checkMoved([task, oldProject, newProject]));
+
+        it("task, new project, old project", () =>
+          checkMoved([task, newProject, oldProject]));
+
+        it("old project, task, new project", () =>
+          checkMoved([oldProject, task, newProject]));
+
+        it("old project, new project, task", () =>
+          checkMoved([oldProject, newProject, task]));
+
+        it("new project, task, old project", () =>
+          checkMoved([newProject, task, oldProject]));
+
+        it("new project, old project, task", () =>
+          checkMoved([newProject, oldProject, task]));
+      });
+
+      describe("1:1: user moves to another partner when the changes come in the order", () => {
+        const movedUser = { uid: mockUserUid, partner: user3Uid };
+        const oldPartner = { uid: mockUser2Uid, partner: null };
+        const newPartner = { uid: user3Uid, partner: mockUserUid };
+        const checkMoved = (inputs: Fieldset[]) =>
+          check([user, user2, user3], inputs, {
+            [mockUserUid]: { partner: ["set", user3Uid, mockUser2Uid] },
+            [mockUser2Uid]: { partner: ["set", null, mockUserUid] },
+            [user3Uid]: { partner: ["set", mockUserUid] },
+          });
+
+        it("user, old partner, new partner", () =>
+          checkMoved([movedUser, oldPartner, newPartner]));
+
+        it("user, new partner, old partner", () =>
+          checkMoved([movedUser, newPartner, oldPartner]));
+
+        it("old partner, user, new partner", () =>
+          checkMoved([oldPartner, movedUser, newPartner]));
+
+        it("old partner, new partner, user", () =>
+          checkMoved([oldPartner, newPartner, movedUser]));
+
+        it("new partner, user, old partner", () =>
+          checkMoved([newPartner, movedUser, oldPartner]));
+
+        it("new partner, old partner, user", () =>
+          checkMoved([newPartner, oldPartner, movedUser]));
+      });
+
+      it("M:M: stores the attributes on one side", () =>
+        check(
+          [mockTask1Record, mockTask2Record],
+          [{ uid: mockTask1Uid, relatedTo: [[mockTask2Uid, role]] }],
+          {
+            [mockTask1Uid]: { relatedTo: ["set", [[mockTask2Uid, role]]] },
+            [mockTask2Uid]: { relatedTo: ["seq", [["insert", mockTask1Uid]]] },
+          },
+        ));
+
+      it("M:M: removes the link from the side without attributes", () =>
+        check(
+          [
+            { ...mockTask1Record, relatedTo: [[mockTask2Uid, role]] },
+            task2WithRelated,
+          ],
+          [{ uid: mockTask2Uid, relatedTo: ["remove", mockTask1Uid] }],
+          {
+            [mockTask1Uid]: {
+              relatedTo: ["seq", [["remove", [mockTask2Uid, role], 0]]],
+            },
+            [mockTask2Uid]: {
+              relatedTo: ["seq", [["remove", mockTask1Uid, 0]]],
+            },
+          },
+        ));
+
+      describe("M:M: record that is linked twice", () => {
+        const twice = [
+          [mockTask2Uid, { role: "a" }],
+          [mockTask2Uid, { role: "b" }],
+        ];
+        beforeEach(() =>
+          setup(
+            { ...mockTask1Record, relatedTo: twice },
+            { ...mockTask2Record, relatedTo: [mockTask1Uid, mockTask1Uid] },
+          ),
+        );
+
+        it("removal of the link on the linked record is refused", async () =>
+          expect(
+            await process([
+              { uid: mockTask2Uid, relatedTo: [["remove", mockTask1Uid]] },
+            ]),
+          ).toBeErrWithKey("invalid-field-edit"));
+
+        it("deletion of the linked record clears both links to it", async () => {
+          await applyAndCommit(
+            throwIfError(await process([{ uid: mockTask2Uid, $delete: true }])),
+          );
+          expect(
+            await getField(mockTask1Uid, mockRelatedToFieldKey),
+          ).toBeUndefined();
+        });
+      });
+
+      it("clears a link to a deleted record that has no inverse", () =>
+        check(
+          [
+            mockUserRecord,
+            { ...mockTask1Record, assignedTo: [mockUserUid, role] },
+            { ...mockTask3Record, owners: [[mockUserUid, role]] },
+          ],
+          [{ uid: mockUserUid, $delete: true }],
+          expect.objectContaining({
+            [mockTask1Uid]: { assignedTo: ["clear", [mockUserUid, role]] },
+            [mockTask3Uid]: {
+              owners: ["seq", [["remove", [mockUserUid, role], 0]]],
+            },
+          }),
+        ));
+    });
+
     describe("delete with broken inverse", () => {
       it("M:M: delete source with dangling forward ref succeeds without asserting", async () => {
         // Broken state: task1.relatesTo=[task2] but task2 has no relatesTo.
@@ -1039,6 +1304,27 @@ describe("changeset processor relations", () => {
 
         expect(result[mockTask2Uid]).toBeUndefined();
         await applyAndCommit(result);
+      });
+
+      it("M:M: deletion clears every occurrence when the inverse has fewer links", async () => {
+        await setup(
+          {
+            ...mockTask1Record,
+            relatedTo: [
+              [mockTask2Uid, { role: "a" }],
+              mockTask3Uid,
+              [mockTask2Uid, { role: "b" }],
+            ],
+          },
+          task2WithRelated,
+          mockTask3Record,
+        );
+        await applyAndCommit(
+          throwIfError(await process([{ uid: mockTask2Uid, $delete: true }])),
+        );
+        expect(await getField(mockTask1Uid, mockRelatedToFieldKey)).toEqual([
+          mockTask3Uid,
+        ]);
       });
 
       it("M:M: delete target of dangling ref cleans up source-side ref", async () => {
@@ -1149,13 +1435,24 @@ describe("changeset processor relations", () => {
           },
         ]));
 
-      it("ignores patch attrs not in field attributes", async () => {
-        await checkSuccess([
-          {
-            uid: mockTaskWithOwnersRecord.uid,
-            owners: [["patch", "user-1", { unknownAttr: "value" }]],
-          },
-        ]);
+      it("rejects patch attrs not in field attributes", async () => {
+        await checkErrors(
+          [
+            {
+              uid: mockTaskWithOwnersRecord.uid,
+              owners: [["patch", "user-1", { unknownAttr: "value" }]],
+            },
+          ],
+          [
+            {
+              index: 0,
+              namespace: "record",
+              field: "owners.unknownAttr",
+              message:
+                'field "owners" does not accept the attribute "unknownAttr". Accepted: role',
+            },
+          ],
+        );
       });
 
       it("validates single patch mutation", async () => {

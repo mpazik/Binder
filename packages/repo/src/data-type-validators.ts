@@ -9,16 +9,23 @@ import {
 } from "@binder/utils";
 import { isValidUid } from "./utils/uid.ts";
 import {
+  canHaveAttributes,
   type ConfigDataType,
   type CoreDataType,
   type DataTypeNs,
   type FieldDef,
+  type FieldDefs,
+  type Fieldset,
+  type FieldValue,
+  getAttributes,
+  getDeclaredAttributes,
   getPlaintextFormat,
   getRichtextFormat,
   type Namespace,
   type RecordDataType,
   periodFormats,
   QueryParamsSchema,
+  stripAttributes,
 } from "./model";
 
 export type DataTypeValidator<D extends string> = (
@@ -42,17 +49,8 @@ export const coreValidators: { [K in CoreDataType]: DataTypeValidator<K> } = {
   },
 
   relation: (value) => {
-    if (typeof value === "string" && value.length > 0) return okVoid;
-    if (
-      Array.isArray(value) &&
-      value.length === 2 &&
-      typeof value[0] === "string" &&
-      value[0].length > 0 &&
-      typeof value[1] === "object" &&
-      value[1] !== null &&
-      !Array.isArray(value[1])
-    )
-      return okVoid;
+    const ref = stripAttributes(value);
+    if (typeof ref === "string" && ref.length > 0) return okVoid;
     return fail(
       "validation-error",
       `Expected non-empty string or [string, object] tuple for relation`,
@@ -264,6 +262,12 @@ const createValidateDataType =
         `Unknown data type: ${fieldDef.dataType}`,
       );
 
+    const validateItem = (item: JsonValue) =>
+      validator(
+        canHaveAttributes(fieldDef) ? stripAttributes(item) : item,
+        fieldDef,
+      );
+
     if (fieldDef.allowMultiple) {
       if (!Array.isArray(value))
         return fail(
@@ -272,7 +276,7 @@ const createValidateDataType =
         );
 
       for (let i = 0; i < value.length; i++) {
-        const result = validator(value[i], fieldDef);
+        const result = validateItem(value[i]);
         if (isErr(result)) {
           const preview = formatValue(value[i]);
           const format =
@@ -289,7 +293,7 @@ const createValidateDataType =
       return okVoid;
     }
 
-    return validator(value, fieldDef);
+    return validateItem(value);
   };
 
 type FieldDefValidator<D extends string> = (
@@ -310,3 +314,57 @@ export const validateDataType = <N extends Namespace>(
   fieldDef: FieldDef<DataTypeNs[N]>,
   value: JsonValue,
 ): Result<void> => namespaceDataTypeValidators[namespace](fieldDef, value);
+
+export type AttributeError = { attribute: string; message: string };
+
+export const validateAttributeSet = <N extends Namespace>(
+  namespace: N,
+  fieldDef: Pick<FieldDef, "key" | "dataType" | "attributes">,
+  attributes: Fieldset,
+  schema: FieldDefs,
+): AttributeError[] => {
+  const declared = getDeclaredAttributes(fieldDef);
+  const isUndeclaredRelation =
+    declared.length === 0 && canHaveAttributes(fieldDef);
+  if (isUndeclaredRelation) return [];
+
+  return Object.entries(attributes).flatMap(([attribute, value]) => {
+    if (value === null || value === undefined) return [];
+    if (!declared.includes(attribute))
+      return {
+        attribute,
+        message:
+          declared.length === 0
+            ? `field "${fieldDef.key}" does not accept attributes`
+            : `field "${fieldDef.key}" does not accept the attribute "${attribute}". Accepted: ${declared.join(", ")}`,
+      };
+    const attributeDef = schema.fields[attribute];
+    if (!attributeDef)
+      return {
+        attribute,
+        message: `attribute "${attribute}" is not defined as a field`,
+      };
+    const result = validateDataType(
+      namespace,
+      attributeDef as FieldDef<DataTypeNs[N]>,
+      value,
+    );
+    return isErr(result)
+      ? { attribute, message: result.error.message ?? "validation failed" }
+      : validateAttributes(namespace, attributeDef, value, schema);
+  });
+};
+
+export const validateAttributes = <N extends Namespace>(
+  namespace: N,
+  fieldDef: FieldDef,
+  value: FieldValue,
+  schema: FieldDefs,
+): AttributeError[] => {
+  if (!canHaveAttributes(fieldDef)) return [];
+  const items: readonly FieldValue[] =
+    fieldDef.allowMultiple && Array.isArray(value) ? value : [value];
+  return items.flatMap((item) =>
+    validateAttributeSet(namespace, fieldDef, getAttributes(item), schema),
+  );
+};

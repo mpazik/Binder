@@ -88,7 +88,7 @@ Use `inverseOf` for bidirectional sync. See [references/relations.md](references
 
 ## Attributes
 
-Attach metadata to field values (e.g. `role` on an `assignedTo` relation). An attribute is just a regular `Field` that another field references via its `attributes` list. See [references/field-attributes.md](references/field-attributes.md) for full details.
+Attach metadata to field values, such as `role` to an `assignedTo` link or `index` to a label. Every data type supports it. An attribute is a regular `Field` that another field references via its `attributes` list. See [references/field-attributes.md](references/field-attributes.md) for full details.
 
 ```yaml
 - author: system
@@ -103,8 +103,6 @@ Attach metadata to field values (e.g. `role` on an `assignedTo` relation). An at
       range: [User]
       attributes: [role]
 ```
-
-> Note: `docs/concepts/field-attribute.md` shows `type: Attribute` in examples — that form is rejected by the runtime. Use `type: Field` for the attribute definition itself.
 
 ## Rendering: Views and Navigation
 

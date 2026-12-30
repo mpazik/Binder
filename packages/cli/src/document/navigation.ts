@@ -19,6 +19,7 @@ import {
   pickByIncludes,
   type QueryParams,
   serializeFieldValue,
+  stripAttributes,
 } from "@binder/repo";
 import {
   assertDefinedPass,
@@ -337,7 +338,7 @@ export const resolvePath = (
       });
     }
     fanOutFields.push(fieldName);
-    fanOutValues.push(value);
+    fanOutValues.push(value.map(stripAttributes));
   }
 
   const narrowedEntities: Fieldset[] =

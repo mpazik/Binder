@@ -10,7 +10,7 @@ import {
   recordDataTypes,
 } from "@binder/repo/model";
 import { type FieldEditorProps, getControlProps } from "./editor.ts";
-import { useView } from "./view.ts";
+import { useUnderlyingValue, useView } from "./view.ts";
 
 export type TextInputKind = "text" | "textarea" | "date" | "datetime-local";
 type TextView = { text: string; input: TextInputKind; isIncomplete?: boolean };
@@ -100,7 +100,10 @@ export type TextEditorState = {
   placeholder: string;
 };
 
-export const useTextEditor = (props: FieldEditorProps): TextEditorState => {
+export const useTextEditor = (
+  editorProps: FieldEditorProps,
+): TextEditorState => {
+  const props = useUnderlyingValue(editorProps);
   const { field } = props;
   const [view, setView] = useView<TextView>(
     props,

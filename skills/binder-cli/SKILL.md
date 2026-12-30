@@ -84,7 +84,9 @@ For 3+ changes or mixed namespace operations, use transaction files instead.
 - `field-=value` — remove from array
 - `field:0+=value` — insert at position
 - `field:last--` — remove last
-- `'fields:title={required: true}'` — patch nested attributes
+- `'assignedTo:alice={role: lead}'` — change attributes of a value. `null` removes one
+- `'assignedTo:0={role: lead}'` — the same by position. Needed when a list has equal values. Quote a number to select it as a value: `'scores:"5"={comment: x}'`
+- `'assignedTo+=[alice, {role: lead}]'` — append a value with attributes
 
 ### Objects
 
@@ -162,7 +164,9 @@ Omit all of these by default. Add a `message` or `tags` only when the user asks 
         status: pending
 ```
 
-List field mutations: `[insert, value]`, `[insert, value, position]`, `[remove, value]`, `[patch, ref, {attrs}]`.
+List field mutations: `[insert, value]`, `[insert, value, position]`, `[remove, value]`, `[remove, null, position]`, `[patch, value, {attrs}]`, `[patch, null, {attrs}, position]`. The patch also works for a field with a single value.
+
+Write a value with attributes as the pair `[value, {attrs}]`. Setting a complete field with plain values removes the attributes.
 
 ## Stages
 

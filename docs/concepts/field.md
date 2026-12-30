@@ -37,13 +37,13 @@ A field definition includes:
 - **dataType**: the value format . See Data Type concept
 - **description**: what this field represents
 - **allowMultiple**: whether the field accepts multiple values
+- **attributes**: which fields can annotate each value. See Field Attribute concept
 
 #### Data-type-specific properties
 
 - **range**: for relation fields, which entity types are valid targets
 - **options**: for option fields, the available choices
 - **inverseOf**: for relation fields, the field on the target that auto-syncs
-- **attributes**: which field attributes can be attached to values
 
 ### Reusability
 

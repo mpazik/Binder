@@ -4,10 +4,15 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
-import { type FieldValue, getDisplayName } from "@binder/repo/model";
+import {
+  type FieldValue,
+  getAttributes,
+  getDisplayName,
+} from "@binder/repo/model";
 import { type FieldEditorProps, getItems, getLabelProps } from "./editor.ts";
 import { AddIcon, DownIcon, RemoveIcon, UpIcon } from "./icons.tsx";
 import { validateField } from "./validate-field.ts";
+import { ValueAttributes } from "./value-attributes.tsx";
 import { useView } from "./view.ts";
 
 export type ListRow = { id: number; value: FieldValue; isAdded?: true };
@@ -116,6 +121,7 @@ export const ListEditor = ({
               aria-label={label}
               aria-describedby={props["aria-describedby"]}
             />
+            <ValueAttributes attributes={getAttributes(row.value)} />
             <div data-slot="binder-list-actions">
               {moveButton("up", index - 1)}
               {moveButton("down", index + 1)}

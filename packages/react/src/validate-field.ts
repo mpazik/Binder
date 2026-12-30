@@ -5,8 +5,10 @@ import {
   type FieldValue,
   getOptionDefsForFieldRef,
   type RecordFieldDef,
+  type RecordSchema,
+  stripFieldAttributes,
 } from "@binder/repo/model";
-import { validateDataType } from "@binder/repo/validation";
+import { validateAttributes, validateDataType } from "@binder/repo/validation";
 import { INCOMPLETE_DATE } from "./text-editor.tsx";
 
 // Editors keep text that they cannot read as the data type, so the validator
@@ -33,13 +35,17 @@ export const validateField = (
   field: FieldDef,
   value: FieldValue | undefined,
   attrs?: FieldAttrDef,
+  schema?: RecordSchema,
 ): string[] => {
   if (value === null || value === undefined)
     return attrs?.required ? ["A value is required"] : [];
 
   const describeUnread = unreadText[field.dataType];
   if (describeUnread) {
-    const items: readonly FieldValue[] = Array.isArray(value) ? value : [value];
+    const underlying = stripFieldAttributes(field, value);
+    const items: readonly FieldValue[] = Array.isArray(underlying)
+      ? underlying
+      : [underlying];
     const problems = items
       .filter((item) => typeof item === "string")
       .map(describeUnread)
@@ -55,5 +61,9 @@ export const validateField = (
     } as RecordFieldDef,
     value,
   );
-  return isErr(result) ? [result.error.message ?? "Invalid value"] : [];
+  if (isErr(result)) return [result.error.message ?? "Invalid value"];
+  if (!schema) return [];
+  return validateAttributes("record", field, value, schema).map(
+    ({ attribute, message }) => `${attribute}: ${message}`,
+  );
 };

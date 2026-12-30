@@ -7,6 +7,7 @@ import {
 } from "./schema";
 import type { DbTransaction } from "./db.ts";
 import { resolveEntityRefs } from "./entity-store.ts";
+import { canHoldStoredAttributes } from "./model/attributed-value.ts";
 import { RangeFilterSchema } from "./model/query.ts";
 import {
   getSearchableFields,
@@ -18,6 +19,7 @@ import {
 import type {
   EntityRef,
   EntitySchema,
+  FieldDef,
   Filter,
   Filters,
   NamespaceEditable,
@@ -33,13 +35,35 @@ export {
 
 type EntityTable = typeof recordTable | typeof configTable;
 
-const getFieldSql = (table: EntityTable, fieldKey: string): SQL => {
+const getValuePathSql = (
+  table: EntityTable,
+  fieldKey: string,
+  fieldDef: FieldDef | undefined,
+): SQL => {
+  const path = `$.${fieldKey}`;
+  const isStoredAsIs =
+    !fieldDef || fieldDef.allowMultiple || !canHoldStoredAttributes(fieldDef);
+  return isStoredAsIs
+    ? sql`${path}`
+    : sql`CASE json_type(${table.fields}, ${`${path}[1]`}) WHEN 'object' THEN ${`${path}[0]`} ELSE ${path} END`;
+};
+
+export const getFieldSql = (
+  table: EntityTable,
+  fieldKey: string,
+  fieldDef: FieldDef | undefined,
+): SQL => {
   if (includes(tableStoredFields, fieldKey)) {
     const column = table[fieldKey as keyof EntityTable];
     return sql`${column}`;
   }
-  return sql`json_extract(${table.fields}, ${`$.${fieldKey}`})`;
+  return sql`json_extract(${table.fields}, ${getValuePathSql(table, fieldKey, fieldDef)})`;
 };
+
+const itemSql = sql`CASE json_each.type WHEN 'array' THEN json_extract(json_each.value, '$[0]') ELSE json_each.value END`;
+
+const someItem = (listSql: SQL, condition: SQL): SQL =>
+  sql`EXISTS (SELECT 1 FROM json_each(${listSql}) WHERE ${condition})`;
 
 const buildFilterCondition = (
   table: EntityTable,
@@ -47,17 +71,17 @@ const buildFilterCondition = (
   filter: Filter,
   schema: EntitySchema,
 ): SQL | undefined => {
-  const fieldSql = getFieldSql(table, fieldKey);
-  const normalized = normalizeFilter(filter);
   const fieldDef = schema.fields[fieldKey];
+  const fieldSql = getFieldSql(table, fieldKey, fieldDef);
+  const normalized = normalizeFilter(filter);
   const isMultiValue = fieldDef?.allowMultiple === true;
+  const matchValue = (toCondition: (valueSql: SQL) => SQL): SQL =>
+    isMultiValue
+      ? someItem(fieldSql, toCondition(itemSql))
+      : toCondition(fieldSql);
 
-  if (!isComplexNormalized(normalized)) {
-    if (isMultiValue) {
-      return sql`EXISTS (SELECT 1 FROM json_each(${fieldSql}) WHERE value = ${normalized})`;
-    }
-    return sql`${fieldSql} = ${normalized}`;
-  }
+  if (!isComplexNormalized(normalized))
+    return matchValue((it) => sql`${it} = ${normalized}`);
 
   const { op, value } = normalized;
 
@@ -74,7 +98,7 @@ const buildFilterCondition = (
       // not just SQLite's storage class, to avoid treating true as numeric 1.
       const typeSql = includes(tableStoredFields, fieldKey)
         ? sql`typeof(${fieldSql})`
-        : sql`json_type(${table.fields}, ${`$.${fieldKey}`})`;
+        : sql`json_type(${table.fields}, ${getValuePathSql(table, fieldKey, fieldDef)})`;
       const typeCondition =
         typeof lower.value === "number"
           ? sql`${typeSql} IN ('integer', 'real')`
@@ -90,63 +114,50 @@ const buildFilterCondition = (
       );
     }
     case "eq":
-      if (isMultiValue) {
-        return sql`EXISTS (SELECT 1 FROM json_each(${fieldSql}) WHERE value = ${value})`;
-      }
-      return sql`${fieldSql} = ${value}`;
+      return matchValue((it) => sql`${it} = ${value}`);
 
     case "not":
-      if (isMultiValue) {
-        return sql`NOT EXISTS (SELECT 1 FROM json_each(${fieldSql}) WHERE value = ${value})`;
-      }
-      return sql`${fieldSql} != ${value}`;
+      return isMultiValue
+        ? sql`NOT ${someItem(fieldSql, sql`${itemSql} = ${value}`)}`
+        : sql`${fieldSql} != ${value}`;
 
     case "in":
+    case "notIn": {
       if (!Array.isArray(value) || value.length === 0) return undefined;
-      if (isMultiValue) {
-        return sql`EXISTS (SELECT 1 FROM json_each(${fieldSql}) WHERE value IN (${sql.join(
-          value.map((v) => sql`${v}`),
-          sql`, `,
-        )}))`;
-      }
-      return sql`${fieldSql} IN (${sql.join(
+      const values = sql.join(
         value.map((v) => sql`${v}`),
         sql`, `,
-      )})`;
-
-    case "notIn":
-      if (!Array.isArray(value) || value.length === 0) return undefined;
-      if (isMultiValue) {
-        return sql`NOT EXISTS (SELECT 1 FROM json_each(${fieldSql}) WHERE value IN (${sql.join(
-          value.map((v) => sql`${v}`),
-          sql`, `,
-        )}))`;
-      }
-      return sql`${fieldSql} NOT IN (${sql.join(
-        value.map((v) => sql`${v}`),
-        sql`, `,
-      )})`;
+      );
+      if (op === "in") return matchValue((it) => sql`${it} IN (${values})`);
+      return isMultiValue
+        ? sql`NOT ${someItem(fieldSql, sql`${itemSql} IN (${values})`)}`
+        : sql`${fieldSql} NOT IN (${values})`;
+    }
 
     case "match":
     case "contains":
       if (typeof value !== "string") return undefined;
-      return sql`${fieldSql} LIKE ${"%" + value + "%"}`;
+      return matchValue((it) => sql`${it} LIKE ${"%" + value + "%"}`);
 
-    case "notContains":
+    case "notContains": {
       if (typeof value !== "string") return undefined;
-      return sql`${fieldSql} NOT LIKE ${"%" + value + "%"}`;
+      const pattern = "%" + value + "%";
+      return isMultiValue
+        ? sql`(${fieldSql} IS NOT NULL AND NOT ${someItem(fieldSql, sql`${itemSql} LIKE ${pattern}`)})`
+        : sql`${fieldSql} NOT LIKE ${pattern}`;
+    }
 
     case "lt":
-      return sql`${fieldSql} < ${value}`;
+      return matchValue((it) => sql`${it} < ${value}`);
 
     case "lte":
-      return sql`${fieldSql} <= ${value}`;
+      return matchValue((it) => sql`${it} <= ${value}`);
 
     case "gt":
-      return sql`${fieldSql} > ${value}`;
+      return matchValue((it) => sql`${it} > ${value}`);
 
     case "gte":
-      return sql`${fieldSql} >= ${value}`;
+      return matchValue((it) => sql`${it} >= ${value}`);
 
     case "empty":
       if (isMultiValue) {
@@ -175,11 +186,10 @@ const buildTextSearchCondition = (
 
   const pattern = `%${text}%`;
   const likeClauses = searchableFields.map((field) => {
-    const fieldSql = getFieldSql(table, field.key);
-    if (field.allowMultiple) {
-      return sql`EXISTS (SELECT 1 FROM json_each(${fieldSql}) WHERE value LIKE ${pattern})`;
-    }
-    return sql`${fieldSql} LIKE ${pattern}`;
+    const fieldSql = getFieldSql(table, field.key, field);
+    return field.allowMultiple
+      ? someItem(fieldSql, sql`${itemSql} LIKE ${pattern}`)
+      : sql`${fieldSql} LIKE ${pattern}`;
   });
 
   if (likeClauses.length === 1) return likeClauses[0];
@@ -343,10 +353,15 @@ export const buildWhereClause = (
 export const buildOrderByClause = (
   table: EntityTable,
   orderBy: OrderBy,
+  schema: EntitySchema,
 ): SQL[] =>
   orderBy.map((field) => {
     const descending = field.startsWith("!");
     const fieldKey = descending ? field.slice(1) : field;
-    const fieldSql = getFieldSql(table, fieldKey);
-    return descending ? desc(fieldSql) : asc(fieldSql);
+    const fieldDef = schema.fields[fieldKey];
+    const fieldSql = getFieldSql(table, fieldKey, fieldDef);
+    const sortSql = fieldDef?.allowMultiple
+      ? sql`CASE WHEN ${fieldSql} IS NULL THEN NULL ELSE (SELECT json_group_array(${itemSql}) FROM json_each(${fieldSql})) END`
+      : fieldSql;
+    return descending ? desc(sortSql) : asc(sortSql);
   });

@@ -47,6 +47,7 @@ import {
   type NavigationItem,
   renderNavigation,
   renderNavigationItem,
+  resolvePath,
 } from "./navigation.ts";
 import { mockNavigationConfigInput } from "./navigation.mock.ts";
 import { DOCUMENT_VIEW_KEY, loadViews, type Views } from "./view-entity.ts";
@@ -1109,6 +1110,23 @@ describe("navigation", () => {
         filePath: `${paths.docs}/tasks/${mockTask1Record.title}.md`,
         line: 0,
       });
+    });
+  });
+
+  describe("resolvePath", () => {
+    it("price and alias with a role give paths without the role", () => {
+      const role = { role: "short" };
+      const paths = throwIfError(
+        resolvePath(
+          mockRecordSchema,
+          { path: "{price}/{aliases}" },
+          { price: [5, role], aliases: [["second", role], "first"] },
+        ),
+      );
+      expect(paths).toEqual([
+        expect.objectContaining({ path: "5/second.yaml" }),
+        expect.objectContaining({ path: "5/first.yaml" }),
+      ]);
     });
   });
 

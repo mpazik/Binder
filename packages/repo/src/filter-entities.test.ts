@@ -5,6 +5,7 @@ import { openDb } from "./db.ts";
 import { recordTable } from "./schema.ts";
 import {
   FiltersSchema,
+  type Fieldset,
   type FieldValue,
   type Filters,
   type EntitySchema,
@@ -19,7 +20,35 @@ import {
   buildWhereClause,
   normalizeFilters,
 } from "./filter-entities.ts";
+import { mockAttributedRecordSchema } from "./model/attributed-value.mock.ts";
 import { mockRecordSchema } from "./model/schema.mock.ts";
+
+const findMatchingIndexes = (
+  filters: Filters,
+  records: Fieldset[],
+  schema: EntitySchema,
+): { sql: number[]; memory: number[] } => {
+  const db = throwIfError(openDb({ memory: true }));
+  using sqlite = db.$client;
+  const insert = sqlite.query(
+    "INSERT INTO records (id, uid, type, fields) VALUES (?, ?, 'Task', ?)",
+  );
+  records.forEach((record, index) => {
+    insert.run(index + 1, `record-${index}`, JSON.stringify(record));
+  });
+  const rows = db
+    .select({ id: recordTable.id })
+    .from(recordTable)
+    .where(buildWhereClause(recordTable, filters, schema))
+    .orderBy(recordTable.id)
+    .all();
+  return {
+    sql: rows.map((row) => Number(row.id) - 1),
+    memory: records.flatMap((record, index) =>
+      matchesFilters(filters, record, schema) ? [index] : [],
+    ),
+  };
+};
 
 describe("range SQL and in-memory evaluation", () => {
   const periodField = (key: string, periodFormat?: PeriodFormat): FieldDef => ({
@@ -47,36 +76,13 @@ describe("range SQL and in-memory evaluation", () => {
     schema: EntitySchema = mockRecordSchema,
   ): void => {
     const filters = FiltersSchema.parse({ [field]: { op: "range", value } });
-    const db = throwIfError(openDb({ memory: true }));
-    using sqlite = db.$client;
-    const insert = sqlite.query(
-      "INSERT INTO records (id, uid, type, fields) VALUES (?, ?, 'Task', ?)",
+    const records = candidates.map((candidate) =>
+      candidate === undefined ? {} : { [field]: candidate },
     );
-    candidates.forEach((candidate, index) => {
-      insert.run(
-        index + 1,
-        `range-${index}`,
-        JSON.stringify({ [field]: candidate }),
-      );
-    });
-    const rows = db
-      .select({ id: recordTable.id })
-      .from(recordTable)
-      .where(buildWhereClause(recordTable, filters, schema))
-      .orderBy(recordTable.id)
-      .all();
-    const memory = candidates.flatMap((candidate, index) =>
-      matchesFilters(
-        filters,
-        candidate === undefined ? {} : { [field]: candidate },
-        schema,
-      )
-        ? [index + 1]
-        : [],
-    );
-    expect({ sql: rows.map((row) => Number(row.id)), memory }).toEqual({
-      sql: expected,
-      memory: expected,
+    const indexes = expected.map((id) => id - 1);
+    expect(findMatchingIndexes(filters, records, schema)).toEqual({
+      sql: indexes,
+      memory: indexes,
     });
   };
 
@@ -244,6 +250,147 @@ describe("range SQL and in-memory evaluation", () => {
     checkInvalidField({ aliases: { op: "range", value: [3, 9] } }));
   it("rejects range on relation fields", () =>
     checkInvalidField({ project: { op: "range", value: [3, 9] } }));
+});
+
+describe("values with attributes in SQL and in memory", () => {
+  const note = { role: "comment" };
+  const plain: Fieldset = {
+    aliases: ["title", "rating"],
+    scores: [1, 5],
+    email: "rating",
+    price: 5,
+    favorite: true,
+    dueDate: "2026-01-02",
+  };
+  const attributed: Fieldset = {
+    aliases: ["title", ["rating", note]],
+    scores: [1, [5, note]],
+    email: ["rating", note],
+    price: [5, note],
+    favorite: [true, note],
+    dueDate: ["2026-01-02", note],
+  };
+  /** Both records must give the same result, because filters ignore attributes. */
+  const check = (filters: Filters, isMatch: boolean) => {
+    const expected = isMatch ? [0, 1] : [];
+    expect(
+      findMatchingIndexes(
+        filters,
+        [plain, attributed],
+        mockAttributedRecordSchema,
+      ),
+    ).toEqual({ sql: expected, memory: expected });
+  };
+
+  const matching: [name: string, Filters][] = [
+    ["list with the wanted value is found", { aliases: "rating" }],
+    [
+      "list with the value of an equality filter is found",
+      { aliases: { op: "eq", value: "rating" } },
+    ],
+    [
+      "list without the excluded value is found",
+      { aliases: { op: "not", value: "missing" } },
+    ],
+    [
+      "list with one of the wanted values is found",
+      { aliases: { op: "in", value: ["rating", "x"] } },
+    ],
+    [
+      "list with the wanted text inside a value is found",
+      { aliases: { op: "contains", value: "atin" } },
+    ],
+    [
+      "list with the excluded text only in an attribute is found",
+      { aliases: { op: "notContains", value: "comment" } },
+    ],
+    [
+      "filled list is found when filled lists are wanted",
+      { aliases: { op: "empty", value: false } },
+    ],
+    ["list with the wanted number is found", { scores: 5 }],
+    [
+      "list with a number at the lower limit is found",
+      { scores: { op: "gte", value: 5 } },
+    ],
+    ["text equal to the wanted value is found", { email: "rating" }],
+    [
+      "filled text is found when filled texts are wanted",
+      { email: { op: "empty", value: false } },
+    ],
+    ["number equal to the wanted value is found", { price: 5 }],
+    [
+      "number among the wanted values is found",
+      { price: { op: "in", value: [5] } },
+    ],
+    ["number above the limit is found", { price: { op: "gt", value: 4 } }],
+    [
+      "number inside the range is found",
+      { price: { op: "range", value: [4, 6] } },
+    ],
+    ["answer equal to the wanted one is found", { favorite: true }],
+    [
+      "date at the upper limit is found",
+      { dueDate: { op: "lte", value: "2026-01-02" } },
+    ],
+    ["record with the searched text in a value is found", { $text: "rating" }],
+  ];
+
+  it.each(matching)("%s", (_, filters) => check(filters, true));
+
+  const excluded: [name: string, Filters][] = [
+    ["list without the wanted value is not found", { aliases: "missing" }],
+    [
+      "list with the excluded value is not found",
+      { aliases: { op: "not", value: "rating" } },
+    ],
+    [
+      "list with one of the excluded values is not found",
+      { aliases: { op: "notIn", value: ["rating", "x"] } },
+    ],
+    [
+      "list with the wanted text only as the name of an attribute is not found",
+      { aliases: { op: "contains", value: "role" } },
+    ],
+    [
+      "list with the wanted text only in an attribute is not found",
+      { aliases: { op: "contains", value: "comment" } },
+    ],
+    [
+      "list with the excluded text inside a value is not found",
+      { aliases: { op: "notContains", value: "atin" } },
+    ],
+    [
+      "filled list is not found when empty lists are wanted",
+      { aliases: { op: "empty", value: true } },
+    ],
+    [
+      "list without a number above the limit is not found",
+      { scores: { op: "gt", value: 5 } },
+    ],
+    [
+      "list without a number below the limit is not found",
+      { scores: { op: "lt", value: 1 } },
+    ],
+    [
+      "text with the wanted text only in its attribute is not found",
+      { email: { op: "contains", value: "comment" } },
+    ],
+    [
+      "text equal to the excluded value is not found",
+      { email: { op: "not", value: "rating" } },
+    ],
+    [
+      "number outside the range is not found",
+      { price: { op: "range", value: [6, 7] } },
+    ],
+    [
+      "record with the searched text only in an attribute is not found",
+      { $text: "comment" },
+    ],
+  ];
+
+  it.each(excluded)("%s", (_, filters) => check(filters, false));
 });
 
 describe("filter-entities", () => {

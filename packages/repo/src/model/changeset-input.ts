@@ -8,19 +8,17 @@ import {
   objTupleToTuple,
   omit,
 } from "@binder/utils";
+import { canHaveAttributes, isAttributedValue } from "./attributed-value.ts";
 import type { EntityRef, EntityRefInput } from "./entity.ts";
 import { type FieldKey, type Fieldset, type FieldValue } from "./field.ts";
 import { getMultiValueDelimiter, splitByDelimiter } from "./text-format.ts";
-import {
-  coerceFieldset,
-  coerceFieldValue,
-  type FieldDefs,
-} from "./value-coercion.ts";
+import { coerceFieldValue, type FieldDefs } from "./value-coercion.ts";
 import type { NamespaceEditable, NamespaceSchema } from "./namespace.ts";
 import {
   compactValueChange,
   type FieldChangeset,
   isListMutation,
+  isPatchMutation,
   isValueChange,
   type ListMutation,
   type ValueChange,
@@ -32,20 +30,23 @@ import type { TextDiffOp } from "./text-diff.ts";
 
 export type ListMutationInputValue = FieldValue | ObjTuple<string, Fieldset>;
 
+export type ListPositionInput = number | "last";
+
 export type ListMutationInputInsert = [
   kind: "insert",
   value: ListMutationInputValue,
-  position?: number,
+  position?: ListPositionInput,
 ];
 export type ListMutationInputRemove = [
   kind: "remove",
   value: ListMutationInputValue,
-  position?: number,
+  position?: ListPositionInput,
 ];
 export type ListMutationInputPatch = [
   kind: "patch",
-  ref: string,
+  value: FieldValue,
   attrs: Fieldset,
+  position?: ListPositionInput,
 ];
 
 export type ListMutationInput =
@@ -74,13 +75,29 @@ export const isListMutationInputArray = (
       isListMutationInput(item as unknown as FieldChangeInput),
   );
 
+export const getMutationInputs = (
+  value: FieldChangeInput,
+  fieldDef?: Pick<FieldDef, "dataType" | "attributes" | "allowMultiple">,
+): ListMutationInput[] | undefined => {
+  if (fieldDef && !fieldDef.allowMultiple) {
+    const isAttributePatch =
+      canHaveAttributes(fieldDef) &&
+      isListMutationInput(value) &&
+      value[0] === "patch";
+    return isAttributePatch ? [value] : undefined;
+  }
+  if (isListMutationInputArray(value)) return value;
+  return isListMutationInput(value) ? [value] : undefined;
+};
+
 export const isDiffInput = (
   input: FieldChangeInput,
 ): input is FieldChangeInputDiff =>
   Array.isArray(input) &&
   input.length === 2 &&
   input[0] === "diff" &&
-  Array.isArray(input[1]);
+  Array.isArray(input[1]) &&
+  input[1].every(Array.isArray);
 
 export type FieldChangeInput =
   FieldValue | ListMutationInput | ListMutationInput[] | FieldChangeInputDiff;
@@ -150,42 +167,25 @@ export const normalizeInputValue = (value: FieldValue): FieldValue =>
     ? value.map(normalizeItemInputValue)
     : normalizeItemInputValue(value);
 
-const isRefTuple = (value: unknown): value is [string, Fieldset] =>
-  Array.isArray(value) &&
-  value.length === 2 &&
-  typeof value[0] === "string" &&
-  typeof value[1] === "object" &&
-  value[1] !== null &&
-  !Array.isArray(value[1]);
-
-/** Read the attributes of relation tuples as the types of the attribute fields. */
-const coerceRelationAttrs = (
-  value: FieldValue,
-  schema: FieldDefs,
-): FieldValue => {
-  if (!Array.isArray(value)) return value;
-  if (isRefTuple(value)) return [value[0], coerceFieldset(value[1], schema)];
-  return value.map((item) =>
-    isRefTuple(item) ? [item[0], coerceFieldset(item[1], schema)] : item,
-  );
-};
-
 /**
  * Convert an input value to its stored shape and read it as the type of the
  * field. Without a field definition the value only changes shape.
  */
-const normalizeFieldInputValue = (
+export const normalizeFieldInputValue = (
   value: ListMutationInputValue,
-  fieldDef?: FieldDef,
+  fieldDef?: Pick<FieldDef, "dataType" | "attributes" | "allowMultiple">,
   schema?: FieldDefs,
 ): FieldValue => {
-  if (fieldDef?.dataType === "object") return value;
-  const item = normalizeInputValue(value as FieldValue);
-  if (!fieldDef) return item;
-  const coerced = coerceFieldValue(fieldDef, item);
-  return fieldDef.dataType === "relation" && schema
-    ? coerceRelationAttrs(coerced, schema)
-    : coerced;
+  const input = value as FieldValue;
+  if (!fieldDef) return normalizeInputValue(input);
+  const isPair = !fieldDef.allowMultiple && isAttributedValue(input);
+  return coerceFieldValue(
+    fieldDef,
+    fieldDef.dataType === "relation" && !isPair
+      ? normalizeInputValue(input)
+      : input,
+    schema,
+  );
 };
 
 export const normalizeListMutationInput = (
@@ -193,20 +193,21 @@ export const normalizeListMutationInput = (
   fieldDef?: FieldDef,
   schema?: FieldDefs,
 ): ListMutation => {
+  const itemDef = fieldDef && { ...fieldDef, allowMultiple: false };
   if (input[0] === "patch") {
-    const ref = fieldDef ? coerceFieldValue(fieldDef, input[1]) : input[1];
-    return [
-      "patch",
-      ref as string,
-      normalizeFieldChangesetInput(input[2], schema),
-    ];
+    const [, value, attributes, position] = input;
+    const patched = itemDef ? coerceFieldValue(itemDef, value) : value;
+    const changes = normalizeFieldChangesetInput(attributes, schema);
+    return position == null
+      ? ["patch", patched, changes]
+      : ["patch", patched, changes, position === "last" ? -1 : position];
   }
 
   const [kind, value, position] = input;
-  const normalized = normalizeFieldInputValue(value, fieldDef, schema);
-  return position !== undefined
-    ? [kind, normalized, position]
-    : [kind, normalized];
+  const normalized = normalizeFieldInputValue(value, itemDef, schema);
+  if (position === undefined || (kind === "insert" && position === "last"))
+    return [kind, normalized];
+  return [kind, normalized, position === "last" ? -1 : position];
 };
 
 export const normalizeFieldChangesetInput = (
@@ -216,20 +217,19 @@ export const normalizeFieldChangesetInput = (
   const result: FieldChangeset = {};
   for (const [key, value] of objEntries(input)) {
     const fieldDef = schema?.fields[key];
+    const mutations = getMutationInputs(value, fieldDef);
     if (isDiffInput(value)) {
       result[key] = ["diff", value[1]] satisfies ValueChangeDiff;
-    } else if (isListMutationInputArray(value)) {
-      result[key] = [
-        "seq",
-        value.map((mutation) =>
-          normalizeListMutationInput(mutation, fieldDef, schema),
-        ),
-      ];
-    } else if (isListMutationInput(value)) {
-      result[key] = [
-        "seq",
-        [normalizeListMutationInput(value, fieldDef, schema)],
-      ];
+    } else if (mutations) {
+      const normalized = mutations.map((mutation) =>
+        normalizeListMutationInput(mutation, fieldDef, schema),
+      );
+      const [first] = normalized;
+      const isSingleValue = fieldDef && !fieldDef.allowMultiple;
+      result[key] =
+        isSingleValue && first && isPatchMutation(first)
+          ? ["patch", first[2]]
+          : ["seq", normalized];
     } else {
       result[key] = compactValueChange([
         "set",
@@ -256,21 +256,18 @@ const normalizeFieldValue = (
   if (isDiffInput(value as unknown as FieldChangeInput)) {
     return value as unknown as FieldChangeInputDiff;
   }
-  if (isListMutationInputArray(value)) {
-    return value.map((mutation) =>
-      normalizeListMutationInput(mutation, fieldDef, schema),
-    );
-  }
-  if (isListMutationInput(value)) {
-    return normalizeListMutationInput(value, fieldDef, schema);
-  }
+  const mutations = getMutationInputs(value, fieldDef)?.map((mutation) =>
+    normalizeListMutationInput(mutation, fieldDef, schema),
+  );
+  if (mutations)
+    return isListMutationInputArray(value) ? mutations : mutations[0]!;
   if (fieldDef?.dataType === "optionSet" && Array.isArray(value)) {
     return normalizeOptionSet(value as OptionDefInput[]);
   }
   if (fieldDef?.dataType === "relation") {
     return normalizeFieldInputValue(value, fieldDef, schema);
   }
-  const coerced = fieldDef ? coerceFieldValue(fieldDef, value) : value;
+  const coerced = fieldDef ? coerceFieldValue(fieldDef, value, schema) : value;
   if (fieldDef?.allowMultiple && !Array.isArray(coerced)) {
     if (
       typeof coerced === "string" &&
@@ -353,10 +350,16 @@ const valueChangeToInput = (change: ValueChange): FieldChangeInput => {
   if (change[0] === "seq")
     return change[1].map((m: ListMutation) =>
       m[0] === "patch"
-        ? ([m[0], m[1], changesetToInput(m[2])] as ListMutationInput)
+        ? ([
+            m[0],
+            m[1],
+            changesetToInput(m[2]),
+            ...m.slice(3),
+          ] as ListMutationInput)
         : m,
     );
-  if (change[0] === "patch") return changesetToInput(change[1]) as FieldValue;
+  if (change[0] === "patch")
+    return ["patch", null, changesetToInput(change[1]) as Fieldset];
   if (change[0] === "diff") return ["diff", change[1]];
   assertFailed("Unknown change kind");
 };

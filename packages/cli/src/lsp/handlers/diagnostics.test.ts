@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { FieldDef, FieldValue, FieldsetNested } from "@binder/repo";
 import {
+  mockAttributedRecordSchema,
   mockDueDateField,
   mockRecordSchema,
   mockNotesField,
@@ -37,6 +38,7 @@ describe("diagnostics", () => {
         fieldDef,
         value,
         namespace: "record",
+        schema: mockRecordSchema,
       });
       expect(result).toEqual(expected);
     };
@@ -61,6 +63,7 @@ describe("diagnostics", () => {
         fieldAttrs: { only: ["pending", "active"] },
         value: "complete",
         namespace: "record",
+        schema: mockRecordSchema,
       });
 
       expect(result).toEqual({
@@ -116,6 +119,20 @@ describe("diagnostics", () => {
     it("accepts single value for allowMultiple field (normalized to array)", () => {
       check(mockOwnersField, "user-1", undefined);
     });
+
+    it("price with an attribute that the field does not declare is refused", () =>
+      expect(
+        validateFieldValue({
+          fieldPath: ["price"],
+          fieldDef: mockAttributedRecordSchema.fields.price!,
+          value: [5, { unknown: 1 }],
+          namespace: "record",
+          schema: mockAttributedRecordSchema,
+        }),
+      ).toMatchObject({
+        code: "invalid-value",
+        message: expect.stringContaining("Invalid attribute 'unknown'"),
+      }));
   });
 
   describe("extractRelationRefs", () => {

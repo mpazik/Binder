@@ -9,7 +9,6 @@ import {
 } from "yaml";
 import { includes, isErr, type JsonValue } from "@binder/utils";
 import {
-  coerceFieldValue,
   coerceFilters,
   coreIdentityFieldKeys,
   type EntityType,
@@ -23,7 +22,8 @@ import {
   isIncludesQuery,
   matchesFilters,
   type Namespace,
-  normalizeInputValue,
+  normalizeFieldInputValue,
+  validateAttributes,
   validateDataType,
 } from "@binder/repo";
 import type { ParsedYaml } from "../../document/yaml-cst.ts";
@@ -241,12 +241,8 @@ const visitEntityNode = <N extends Namespace>(
       let jsonValue = yamlNodeToJson(valueNode as ParsedNode);
       if (jsonValue === undefined || jsonValue === null) continue;
 
-      if (fieldDef.dataType === "relation") {
-        jsonValue = normalizeInputValue(jsonValue);
-      }
-
       // Read the value as the field type, as normalization does on sync.
-      jsonValue = coerceFieldValue(fieldDef, jsonValue);
+      jsonValue = normalizeFieldInputValue(jsonValue, fieldDef, schema);
 
       // Normalize single values to arrays for allowMultiple fields. Sync does
       // not wrap text that has no delimiter, so validation refuses it too.
@@ -273,7 +269,23 @@ const visitEntityNode = <N extends Namespace>(
             { fieldKey, value: jsonValue },
           ),
         );
+        continue;
       }
+      for (const { attribute, message } of validateAttributes(
+        context.namespace,
+        effectiveFieldDef,
+        jsonValue,
+        schema,
+      ))
+        errors.push(
+          createValidationError(
+            "invalid-value",
+            `${fieldKey}.${attribute}: ${message}`,
+            getRange(valueNode, lc),
+            "error",
+            { fieldKey, value: jsonValue },
+          ),
+        );
     }
   }
 

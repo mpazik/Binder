@@ -640,6 +640,26 @@ describe("entity-diff", () => {
         );
       });
 
+      it("matches a changed value that had attributes", () => {
+        const role = { role: "estimate" };
+        check(
+          [
+            { title: task1.title, price: 5.5 },
+            { title: task2.title, price: [90, role] },
+          ],
+          [
+            { ...task1, price: [5, role] },
+            { ...task2, price: [90, role] },
+          ],
+          {
+            toCreate: [],
+            toUpdate: [{ uid: mockTask1Uid, price: 5.5 }],
+            toRemove: [],
+          },
+          { filters: { type: "Task" } },
+        );
+      });
+
       it("matches multiple entities by uid in different order", () => {
         check(
           [

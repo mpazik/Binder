@@ -199,7 +199,7 @@ const diffQueryWithEntities = async (
 
   const diffResult = diffQueryResults(
     schema,
-    normalizedResult.data,
+    normalizedResult.data.map((entity) => coerceFieldset(entity, schema)),
     kgResult.data.items,
     interpolatedQuery.data,
   );

@@ -24,6 +24,7 @@ import {
   type NamespaceEditable,
   type NamespaceSchema,
   type TypeDef,
+  validateAttributes,
   validateDataType,
 } from "@binder/repo";
 import { isErr } from "@binder/utils";
@@ -75,17 +76,18 @@ export type FieldValueValidationInput = {
   fieldAttrs?: FieldAttrDef;
   value: FieldValue;
   namespace: NamespaceEditable;
+  schema: EntitySchema;
 };
 
 export const validateFieldValue = (
   input: FieldValueValidationInput,
 ): FieldValidationError | undefined => {
-  const { fieldPath, fieldDef, fieldAttrs, value, namespace } = input;
+  const { fieldPath, fieldDef, fieldAttrs, value, namespace, schema } = input;
 
   if (value === null) return undefined;
 
   // Read the value as the field type, as normalization does on sync.
-  const coercedValue = coerceFieldValue(fieldDef, value);
+  const coercedValue = coerceFieldValue(fieldDef, value, schema);
   const normalizedValue =
     fieldDef.allowMultiple && !Array.isArray(coercedValue)
       ? [coercedValue]
@@ -108,7 +110,19 @@ export const validateFieldValue = (
       message: `Invalid value for field '${fieldPath.join(".")}': ${result.error.message}`,
     };
   }
-  return undefined;
+  const [attributeError] = validateAttributes(
+    namespace,
+    effectiveFieldDef,
+    normalizedValue,
+    schema,
+  );
+  return (
+    attributeError && {
+      fieldPath,
+      code: "invalid-value",
+      message: `Invalid attribute '${attributeError.attribute}' for field '${fieldPath.join(".")}': ${attributeError.message}`,
+    }
+  );
 };
 
 export type RelationRef = {
@@ -228,6 +242,7 @@ export const validateMarkdownFields = (
       fieldAttrs,
       value,
       namespace,
+      schema,
     });
     if (error) errors.push(error);
   };

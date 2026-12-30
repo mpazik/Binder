@@ -19,6 +19,7 @@ import {
   type FieldsetNested,
   type FieldValue,
   type Filters,
+  coerceFieldValue,
   coerceFilters,
   extractUid,
   getDelimiterString,
@@ -30,7 +31,10 @@ import {
   matchesFilters,
   type MultiValueDelimiter,
   parseFieldValue,
+  restoreAttributes,
   splitByDelimiter,
+  stripAttributes,
+  stripFieldAttributes,
 } from "@binder/repo";
 import type { Nodes, Parent, Root, Text } from "mdast";
 import { visit } from "unist-util-visit";
@@ -297,7 +301,8 @@ const renderNestedFieldValues = (
 ): Nodes[] => {
   const values = entities
     .map((entity) => getNestedValue(entity, remainingPath))
-    .filter((v) => v !== null && v !== undefined);
+    .filter((v) => v !== null && v !== undefined)
+    .map((v) => stripFieldAttributes(fieldDef, v));
 
   if (values.length === 0) return [{ type: "text", value: "" }];
 
@@ -489,7 +494,7 @@ const renderViewAstInternal = (
     if (typeof node.url !== "string" || !node.url.includes("{")) return;
     const result = interpolatePlain(node.url, (placeholder) => {
       const path = placeholder.split(".") as FieldPath;
-      const value = getNestedValue(fieldset, path);
+      const value = stripAttributes(getNestedValue(fieldset, path) ?? null);
       if (value === null || value === undefined) return ok(`{${placeholder}}`);
       if (typeof value === "object") return ok("");
       return ok(String(value));
@@ -712,6 +717,22 @@ export const extractFieldsAst = (
 
   const simplifiedView = simplifyViewAst(view);
 
+  // The text of a slot shows only underlying values, so an unchanged value
+  // must get its attributes back.
+  const setSlotValue = (
+    fieldPath: FieldPath,
+    fieldDef: FieldDef,
+    value: FieldValue,
+  ): void => {
+    const previous = getNestedValue(base, fieldPath);
+    const restored = restoreAttributes(
+      fieldDef,
+      coerceFieldValue(fieldDef, value),
+      previous,
+    );
+    accumulator.set(fieldPath, restored);
+  };
+
   const accumulateRelationValue = (
     fieldPath: FieldPath,
     value: FieldValue,
@@ -830,7 +851,7 @@ export const extractFieldsAst = (
       return false;
     }
 
-    accumulator.set(fieldPath, valueResult.data);
+    setSlotValue(fieldPath, fieldDef, valueResult.data);
     state.viewIndex++;
     return true;
   };
@@ -1084,7 +1105,7 @@ export const extractFieldsAst = (
       error = valueResult.error;
       return false;
     }
-    accumulator.set(fieldPath, valueResult.data);
+    setSlotValue(fieldPath, fieldDef, valueResult.data);
     state.viewIndex++;
     return true;
   };

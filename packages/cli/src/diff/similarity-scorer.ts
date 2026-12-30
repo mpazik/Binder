@@ -12,6 +12,7 @@ import {
   getAllFieldsForType,
   isFieldsetNested,
   type RecordDataType,
+  stripFieldAttributes,
 } from "@binder/repo";
 import {
   assertDefined,
@@ -175,9 +176,11 @@ const compareMultiRelation = (
 const compareFieldValues = (
   config: ScorerConfig,
   fieldDef: FieldDef,
-  newVal: FieldValue,
-  oldVal: FieldValue,
+  newValue: FieldValue,
+  oldValue: FieldValue,
 ): number => {
+  const newVal = stripFieldAttributes(fieldDef, newValue);
+  const oldVal = stripFieldAttributes(fieldDef, oldValue);
   if (isEqual(newVal, oldVal)) return 1;
 
   if (fieldDef.dataType === "relation") {

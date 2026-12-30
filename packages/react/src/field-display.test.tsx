@@ -42,6 +42,23 @@ describe("displays", () => {
     it("stored option missing from the options of the field is shown by its key", () =>
       checkText(status, "archived", "archived"));
 
+    it("number with two attributes is followed by both", () =>
+      checkText(
+        createField("Count", "integer"),
+        [5, { note: "estimate", rank: 2 }],
+        "5 (note: estimate, rank: 2)",
+      ));
+
+    it("note on the second of two steps is shown after that step", () =>
+      checkText(
+        createField("Steps", "plaintext", { allowMultiple: true }),
+        ["one", ["two", { note: "x" }]],
+        "onetwo (note: x)",
+      ));
+
+    it("option with an attribute is shown by its name", () =>
+      checkText(status, ["draft", { note: "x" }], "Draft (note: x)"));
+
     it("false is shown as an answer, not as a missing value", () =>
       checkText(createField("Public", "boolean"), false, "No"));
 

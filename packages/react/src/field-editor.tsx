@@ -1,12 +1,17 @@
 import {
   type ComponentType,
+  Fragment,
   type ReactElement,
   useId,
   useRef,
   useState,
 } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { getDisplayName, type RecordDataType } from "@binder/repo/model";
+import {
+  getAttributes,
+  getDisplayName,
+  type RecordDataType,
+} from "@binder/repo/model";
 import {
   ChoiceEditor,
   fitsCheckboxes,
@@ -19,6 +24,7 @@ import { RelationEditor } from "./relation-editor.tsx";
 import { RelationListEditor } from "./relation-list-editor.tsx";
 import { isTagField, TagEditor } from "./tag-editor.tsx";
 import { TextEditor } from "./text-editor.tsx";
+import { ValueAttributes } from "./value-attributes.tsx";
 
 export type FieldEditors = Partial<
   Record<string, ComponentType<FieldEditorProps>>
@@ -80,7 +86,13 @@ export const FieldEditor = ({
     );
   // The key resets the editor state when the host switches to another field.
   if (CustomEditor) return <CustomEditor key={key} {...props} />;
-  if (!allowMultiple) return <Editor key={key} {...props} />;
+  if (!allowMultiple)
+    return (
+      <Fragment key={key}>
+        <Editor {...props} />
+        <ValueAttributes attributes={getAttributes(props.value ?? null)} />
+      </Fragment>
+    );
   if (Editor === ChoiceEditor && fitsCheckboxes(props.field, props.attrs))
     return <MultiChoiceEditor key={key} {...props} />;
   if (Editor === TextEditor && isTagField(props.field))
