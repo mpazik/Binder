@@ -679,22 +679,45 @@ export const renderNavigationItem = async (
           ? [narrowedEntity, ...parentEntities]
           : parentEntities;
 
-        for (const child of item.children) {
-          const childResult = await renderNavigationItem(
-            ctx,
-            child,
-            itemDir,
-            childParentEntities,
-          );
-          if (isErr(childResult)) return childResult;
-
-          appendRenderResult(result, childResult.data);
-        }
+        await renderNavigationItems(
+          ctx,
+          item.children,
+          itemDir,
+          childParentEntities,
+          result,
+        );
       }
     }
   }
 
   return ok(result);
+};
+
+// Orphan cleanup can delete a parent's file if its path is missing from the result.
+const renderNavigationItems = async (
+  ctx: RenderContext,
+  items: NavigationItem[],
+  parentPath: string,
+  parentEntities: Fieldset[],
+  result: RenderResult,
+): Promise<void> => {
+  for (const item of items) {
+    const itemResult = await renderNavigationItem(
+      ctx,
+      item,
+      parentPath,
+      parentEntities,
+    );
+    if (isErr(itemResult)) {
+      const pathPattern = join(parentPath, getPathPattern(item));
+      ctx.log.warn(
+        `Navigation '${pathPattern}' failed to render: ${itemResult.error.message}`,
+      );
+      result.errors.push(itemResult.error);
+      continue;
+    }
+    appendRenderResult(result, itemResult.data);
+  }
 };
 
 export type RenderNavigationCtx = Omit<
@@ -721,18 +744,7 @@ export const renderNavigation = async (
 
   const result = emptyRenderResult();
 
-  for (const item of navigationItems) {
-    const itemResult = await renderNavigationItem(renderCtx, item, "", []);
-    if (isErr(itemResult)) {
-      const pathPattern = getPathPattern(item);
-      ctx.log.warn(
-        `Navigation '${pathPattern}' failed to render: ${itemResult.error.message}`,
-      );
-      result.errors.push(itemResult.error);
-      continue;
-    }
-    appendRenderResult(result, itemResult.data);
-  }
+  await renderNavigationItems(renderCtx, navigationItems, "", [], result);
 
   return ok(result);
 };

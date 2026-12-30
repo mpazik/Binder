@@ -12,6 +12,7 @@ import {
   mockTask1Key,
   mockTask1Record,
   mockTask1Uid,
+  mockTask2Key,
   mockTransactionInitInput,
 } from "@binder/repo/mocks";
 import type { MockFileSystem } from "../lib/filesystem.mock.ts";
@@ -681,6 +682,82 @@ describe("view compatibility", () => {
       throwIfError(await ctx.fs.writeFile(viewFile, original));
       throwIfError(await docsSyncHandler({ ...ctx, args: {} }));
       expect(await docsLintHandler({ ...ctx, args: {} })).toBeOk();
+    });
+
+    it("removes only the incompatible child and its descendants for each parent", async () => {
+      const child = (path: string, parent = "nav-task-pages") => ({
+        type: "Navigation",
+        key: `nav-${path}`,
+        path,
+        parent,
+      });
+      throwIfError(
+        await ctx.kg.update(
+          configs(
+            child("before"),
+            { ...child("details"), view: "task-page" },
+            child("data", "nav-details"),
+            child("after"),
+          ),
+        ),
+      );
+
+      const taskDir = (key: string) => `${mockConfig.paths.docs}/tasks/${key}`;
+      const tasks = [taskDir(mockTask1Key), taskDir(mockTask2Key)];
+      for (const task of tasks) {
+        expect(await ctx.fs.exists(`${task}/details.md`)).toBe(true);
+        expect(await ctx.fs.exists(`${task}/details/data.yaml`)).toBe(true);
+      }
+
+      throwIfError(
+        await ctx.kg.update(
+          configs(incompatibleView, {
+            $ref: "nav-details",
+            view: "broken-view",
+          }),
+        ),
+      );
+
+      for (const task of tasks) {
+        expect(await ctx.fs.exists(`${task}.md`)).toBe(true);
+        expect(await ctx.fs.exists(`${task}/before.yaml`)).toBe(true);
+        expect(await ctx.fs.exists(`${task}/after.yaml`)).toBe(true);
+        expect(await ctx.fs.exists(`${task}/details.md`)).toBe(false);
+        expect(await ctx.fs.exists(`${task}/details/data.yaml`)).toBe(false);
+      }
+
+      const original = throwIfError(await ctx.fs.readFile(taskFile));
+      throwIfError(
+        await ctx.fs.writeFile(
+          taskFile,
+          original.replace(mockTask1Record.title, "Changed title"),
+        ),
+      );
+      const result = await renderDocs({ ...ctx, force: false });
+      expect(result).toBeErrWithKey("render-partial");
+      expect(isErr(result) && result.error.message).toContain("broken-view");
+      expect(isErr(result) && result.error.data).toMatchObject({
+        divergedPaths: [`tasks/${mockTask1Key}.md`],
+      });
+
+      throwIfError(await docsSyncHandler({ ...ctx, args: {} }));
+      const task = taskDir(mockTask1Key);
+      for (const suffix of [".md", "/before.yaml", "/after.yaml"]) {
+        expect(throwIfError(await ctx.fs.readFile(task + suffix))).toContain(
+          "Changed title",
+        );
+      }
+
+      throwIfError(
+        await ctx.kg.update(
+          configs({ $ref: "nav-details", view: "task-page" }),
+        ),
+      );
+      for (const suffix of ["/details.md", "/details/data.yaml"]) {
+        expect(throwIfError(await ctx.fs.readFile(task + suffix))).toContain(
+          "Changed title",
+        );
+      }
     });
 
     describe("with a stored incompatible view in the navigation", () => {
