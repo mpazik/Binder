@@ -96,6 +96,12 @@ The full rendering flow:
 
 If a navigation item fails to render, the error is logged and collected but rendering continues with the remaining items. Orphan cleanup runs against the successfully rendered paths, so stale files from items that did render are still removed. When any errors were collected, the overall result is a partial failure containing both the rendered output and the accumulated errors.
 
+### Formatting-only edits
+
+If you change `status: pending` to `status: 'pending' # plan` in a tracked file, `docs sync` updates the file's snapshot without changing the record or rewriting the file. Saving through the editor does the same. Binder checks the file again before replacing it, so an edit made after sync read the file is still protected.
+
+Quotes and comments belong to the file. When you change the status to `active` in Binder, the same file shows `status: 'active' # plan`. This applies to Markdown preambles and single-record YAML files. Binder uses default formatting if the file is missing, the existing formatting would change the meaning of a value, or you run `docs render --force`.
+
 ### Create by File
 
 Navigation items that include a `where` clause support the reverse direction: dropping a new file at a matching path creates a new entity during sync. The `where` filters (e.g. `type: Task`) seed the entity alongside fields extracted from the file path and content. Items without `where` do not support this — sync requires the entity to already exist. If Binder cannot extract a new file, the sync fails and the file stays unchanged. See the Guarantees section of Bidirectional Document Sync.
