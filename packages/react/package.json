@@ -7,7 +7,7 @@
   "homepage": "https://binder.do",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mpazik/binder.git",
+    "url": "git+https://github.com/mpazik/Binder.git",
     "directory": "packages/react"
   },
   "keywords": [

@@ -4,7 +4,7 @@
   "description": "",
   "type": "module",
   "main": "index.js",
-  "packageManager": "bun@1.2.22",
+  "packageManager": "bun@1.5.0",
   "workspaces": [
     "packages/*"
   ],
@@ -25,9 +25,7 @@
     "check:verify": "prettier --check . && eslint packages/ && bun typecheck && bun run test",
     "mcp:inspect": "bunx @modelcontextprotocol/inspector bun run dev mcp",
     "release": "cd packages/cli && GITHUB_TOKEN=$(gh auth token) bun run release",
-    "postrelease": "bun run release:react",
-    "release:react": "cd packages/react && npm publish",
-    "release:preview": "cd packages/cli && bun run release --dry-run --no-npm.publish"
+    "release:preview": "cd packages/cli && bun run release --dry-run"
   },
   "private": true,
   "devDependencies": {

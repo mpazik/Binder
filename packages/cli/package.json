@@ -7,7 +7,7 @@
   "homepage": "https://binder.do",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mpazik/binder.git",
+    "url": "git+https://github.com/mpazik/Binder.git",
     "directory": "packages/cli"
   },
   "keywords": [
@@ -66,8 +66,12 @@
     "git": {
       "commitMessage": "release: v${version}"
     },
+    "npm": {
+      "publish": false
+    },
     "github": {
-      "release": true
+      "release": true,
+      "draft": true
     },
     "plugins": {
       "@release-it/conventional-changelog": {

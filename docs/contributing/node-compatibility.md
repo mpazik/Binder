@@ -21,7 +21,11 @@ The build step (`packages/cli/build.ts`) uses `Bun.build()` with `target: "node"
 
 ## Published packages
 
-`@binder.do/cli` and `@binder.do/react` are the public packages. They share one version. `bun run release` sets it in both, publishes the CLI, creates the GitHub release with your `gh` login, and then publishes the React package. Run it in a terminal, because npm asks you to approve each package in the browser. If only the React package fails, run `bun run release:react`.
+`@binder.do/cli` and `@binder.do/react` are the public packages. They share one version.
+
+To release, run `bun run release` on a clean `main`. It sets the version in both packages, pushes a version tag and drafts the GitHub release. The tag starts the [release workflow](../../.github/workflows/release.yml), which tests the build, publishes both packages to npm and then publishes the GitHub release. Pushing any `v*` tag starts it, so agents must ask before they push one.
+
+If publishing fails, run the failed job again. It skips a package that is already published. To test the build on GitHub without a release, start the workflow by hand.
 
 `@binder.do/cli` has two entries:
 - **`@binder.do/cli`** runs the CLI. Its types describe a `server.ts` module.
