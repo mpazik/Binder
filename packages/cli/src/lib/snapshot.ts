@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, relative, resolve } from "path";
 import { createHash } from "node:crypto";
-import { eq, like } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import type {
   EntityUid,
   GraphVersion,
@@ -283,7 +283,7 @@ export const modifiedSnapshots = async (
  * - `force`: overwrite diverged files to restore database state
  *
  * `fast` and `verify` never replace or delete a file whose content the
- * knowledge graph does not contain; see `canReplace`.
+ * knowledge graph does not contain; see `checkReplacement`.
  */
 export type SnapshotMode = "fast" | "verify" | "force";
 export type SnapshotSaveResult = "written" | "skipped" | "skipped-diverged";
@@ -299,8 +299,6 @@ export type IsAccounted = (file: {
   entityUid: EntityUid | null;
 }) => Promise<boolean>;
 
-type SnapshotRow = Pick<SnapshotMetadata, "mtime" | "size" | "hash">;
-
 /**
  * Sync never destroys field values that the knowledge graph does not contain.
  * Before a file is replaced or deleted, it must be missing, unchanged since
@@ -308,48 +306,75 @@ type SnapshotRow = Pick<SnapshotMetadata, "mtime" | "size" | "hash">;
  * knowledge graph. See the "Guarantees" section of the `bidirectional-sync`
  * feature doc.
  */
-const canReplace = async (
+const checkReplacement = async (
   fs: FileSystem,
   absolutePath: string,
   file: {
     path: string;
     entityUid: EntityUid | null;
-    snapshot: SnapshotRow | undefined;
+    snapshot: SnapshotMetadata | undefined;
     newHash?: string;
   },
   isAccounted: IsAccounted,
-): ResultAsync<boolean> => {
-  if (!(await fs.exists(absolutePath))) return ok(true);
+): ResultAsync<{ safe: boolean; content?: string }> => {
+  if (!(await fs.exists(absolutePath))) return ok({ safe: true });
 
-  const { snapshot } = file;
-  if (snapshot) {
-    const statResult = fs.stat(absolutePath);
-    if (isErr(statResult)) return statResult;
-    if (
-      statResult.data.mtime === snapshot.mtime &&
-      statResult.data.size === snapshot.size
-    )
-      return ok(true);
-  }
-
+  // A second edit may have the same size and timestamp as the synced one.
   const contentResult = await fs.readFile(absolutePath);
   if (isErr(contentResult)) return contentResult;
   const content = contentResult.data;
-
   const diskHash = calculateContentHash(content);
-  if (diskHash === snapshot?.hash || diskHash === file.newHash) return ok(true);
-
-  return ok(
-    await isAccounted({ path: file.path, content, entityUid: file.entityUid }),
-  );
+  const safe =
+    diskHash === file.snapshot?.hash ||
+    diskHash === file.newHash ||
+    (await isAccounted({
+      path: file.path,
+      content,
+      entityUid: file.entityUid,
+    }));
+  return ok({ safe, content });
 };
 
-const findSnapshotRow = (db: DatabaseCli, snapshotPath: string) =>
+export const findSnapshotRow = (db: DatabaseCli, snapshotPath: string) =>
   db
     .select()
     .from(cliSnapshotMetadataTable)
     .where(eq(cliSnapshotMetadataTable.path, snapshotPath))
     .get();
+
+export type SyncedFormatting = Pick<
+  SnapshotMetadata,
+  "path" | "mtime" | "size" | "hash" | "txId"
+> & { previousHash: string };
+
+// A file matching the record may have caught up after a divergence. Its
+// previous render inputs are no longer reliable. Keep any newer snapshot.
+export const acceptSyncedFormatting = async (
+  db: DatabaseCli,
+  files: SyncedFormatting[],
+): ResultAsync<void> => {
+  if (!files.length) return ok(undefined);
+  return tryCatch(
+    db.transaction(
+      async (tx) => {
+        const table = cliSnapshotMetadataTable;
+        for (const { path, previousHash, txId, ...values } of files) {
+          tx.update(table)
+            .set({ ...values, inputHash: null })
+            .where(
+              and(
+                eq(table.path, path),
+                eq(table.hash, previousHash),
+                eq(table.txId, txId),
+              ),
+            )
+            .run();
+        }
+      },
+      { behavior: "immediate" },
+    ),
+  );
+};
 
 export const isRenderInputUnchanged = async (
   db: DatabaseCli,
@@ -388,13 +413,14 @@ export const saveSnapshot = async (
     isAccounted: IsAccounted;
     mode?: SnapshotMode;
     inputHash?: string;
+    format?: (rendered: string, source: string) => string;
   },
 ): ResultAsync<SnapshotSaveResult> => {
   const mode = options.mode ?? "fast";
   const inputHash = options.inputHash;
   const absolutePath = resolveSnapshotPath(filePath, paths);
   const snapshotPath = getRelativeSnapshotPath(absolutePath, paths);
-  const newHash = calculateContentHash(content);
+  let newHash = calculateContentHash(content);
 
   const existingMetadata = findSnapshotRow(db, snapshotPath);
 
@@ -412,21 +438,8 @@ export const saveSnapshot = async (
       if (mode === "fast") return skipAndRecordInputHash();
 
       // verify or force: check actual file content
-      const statResult = fs.stat(absolutePath);
-      if (isErr(statResult)) return statResult;
-
-      const fileStat = statResult.data;
-      let fileDiverged = false;
-
-      if (
-        fileStat.mtime !== existingMetadata.mtime ||
-        fileStat.size !== existingMetadata.size
-      ) {
-        const fileHash = await calculateSnapshotHash(fs, absolutePath);
-        fileDiverged = fileHash !== existingMetadata.hash;
-      }
-
-      if (!fileDiverged) return skipAndRecordInputHash();
+      const fileHash = await calculateSnapshotHash(fs, absolutePath);
+      if (fileHash === existingMetadata.hash) return skipAndRecordInputHash();
 
       if (mode === "verify") return ok("skipped-diverged");
 
@@ -434,8 +447,9 @@ export const saveSnapshot = async (
     }
   }
 
+  let needsWrite = true;
   if (mode !== "force") {
-    const replaceResult = await canReplace(
+    const replaceResult = await checkReplacement(
       fs,
       absolutePath,
       {
@@ -447,16 +461,26 @@ export const saveSnapshot = async (
       options.isAccounted,
     );
     if (isErr(replaceResult)) return replaceResult;
-    if (!replaceResult.data) return ok("skipped-diverged");
+    const { safe, content: source } = replaceResult.data;
+    if (!safe) return ok("skipped-diverged");
+    if (source !== undefined && options.format) {
+      content = options.format(content, source);
+      newHash = calculateContentHash(content);
+      needsWrite = content !== source;
+      if (!needsWrite && newHash === existingMetadata?.hash)
+        return skipAndRecordInputHash();
+    }
   }
 
-  const mkdirResult = await fs.mkdir(dirname(absolutePath), {
-    recursive: true,
-  });
-  if (isErr(mkdirResult)) return mkdirResult;
+  if (needsWrite) {
+    const mkdirResult = await fs.mkdir(dirname(absolutePath), {
+      recursive: true,
+    });
+    if (isErr(mkdirResult)) return mkdirResult;
 
-  const writeResult = await fs.writeFile(absolutePath, content);
-  if (isErr(writeResult)) return writeResult;
+    const writeResult = await fs.writeFile(absolutePath, content);
+    if (isErr(writeResult)) return writeResult;
+  }
 
   const statResult = fs.stat(absolutePath);
   if (isErr(statResult)) return statResult;
@@ -472,7 +496,7 @@ export const saveSnapshot = async (
   });
   if (isErr(insertResult)) return insertResult;
 
-  return ok("written");
+  return ok(needsWrite ? "written" : "skipped");
 };
 
 export const refreshSnapshotMetadata = (
@@ -522,7 +546,7 @@ export const cleanupOrphanSnapshots = async (
 
     const absolutePath = resolveSnapshotPath(metadata.path, paths);
     if (options.mode !== "force") {
-      const replaceResult = await canReplace(
+      const replaceResult = await checkReplacement(
         fs,
         absolutePath,
         {
@@ -533,7 +557,7 @@ export const cleanupOrphanSnapshots = async (
         options.isAccounted,
       );
       if (isErr(replaceResult)) return replaceResult;
-      if (!replaceResult.data) {
+      if (!replaceResult.data.safe) {
         divergedPaths.push(metadata.path);
         // Keep the metadata: its entityUid lets a later sync update the moved
         // record instead of creating a new one from the old path.

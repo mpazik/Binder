@@ -58,6 +58,7 @@ import { renderView } from "./view.ts";
 import { findViewErrors } from "./view-compatibility.ts";
 import {
   findEntityInYamlList,
+  keepYamlFormatting,
   renderYamlEntity,
   renderYamlList,
 } from "./yaml.ts";
@@ -72,7 +73,11 @@ import {
   type ViewKey,
   type Views,
 } from "./view-entity.ts";
-import { prependFrontmatter, renderFrontmatterString } from "./frontmatter.ts";
+import {
+  keepMarkdownFormatting,
+  prependFrontmatter,
+  renderFrontmatterString,
+} from "./frontmatter.ts";
 
 export type NavigationItem = {
   path: string;
@@ -404,6 +409,7 @@ type RenderContentCtx = Pick<
 type PreparedContent = {
   inputHash: string;
   render: () => Result<string>;
+  format?: (rendered: string, source: string) => string;
 };
 
 const stableStringify = (value: unknown): string =>
@@ -473,9 +479,11 @@ const prepareContent = async (
   const prepared = (
     input: unknown,
     render: () => Result<string>,
+    format?: PreparedContent["format"],
   ): PreparedContent => ({
     inputHash: hashRenderInput(renderKey, { fileType, input }),
     render,
+    format,
   });
 
   if (fileType === "markdown") {
@@ -483,9 +491,13 @@ const prepareContent = async (
     if (isErr(formattedEntity)) return formattedEntity;
 
     const viewEntity = findView(views, item.view);
+    const hasPreamble = !!viewEntity.preamble?.length;
     return ok(
-      prepared({ view: viewEntity.key, entity: formattedEntity.data }, () =>
-        renderMarkdown(schema, views, viewEntity, formattedEntity.data),
+      prepared(
+        { view: viewEntity.key, entity: formattedEntity.data },
+        () => renderMarkdown(schema, views, viewEntity, formattedEntity.data),
+        (rendered, source) =>
+          keepMarkdownFormatting(rendered, source, hasPreamble),
       ),
     );
   }
@@ -513,7 +525,13 @@ const prepareContent = async (
           : ["uid"]
         : [...getExcludedFields(namespace, item.query.filters), "uid"];
       const items = formattedItems.data.map((e) => omit(e, excludedFields));
-      return ok(prepared(items, () => ok(renderYamlList(items, schema))));
+      return ok(
+        prepared(
+          items,
+          () => ok(renderYamlList(items, schema)),
+          keepYamlFormatting,
+        ),
+      );
     }
     const formattedEntity = await formatReferences(entity, schema, kg);
     if (isErr(formattedEntity)) return formattedEntity;
@@ -521,8 +539,10 @@ const prepareContent = async (
     const excludedFields = getExcludedFields(namespace, item.where);
     const filteredEntity = omit(formattedEntity.data, excludedFields);
     return ok(
-      prepared(filteredEntity, () =>
-        ok(renderYamlEntity(filteredEntity, schema)),
+      prepared(
+        filteredEntity,
+        () => ok(renderYamlEntity(filteredEntity, schema)),
+        keepYamlFormatting,
       ),
     );
   }
@@ -659,6 +679,7 @@ export const renderNavigationItem = async (
             {
               mode: ctx.mode,
               inputHash: prepared.inputHash,
+              format: prepared.format,
               isAccounted: ctx.isAccounted,
             },
           );

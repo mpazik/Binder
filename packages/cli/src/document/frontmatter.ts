@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   type EntitySchema,
   type FieldKey,
@@ -8,8 +9,8 @@ import {
 import { fail, isErr, ok, type Result } from "@binder/utils";
 import { Document, isMap } from "yaml";
 import { applyInlineFormatting } from "../utils/yaml-format.ts";
-import { parseYamlEntity } from "./yaml.ts";
-import type { BlockAST } from "./markdown.ts";
+import { keepYamlFormatting, parseYamlEntity } from "./yaml.ts";
+import { type BlockAST, parseAst, removePosition } from "./markdown.ts";
 
 export const renderFrontmatterString = (
   entity: FieldsetNested,
@@ -56,6 +57,33 @@ export const prependFrontmatter = (
 ): string => {
   if (frontmatter) return `---\n${frontmatter}\n---\n\n${markdown}`;
   return markdown.startsWith("---") ? `---\n---\n\n${markdown}` : markdown;
+};
+
+export const keepMarkdownFormatting = (
+  rendered: string,
+  source: string,
+  frontmatter: boolean,
+): string => {
+  if (source === rendered) return source;
+  const previous = parseAst(source, { frontmatter }).children;
+  const next = parseAst(rendered, { frontmatter }).children;
+  const first = previous[0];
+  const header = next[0];
+  const sameBody = (start: number) =>
+    isDeepStrictEqual(
+      removePosition(previous.slice(start)),
+      removePosition(next.slice(start)),
+    );
+  if (first?.type !== "yaml" || header?.type !== "yaml")
+    return sameBody(0) ? source : rendered;
+
+  const yaml = keepYamlFormatting(header.value, first.value).replace(/\n$/, "");
+  const reuseBody = sameBody(1);
+  if (reuseBody && yaml === first.value) return source;
+  const body = reuseBody
+    ? source.slice(first.position!.end.offset!)
+    : rendered.slice(header.position!.end.offset!);
+  return yaml ? `---\n${yaml}\n---${body}` : `---\n---${body}`;
 };
 
 export const extractFrontmatterFromAst = (

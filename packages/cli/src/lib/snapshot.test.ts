@@ -12,9 +12,13 @@ import { getTestDatabaseCli } from "../db/db.mock.ts";
 import type { DatabaseCli } from "../db";
 import { BINDER_DIR } from "../config.ts";
 import { mockConfig } from "../runtime.mock.ts";
-import { createInMemoryFileSystem } from "./filesystem.mock.ts";
-import type { FileSystem } from "./filesystem.ts";
 import {
+  createInMemoryFileSystem,
+  type MockFileSystem,
+} from "./filesystem.mock.ts";
+import {
+  acceptSyncedFormatting,
+  calculateContentHash,
   calculateSnapshotHash,
   cleanupOrphanSnapshots,
   getSnapshotMetadata,
@@ -39,7 +43,7 @@ const version: GraphVersion = versionFromTransaction(mockTransactionInit);
 const mockEntityUid = "mock-entity-uid" as EntityUid;
 
 describe("snapshot", () => {
-  let fs: FileSystem;
+  let fs: MockFileSystem;
   let db: DatabaseCli;
 
   beforeEach(async () => {
@@ -132,6 +136,27 @@ describe("snapshot", () => {
       const isUnchanged = (inputHash: string) =>
         isRenderInputUnchanged(db, fs, paths, filePath, inputHash);
 
+      it("does not replace a newer snapshot with formatting read earlier", async () => {
+        await save("hello", { inputHash: "first" });
+        const [snapshot] = throwIfError(getSnapshotMetadata(db));
+        await save("world", { inputHash: "next" });
+        const current = throwIfError(getSnapshotMetadata(db));
+
+        throwIfError(
+          await acceptSyncedFormatting(db, [
+            {
+              path: "test.md",
+              txId: version.id,
+              previousHash: snapshot!.hash,
+              hash: calculateContentHash("hello\n"),
+              size: 6,
+              mtime: 123,
+            },
+          ]),
+        );
+        expect(throwIfError(getSnapshotMetadata(db))).toEqual(current);
+      });
+
       it("matches only the input hash of the last write", async () => {
         await save("hello", { inputHash: "in-1" });
         expect(await isUnchanged("in-1")).toBe(true);
@@ -208,6 +233,16 @@ describe("snapshot", () => {
         expect(checked).toEqual([
           { path: "test.md", content: "synced edit", entityUid: mockEntityUid },
         ]);
+      });
+
+      it("refuses to overwrite an unsynced edit with the snapshot's size and timestamp", async () => {
+        await save("hello");
+        const original = throwIfError(fs.stat(filePath));
+        fs.files.get(filePath)!.content = "local";
+        expect(throwIfError(fs.stat(filePath))).toEqual(original);
+
+        expect(await save("world")).toBe("skipped-diverged");
+        expect(await readFile()).toBe("local");
       });
 
       it("keeps an untracked file", async () => {

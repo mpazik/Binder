@@ -253,10 +253,16 @@ describe("LSP", () => {
       });
     });
 
-    it("without changes sends no notification", async () => {
+    it("accepts formatting silently and keeps it on the next CLI edit", async () => {
       const relPath = "tasks-yaml/task-create-api.yaml";
       const uri = fileUri(relPath);
-      const text = await readDoc(relPath);
+      const original = await readDoc(relPath);
+      const text = original.replace(
+        "status: active",
+        "status: 'active' # plan",
+      );
+      expect(text).not.toBe(original);
+      await writeFile(join(dir, "docs", relPath), text);
 
       notifications.length = 0;
       client.openDocument(uri, text);
@@ -264,6 +270,15 @@ describe("LSP", () => {
 
       await new Promise((r) => setTimeout(r, 1500));
       expect(notifications.filter((n) => n.type === 3)).toEqual([]);
+
+      const result = await run(
+        ["update", "task-create-api", "status=pending"],
+        { cwd: dir },
+      );
+      expect(result.exitCode).toBe(0);
+      expect(await readDoc(relPath)).toBe(
+        text.replace("'active'", "'pending'"),
+      );
     }, 10_000);
 
     it("rapid saves converge to the last written content", async () => {

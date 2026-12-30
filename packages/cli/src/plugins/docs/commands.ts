@@ -21,6 +21,8 @@ import {
   loadNavigation,
 } from "../../document/navigation";
 import {
+  acceptSyncedFormatting,
+  type SyncedFormatting,
   getRelativeSnapshotPath,
   namespaceFromSnapshotPath,
   resolveSnapshotPath,
@@ -64,8 +66,17 @@ export const docsSyncHandler: CommandHandlerWithDb<{
   const resolvedPath = args.path
     ? resolveSnapshotPath(args.path, config.paths)
     : undefined;
-  const syncResult = await extractModifiedFileChanges(ctx, resolvedPath, log);
+  const formatting: SyncedFormatting[] = [];
+  const syncResult = await extractModifiedFileChanges(
+    ctx,
+    resolvedPath,
+    log,
+    formatting,
+  );
   if (isErr(syncResult)) return syncResult;
+
+  const accepted = await acceptSyncedFormatting(ctx.db, formatting);
+  if (isErr(accepted)) return accepted;
 
   if (syncResult.data === null) {
     ui.info("No changes detected");

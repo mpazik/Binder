@@ -1,6 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   Document,
   isMap,
+  isNode,
   isPair,
   isScalar,
   isSeq,
@@ -14,6 +16,7 @@ import {
   isErr,
   ok,
   type Result,
+  tryCatch,
 } from "@binder/utils";
 import {
   type EntitySchema,
@@ -68,6 +71,52 @@ export const renderYamlEntity = (
     applyEntityFormatting(root, getBlockFields(schema));
   }
   return doc.toString({ indent: 2, lineWidth: 0 });
+};
+
+// Use the existing mapping for presentation only. Anchors, tags and scalar
+// styles can change meaning when edited, so check the result as Binder reads it.
+export const keepYamlFormatting = (
+  rendered: string,
+  source: string,
+): string => {
+  if (rendered === source) return source;
+  const before = parseYamlEntity(source);
+  const after = parseYamlEntity(rendered);
+  if (isErr(before) || isErr(after)) return rendered;
+  if (isDeepStrictEqual(before.data, after.data)) return source;
+
+  const { doc } = parseYamlDocument(source);
+  const next = parseYamlDocument(rendered).doc;
+  if (!isMap(doc.contents) || !isMap(next.contents)) return rendered;
+  const result = tryCatch(() => {
+    for (const key of Object.keys(before.data)) {
+      if (!Object.hasOwn(after.data, key)) doc.delete(key);
+    }
+    for (const [key, value] of Object.entries(after.data)) {
+      if (isDeepStrictEqual(before.data[key], value)) continue;
+      const old = doc.get(key, true);
+      const replacement = next.get(key, true);
+      if (isNode(old) && isNode(replacement)) {
+        replacement.comment = old.comment;
+        replacement.commentBefore = old.commentBefore;
+        replacement.spaceBefore = old.spaceBefore;
+        if (
+          isScalar(old) &&
+          isScalar(replacement) &&
+          typeof value === "string" &&
+          (old.type === "QUOTE_SINGLE" || old.type === "QUOTE_DOUBLE")
+        )
+          replacement.type = old.type;
+      }
+      doc.set(key, replacement);
+    }
+    return doc.toString({ lineWidth: 0 });
+  });
+  if (isErr(result)) return rendered;
+  const check = parseYamlEntity(result.data);
+  return !isErr(check) && isDeepStrictEqual(check.data, after.data)
+    ? result.data
+    : rendered;
 };
 
 export const renderYamlList = (

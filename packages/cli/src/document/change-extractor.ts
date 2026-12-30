@@ -27,7 +27,10 @@ import { extractFieldValues } from "../utils/interpolate-fields.ts";
 import { interpolateQueryParams } from "../utils/query.ts";
 import { diffEntities, diffQueryResults } from "../diff";
 import {
+  calculateContentHash,
+  findSnapshotRow,
   modifiedSnapshots,
+  type SyncedFormatting,
   namespaceFromSnapshotPath,
   resolveSnapshotPath,
   type IsAccounted,
@@ -430,12 +433,57 @@ export const createIsAccounted = (
   };
 };
 
+type SyncFileCtx = ExtractFileChangesCtx & Pick<RuntimeContextWithDb, "db">;
+
+// Only sync acknowledges files with no changesets. Render also calls
+// extractFileChanges to check for unsynced edits and must not accept them.
+export const extractSyncFile = async <N extends NamespaceEditable>(
+  ctx: SyncFileCtx,
+  items: NavigationItem[],
+  schema: EntitySchema,
+  path: string,
+  namespace: N,
+  views: Views,
+  formatting: SyncedFormatting[],
+): ResultAsync<ChangesetsInput<N>> => {
+  const snapshot = findSnapshotRow(ctx.db, path);
+  const absolutePath = resolveSnapshotPath(path, ctx.config.paths);
+  const stat = ctx.fs.stat(absolutePath);
+  if (isErr(stat)) return stat;
+  const content = await ctx.fs.readFile(absolutePath);
+  if (isErr(content)) return content;
+  const result = await extractFileChanges(
+    ctx,
+    items,
+    schema,
+    path,
+    namespace,
+    views,
+    content.data,
+    snapshot?.entityUid ?? undefined,
+  );
+  if (snapshot && !isErr(result) && result.data.length === 0) {
+    const hash = calculateContentHash(content.data);
+    if (hash !== snapshot.hash)
+      formatting.push({
+        path,
+        hash,
+        previousHash: snapshot.hash,
+        txId: snapshot.txId,
+        ...stat.data,
+      });
+  }
+  return result;
+};
+
 const extractNamespaceChanges = async <N extends NamespaceEditable>(
-  { fs, config, kg, nav }: RuntimeContextWithDb,
+  ctx: RuntimeContextWithDb,
   modifiedFiles: SnapshotChangeMetadata[],
   namespace: N,
   views: Views,
+  formatting: SyncedFormatting[],
 ): ResultAsync<ChangesetsInput<N>> => {
+  const { kg, nav } = ctx;
   const changesets: ChangesetsInput<N> = [];
   const navigationItemsResult = await nav(namespace);
   if (isErr(navigationItemsResult)) return navigationItemsResult;
@@ -443,17 +491,14 @@ const extractNamespaceChanges = async <N extends NamespaceEditable>(
   if (isErr(schemaResult)) return schemaResult;
 
   for (const file of modifiedFiles) {
-    const entityUid =
-      file.type !== "untracked" ? (file.entityUid ?? undefined) : undefined;
-    const syncResult = await extractFileChanges(
-      { fs, config, kg },
+    const syncResult = await extractSyncFile(
+      ctx,
       navigationItemsResult.data,
       schemaResult.data,
       file.path,
       namespace,
       views,
-      undefined,
-      entityUid,
+      formatting,
     );
     if (isErr(syncResult)) return syncResult;
 
@@ -552,6 +597,7 @@ export const extractModifiedFileChanges = async (
   runtime: RuntimeContextWithDb,
   scopePath?: string,
   log?: Logger,
+  formatting: SyncedFormatting[] = [],
 ): ResultAsync<TransactionInput | null> => {
   const { config, db, kg, fs } = runtime;
   const scopeAbsolute = scopePath
@@ -630,8 +676,14 @@ export const extractModifiedFileChanges = async (
     : runtime;
 
   const [configsResult, recordsResult] = await Promise.all([
-    extractNamespaceChanges(runtime, configFiles, "config", views),
-    extractNamespaceChanges(recordRuntime, nodeFiles, "record", views),
+    extractNamespaceChanges(runtime, configFiles, "config", views, formatting),
+    extractNamespaceChanges(
+      recordRuntime,
+      nodeFiles,
+      "record",
+      views,
+      formatting,
+    ),
   ]);
 
   if (isErr(configsResult)) return configsResult;

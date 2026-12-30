@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import type { Result } from "@binder/utils";
 import { mockRecordSchema } from "@binder/repo/mocks";
 import {
+  keepYamlFormatting,
   renderYamlEntity,
   renderYamlList,
   parseYamlEntity,
@@ -10,6 +11,33 @@ import {
 } from "./yaml.ts";
 
 describe("yaml", () => {
+  it("does not change an aliased field when only its anchor changes", () => {
+    const source = "title: &label Trip\ndescription: *label\n";
+    const rendered = "title: Tour\ndescription: Trip\n";
+    expect(parseYamlEntity(keepYamlFormatting(rendered, source))).toEqual(
+      parseYamlEntity(rendered),
+    );
+  });
+
+  it("updated lists and mappings stay inline with their comments when the description becomes multiline", () => {
+    const source = `tags: [ a ] # tags
+description: Body
+properties: { rating: 1 } # score
+`;
+    const rendered = `tags: [ a, b ]
+description: |-
+  first
+  second
+properties: { rating: 2 }
+`;
+    expect(keepYamlFormatting(rendered, source)).toBe(`tags: [ a, b ] # tags
+description: |-
+  first
+  second
+properties: { rating: 2 } # score
+`);
+  });
+
   describe("inline formatting", () => {
     it("renders short comma-delimited arrays inline", () => {
       const yaml = renderYamlEntity(

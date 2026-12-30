@@ -4,13 +4,14 @@ import {
   ShowMessageNotification,
 } from "vscode-languageserver/node";
 import { isErr, ok, tryCatch, type ResultAsync } from "@binder/utils";
-import { extractFileChanges } from "../../document/change-extractor.ts";
+import { extractSyncFile } from "../../document/change-extractor.ts";
 import { loadNavigation } from "../../document/navigation.ts";
 import type { RuntimeContextWithDb } from "../../runtime.ts";
 import type { WorkspaceCtx, WorkspaceEntry } from "../workspace-manager.ts";
 import {
   getRelativeSnapshotPath,
-  getSnapshotEntityUid,
+  acceptSyncedFormatting,
+  type SyncedFormatting,
   namespaceFromSnapshotPath,
 } from "../../lib/snapshot.ts";
 
@@ -42,7 +43,7 @@ const syncDocument = async (
   context: RuntimeContextWithDb,
   uri: string,
 ): ResultAsync<SyncResult> => {
-  const { log, config, fs, kg } = context;
+  const { log, config, kg } = context;
 
   if (!uri.startsWith("file:")) {
     log.warn("Ignoring non-file URI", { uri });
@@ -70,19 +71,21 @@ const syncDocument = async (
   const viewsResult = await context.views();
   if (isErr(viewsResult)) return viewsResult;
 
-  const syncResult = await extractFileChanges(
-    { fs, kg, config },
+  const formatting: SyncedFormatting[] = [];
+  const syncResult = await extractSyncFile(
+    context,
     navResult.data,
     schemaResult.data,
     relativePath,
     namespace,
     viewsResult.data,
-    undefined,
-    getSnapshotEntityUid(context.db, relativePath),
+    formatting,
   );
   if (isErr(syncResult)) return syncResult;
 
   if (syncResult.data.length === 0) {
+    const accepted = await acceptSyncedFormatting(context.db, formatting);
+    if (isErr(accepted)) return accepted;
     log.info("No changes detected", { relativePath });
     return ok({ fieldChangeCount: 0 });
   }
@@ -157,7 +160,7 @@ const executeSave = async (
 };
 
 // Doesn't use withDocumentContext/LspHandler because it runs its own
-// extraction pipeline via extractFileChanges.
+// extraction pipeline via extractSyncFile.
 export const handleDocumentSave = async (
   ctx: WorkspaceCtx,
   event: { document: { uri: string } },
