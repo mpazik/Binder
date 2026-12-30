@@ -184,8 +184,9 @@ Canonical list comes from `binder schema -n config` — inspect the `dataType` f
 `plaintext`, `richtext`, and `period` accept format hints that restrict structure. The tighter the format, the more places a field can be reused in views and sync. See [docs/concepts/text-format.md](../../docs/concepts/text-format.md) for the full rationale and per-format validation rules.
 
 - `plaintextFormat`: `identifier` | `word` | `phrase` | `line` | `paragraph` | `uri` | `filepath` | `semver`
-- `richtextFormat`: `word` | `phrase` | `line` | `block` | `section` | `document`
+- `richtextFormat`: `word` | `phrase` | `line` | `block` | `section` | `part` | `document`
   - `section` requires `sectionDepth` (1–5) to anchor heading levels (`sectionDepth: 2` means content lives under an `##` heading; only `###` and deeper allowed inside).
+  - `part` allows headers at any level but no horizontal rules. `document` allows all Markdown.
 - `periodFormat`: `day` (`YYYY-MM-DD`) | `week` (`YYYY-W##`) | `month` (`YYYY-MM`) | `quarter` (`YYYY-Q#`) | `year` (`YYYY`). Required on `period` fields.
 
 Multi-value delimiter (when `allowMultiple: true`) follows the format:
@@ -193,7 +194,8 @@ Multi-value delimiter (when `allowMultiple: true`) follows the format:
 - newline: `line`, `uri`, `filepath`
 - blank line: `paragraph`, `block`
 - header at sectionDepth+1: `section`
-- horizontal rule (`---`): `document`
+- horizontal rule (`---`): `part`
+- none: `document`. Set several documents with an array. Markdown views cannot show them, so use `part` for items that a view must show
 
 Example:
 

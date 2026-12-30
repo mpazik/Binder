@@ -350,9 +350,47 @@ describe("field", () => {
           ["### Chapter\nContent with #hashtag", "### Another"],
         );
       });
+
+      it("does not split on a header inside a fence", () => {
+        check("### One\n```\n### code\n```\n\n### Two", mockSectionField, [
+          "### One\n```\n### code\n```",
+          "### Two",
+        ]);
+      });
     });
 
     describe("allowMultiple with document format", () => {
+      const documentsField = {
+        ...mockViewsField,
+        richtextFormat: "document",
+      } as FieldDef;
+
+      it("rejects text, because no delimiter separates documents", () => {
+        expect(
+          parseFieldValue("one\n\n---\n\ntwo", documentsField),
+        ).toBeErrWithKey("array-required");
+      });
+
+      it("reads empty text as no documents", () => {
+        check("  \n", documentsField, []);
+      });
+    });
+
+    describe("single document format", () => {
+      it("keeps horizontal rules in the value", () => {
+        check(
+          "one\n\n---\n\ntwo",
+          {
+            ...mockViewsField,
+            richtextFormat: "document",
+            allowMultiple: false,
+          } as FieldDef,
+          "one\n\n---\n\ntwo",
+        );
+      });
+    });
+
+    describe("allowMultiple with part format", () => {
       it("splits by horizontal rule", () => {
         check(
           "# First Doc\nContent here\n---\n# Second Doc\nMore content",
@@ -388,6 +426,31 @@ describe("field", () => {
       it("handles single document without separator", () => {
         check("# Single Doc\nWith content", mockViewsField, [
           "# Single Doc\nWith content",
+        ]);
+      });
+
+      it("splits by a rule of asterisks", () => {
+        check("one\n\n***\n\ntwo", mockViewsField, ["one", "two"]);
+      });
+
+      it("does not split on a rule inside a backtick fence", () => {
+        check("```\n---\n```\n\n---\n\ntwo", mockViewsField, [
+          "```\n---\n```",
+          "two",
+        ]);
+      });
+
+      it("does not split on a rule inside a list item", () => {
+        check("- one\n\n  ---\n\n  more\n\n---\n\ntwo", mockViewsField, [
+          "- one\n\n  ---\n\n  more",
+          "two",
+        ]);
+      });
+
+      it("does not split on a rule inside a tilde fence", () => {
+        check("~~~\n---\n~~~\n\n---\n\ntwo", mockViewsField, [
+          "~~~\n---\n~~~",
+          "two",
         ]);
       });
     });
@@ -446,6 +509,14 @@ describe("field", () => {
 
     it("formats single-element array", () => {
       check(["single"], mockTagsField, "single");
+    });
+
+    it("formats several documents as a JSON array", () => {
+      check(
+        ["a, b", "c\n\n---\n\nd"],
+        { ...mockViewsField, richtextFormat: "document" } as FieldDef,
+        '["a, b","c\\n\\n---\\n\\nd"]',
+      );
     });
 
     describe("parse/stringify round-trip", () => {

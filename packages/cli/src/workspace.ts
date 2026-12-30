@@ -150,9 +150,9 @@ export const openWorkspace = async (
   const fullResult = await initializeFullRuntime(
     minRuntime,
     root,
-    // The default prints to stderr. A library leaves that choice to its caller,
-    // who receives the diverged files as a warning from `update()`.
-    { onFilesDiverged: noop },
+    // The defaults print to stderr. A library leaves that choice to its caller,
+    // who receives both problems as warnings from `update()`.
+    { onFilesDiverged: noop, onRenderFailed: noop },
     { source: clientId },
   );
   if (isErr(fullResult)) {

@@ -54,6 +54,7 @@ import type { FileSystem } from "../lib/filesystem.ts";
 import { BINDER_DIR, type ConfigPaths } from "../config.ts";
 import { formatReferences, formatReferencesList } from "../lib/reference.ts";
 import { renderView } from "./view.ts";
+import { findViewErrors } from "./view-compatibility.ts";
 import {
   findEntityInYamlList,
   renderYamlEntity,
@@ -64,6 +65,7 @@ import {
   buildPreambleIncludes,
   DOCUMENT_VIEW_KEY,
   getPreambleFieldKeys,
+  isBuiltinView,
   VIEW_VIEW_KEY,
   type ViewEntity,
   type ViewKey,
@@ -456,8 +458,6 @@ const renderMarkdown = (
     getPreambleFieldKeys(preamble),
     schema,
   );
-  if (!frontmatter) return ok(viewResult.data);
-
   return ok(prependFrontmatter(viewResult.data, frontmatter));
 };
 
@@ -751,6 +751,33 @@ const flattenNavigationItems = (items: NavigationItem[]): NavigationItem[] => {
     if (item.children) result.push(...flattenNavigationItems(item.children));
   }
   return result;
+};
+
+const getNavigationViews = (
+  views: Views,
+  items: NavigationItem[],
+): ViewEntity[] => [
+  ...new Set(
+    flattenNavigationItems(items)
+      .filter((item) => inferFileType(item) === "markdown")
+      .map((item) => findView(views, item.view)),
+  ),
+];
+
+/** Includes stored views that no navigation item uses yet. */
+export const findStoredViewErrors = (
+  schema: EntitySchema,
+  views: Views,
+  items: NavigationItem[],
+): ErrorObject[] => {
+  const checkedViews = new Set([
+    ...views.filter((view) => !isBuiltinView(view)),
+    ...getNavigationViews(views, items),
+  ]);
+  const visited = new Set<string>();
+  return [...checkedViews].flatMap((view) =>
+    findViewErrors(schema, views, view, visited),
+  );
 };
 
 const scoreNavItem = (item: NavigationItem): number => {

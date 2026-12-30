@@ -74,7 +74,27 @@ describe("changeset-input", () => {
       });
     });
 
-    it("splits string by delimiter for allowMultiple richtext document fields", () => {
+    it("does not split or wrap a string for a field of several documents", () => {
+      const text = "one\n\n---\n\ntwo";
+      const schema = {
+        ...mockRecordSchema,
+        fields: {
+          ...mockRecordSchema.fields,
+          [mockChaptersFieldKey]: {
+            ...mockRecordSchema.fields[mockChaptersFieldKey],
+            richtextFormat: "document",
+          },
+        },
+      } as typeof mockRecordSchema;
+      const input = {
+        type: mockTaskTypeKey,
+        title: "Test Task",
+        [mockChaptersFieldKey]: text,
+      } as EntityChangesetInput<"record">;
+      expect(normalizeInput(input, schema)).toEqual(input);
+    });
+
+    it("splits string by delimiter for allowMultiple richtext part fields", () => {
       const multiDocContent = `# First Document
 
 Content of first doc.
@@ -98,7 +118,7 @@ Content of second doc.`;
       });
     });
 
-    it("keeps single document without delimiter as single-element array", () => {
+    it("keeps single part without delimiter as single-element array", () => {
       const singleDocContent = `# Single Document
 
 Content without any delimiter.`;

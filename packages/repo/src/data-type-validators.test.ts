@@ -417,6 +417,13 @@ describe("data-type-validators", () => {
         checkErr("richtext", "content\n---\nmore", { fieldDef });
       });
 
+      it("rejects a rule of asterisks, because files write it as ---", () => {
+        checkErr("richtext", "***", {
+          fieldDef,
+          message: "cannot contain horizontal rules",
+        });
+      });
+
       it("ignores headers inside fenced code blocks", () => {
         checkOk("richtext", "content\n```\n# header\n```", { fieldDef });
       });
@@ -465,6 +472,13 @@ describe("data-type-validators", () => {
         });
       });
 
+      it("rejects a rule of underscores, because files write it as ---", () => {
+        checkErr("richtext", "### Heading\n\n___\n\nMore", {
+          fieldDef,
+          message: "reserved as delimiters",
+        });
+      });
+
       it("ignores headers inside fenced code blocks", () => {
         checkOk(
           "richtext",
@@ -507,8 +521,8 @@ describe("data-type-validators", () => {
       });
     });
 
-    describe("format: document", () => {
-      const fieldDef = { richtextFormat: "document" as const };
+    describe("format: part", () => {
+      const fieldDef = { richtextFormat: "part" as const };
 
       it("accepts content with headers", () => {
         checkOk("richtext", "# Heading\n\nContent", { fieldDef });
@@ -528,6 +542,60 @@ describe("data-type-validators", () => {
         checkErr("richtext", "# Title\n---\ncontent", { fieldDef });
       });
 
+      it("rejects a rule of asterisks", () => {
+        checkErr("richtext", "before\n\n***\n\nafter", {
+          fieldDef,
+          message: "delimited by horizontal rules",
+        });
+      });
+
+      it("rejects a rule of underscores", () => {
+        checkErr("richtext", "before\n\n___\n\nafter", { fieldDef });
+      });
+
+      it("rejects a rule with spaces between its characters", () => {
+        checkErr("richtext", "before\n\n- - -\n\nafter", { fieldDef });
+      });
+
+      it("rejects a rule with up to three leading spaces", () => {
+        checkErr("richtext", "before\n\n   ---\n\nafter", { fieldDef });
+      });
+
+      it("accepts emphasis and list items that resemble a rule", () => {
+        checkOk("richtext", "***bold***\n\n- - nested\n\n--", { fieldDef });
+      });
+
+      it("ignores rules inside a tilde fence", () => {
+        checkOk("richtext", "# Title\n\n~~~\n---\n~~~", { fieldDef });
+      });
+
+      it("ignores rules inside a fence that starts in a list item", () => {
+        checkOk("richtext", "- ```\n  ---\n  ```\n\nAfter", { fieldDef });
+      });
+
+      it("rejects a rule after a list item with an unclosed fence", () => {
+        checkErr("richtext", "- a\n  ```\n  code\n\n---\n\nafter", {
+          fieldDef,
+          message: "delimited by horizontal rules",
+        });
+      });
+
+      it("rejects a rule between an unclosed fence in a list and a later fence", () => {
+        checkErr(
+          "richtext",
+          "- a\n  ```\n  code\n\n---\n\nafter\n\n```\nx\n```",
+          { fieldDef, message: "delimited by horizontal rules" },
+        );
+      });
+
+      it("ignores rules inside an indented fence outside a list", () => {
+        checkOk("richtext", "Text\n\n  ```\n---\n  ```\n\nAfter", { fieldDef });
+      });
+
+      it("ignores a shorter fence inside a longer fence", () => {
+        checkOk("richtext", "````\n```\n---\n```\n---\n````", { fieldDef });
+      });
+
       it("ignores horizontal rules inside fenced code blocks", () => {
         checkOk("richtext", "# Title\n\n```yaml\n---\nkey: value\n---\n```", {
           fieldDef,
@@ -538,6 +606,16 @@ describe("data-type-validators", () => {
         checkErr("richtext", "```\n---\n```\n\n---", {
           fieldDef,
           message: "delimited by horizontal rules",
+        });
+      });
+    });
+
+    describe("format: document", () => {
+      const fieldDef = { richtextFormat: "document" as const };
+
+      it("accepts headings and horizontal rules", () => {
+        checkOk("richtext", "# One\n\n---\n\n## Two\n\n***\n\nEnd", {
+          fieldDef,
         });
       });
     });
@@ -744,6 +822,19 @@ describe("data-type-validators", () => {
       checkErr("plaintext", "test", {
         fieldDef: { allowMultiple: true },
         message: "Expected array when allowMultiple is true",
+      });
+    });
+
+    it("accepts an array of documents that contain rules", () => {
+      checkOk("richtext", ["a, b", "c\n\n---\n\nd"], {
+        fieldDef: { allowMultiple: true, richtextFormat: "document" },
+      });
+    });
+
+    it("rejects a plain string for several documents", () => {
+      checkErr("richtext", "one\n\n---\n\ntwo", {
+        fieldDef: { allowMultiple: true, richtextFormat: "document" },
+        message: "Expected array",
       });
     });
 

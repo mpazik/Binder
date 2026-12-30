@@ -1,6 +1,13 @@
 import type { Argv } from "yargs";
 import type { NamespaceEditable } from "@binder/repo";
-import { fail, isErr, ok, okVoid, type ResultAsync } from "@binder/utils";
+import {
+  type ErrorObject,
+  fail,
+  isErr,
+  ok,
+  okVoid,
+  type ResultAsync,
+} from "@binder/utils";
 import {
   type CommandHandlerWithDb,
   type RuntimeContextWithDb,
@@ -10,6 +17,7 @@ import { createDivergedError, renderDocs } from "../../document/repository";
 import { extractModifiedFileChanges } from "../../document/change-extractor";
 import {
   findNavigationItemByPath,
+  findStoredViewErrors,
   loadNavigation,
 } from "../../document/navigation";
 import {
@@ -29,6 +37,9 @@ export const warnDivergedFiles = (ui: Ui, paths: string[]): void => {
   const { message, suggestion } = createDivergedError(paths);
   ui.warning(`${message}\n${suggestion}`);
 };
+
+export const formatRenderFailure = ({ message }: ErrorObject): string =>
+  `Binder could not update all files after this change.\n${message}`;
 
 export const docsRenderHandler: CommandHandlerWithDb<{
   force?: boolean;
@@ -156,6 +167,29 @@ const lintNamespace = async <N extends NamespaceEditable>(
   return ok({ errors, warnings });
 };
 
+const lintViews = async ({
+  ui,
+  kg,
+  views,
+}: RuntimeContextWithDb): ResultAsync<{ errors: number }> => {
+  const schemaResult = await kg.getRecordSchema();
+  if (isErr(schemaResult)) return schemaResult;
+  const viewsResult = await views();
+  if (isErr(viewsResult)) return viewsResult;
+  const navigationResult = await loadNavigation(kg);
+  if (isErr(navigationResult)) return navigationResult;
+
+  const errors = findStoredViewErrors(
+    schemaResult.data,
+    viewsResult.data,
+    navigationResult.data,
+  );
+  if (errors.length > 0) ui.println("\nViews:");
+  for (const { message, key } of errors)
+    ui.println(`  error ${message} (${key})`);
+  return ok({ errors: errors.length });
+};
+
 export const docsLintHandler: CommandHandlerWithDb<{
   path?: string;
   all?: boolean;
@@ -207,6 +241,12 @@ export const docsLintHandler: CommandHandlerWithDb<{
 
     totalErrors += result.data.errors;
     totalWarnings += result.data.warnings;
+  }
+
+  if (!args.path) {
+    const viewsResult = await lintViews(context);
+    if (isErr(viewsResult)) return viewsResult;
+    totalErrors += viewsResult.data.errors;
   }
 
   if (totalErrors > 0 || totalWarnings > 0) {
@@ -261,7 +301,7 @@ export const DocsCommand = types({
       .command(
         types({
           command: "lint [path]",
-          describe: "validate YAML and Markdown files",
+          describe: "validate YAML and Markdown files, and the stored views",
           builder: (yargs: Argv) => {
             return yargs
               .positional("path", {

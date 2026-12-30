@@ -15,6 +15,7 @@ import {
   type EntityType,
   type Fieldset,
   getAllFieldsForType,
+  getMultiValueDelimiter,
   getOptionDefsForFieldRef,
   getTypeFieldAttrs,
   getTypeFieldKey,
@@ -247,8 +248,13 @@ const visitEntityNode = <N extends Namespace>(
       // Read the value as the field type, as normalization does on sync.
       jsonValue = coerceFieldValue(fieldDef, jsonValue);
 
-      // Normalize single values to arrays for allowMultiple fields
-      if (fieldDef.allowMultiple && !Array.isArray(jsonValue)) {
+      // Normalize single values to arrays for allowMultiple fields. Sync does
+      // not wrap text that has no delimiter, so validation refuses it too.
+      if (
+        fieldDef.allowMultiple &&
+        !Array.isArray(jsonValue) &&
+        getMultiValueDelimiter(fieldDef)
+      ) {
         jsonValue = [jsonValue];
       }
 

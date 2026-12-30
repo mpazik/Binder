@@ -62,8 +62,9 @@ const joinNodesWithDelimiter = (
     );
   }
 
-  // Block-level content is naturally separated by the serializer
-  if (isMultilineFormat(fieldDef)) return nodeGroups.flat();
+  // Block-level content is naturally separated by the serializer. Views refuse
+  // several documents, the only format without a delimiter.
+  if (isMultilineFormat(fieldDef) || !delimiter) return nodeGroups.flat();
 
   const delimiterStr = getDelimiterString(delimiter);
   const result: Nodes[] = [];

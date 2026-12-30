@@ -43,7 +43,10 @@ import { createViewLoader, type ViewLoader } from "./document/view-entity.ts";
 import { journalPlugin } from "./plugins/journal/index.ts";
 import { undoRepoPlugin } from "./plugins/undo/register.ts";
 import { docsPlugin } from "./plugins/docs/index.ts";
-import { warnDivergedFiles } from "./plugins/docs/commands.ts";
+import {
+  formatRenderFailure,
+  warnDivergedFiles,
+} from "./plugins/docs/commands.ts";
 import { migrateLegacyDataLayout } from "./migration.ts";
 import {
   initializeTelemetry,
@@ -101,6 +104,8 @@ export type RuntimeDbCallbacks = {
   onFilesUpdated?: (paths: string[]) => void;
   /** Defaults to a warning on stderr. */
   onFilesDiverged?: (paths: string[]) => void;
+  /** Defaults to a warning on stderr. */
+  onRenderFailed?: (error: ErrorObject) => void;
 };
 
 export type CommandOutcome = {
@@ -289,6 +294,9 @@ export const initializeDbRuntime = async (
           onFilesDiverged:
             callbacks?.onFilesDiverged ??
             ((paths) => warnDivergedFiles(context.ui, paths)),
+          onRenderFailed:
+            callbacks?.onRenderFailed ??
+            ((error) => context.ui.warning(formatRenderFailure(error))),
         }),
       }),
     ],

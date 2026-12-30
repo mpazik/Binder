@@ -9,7 +9,7 @@ import {
 import { createError, err, isErr, ok, type Result } from "@binder/utils";
 import { findView, type NavigationItem } from "./navigation.ts";
 import { parseMarkdown } from "./markdown.ts";
-import { extractFields } from "./view.ts";
+import { extractFields, parseViewOutput } from "./view.ts";
 import { parseYamlEntity, parseYamlList } from "./yaml.ts";
 import { getDocumentFileType } from "./document.ts";
 import {
@@ -116,13 +116,15 @@ const extractFromMarkdown = (
   base: FieldsetNested,
 ): Result<ExtractedFileData> => {
   const viewEntity = findView(views, navItem.view);
-  const markdownAst = parseMarkdown(markdown);
 
   const hasPreamble =
     viewEntity.preamble !== undefined && viewEntity.preamble.length > 0;
   const fmResult = hasPreamble
-    ? extractFrontmatterFromAst(markdownAst)
-    : ok({ frontmatterFields: {}, bodyAst: markdownAst });
+    ? extractFrontmatterFromAst(parseMarkdown(markdown))
+    : ok({
+        frontmatterFields: {},
+        bodyAst: parseViewOutput(viewEntity.viewAst, markdown),
+      });
   if (isErr(fmResult)) return fmResult;
 
   const { frontmatterFields, bodyAst } = fmResult.data;

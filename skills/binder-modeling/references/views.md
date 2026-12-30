@@ -48,17 +48,23 @@ Position is auto-detected from where the slot sits in the template. It controls 
 
 ### Format / Slot Compatibility
 
-**General rule**: a richer richtext format needs a wider slot. For multi-value fields, if the item delimiter would collide with the slot's boundary, the slot must be wider still.
+**General rule**: a richer richtext format needs a wider slot. For multi-value fields, if the item delimiter would collide with the slot's boundary, the slot must be wider still. The [full table](../../../docs/concepts/view.md#format-and-slot-compatibility) lists each format.
+
+After you change a view or a field format, run `binder docs lint`. It reports every view with a slot that cannot hold its format. If the navigation uses such a view, Binder removes its files until you correct the view or the field. Empty fields and filters without matches do not change the result.
 
 Practical guidance:
 
 - **Single-value `block`** is the safe default for short rich text — works in any non-inline slot.
 - **Multi-value `block` and any `section`-format field** need to live under a heading or after `---`. `section` also requires `sectionDepth` to set the parent heading level (e.g. `2` for content under `##`).
-- **`document` format** must be the only content in the file, or wrapped in `---` separators (a `part` slot).
-- **Multi-value `document`** can only render alone in a file — the item delimiter is `---` and would clash with any surrounding `---`.
+- **`part` format** needs `---` on one side, or the whole file.
+- **Multi-value `part`** uses `---` as the item delimiter. It must be the only content in the file, or come after the last `---` of the view with nothing below it.
+- **`document` format** can contain `---`. It must be the only content in the file, or come after the last `---` of the view with nothing below it.
+- **Multi-value `document`** fits no slot. Put the field in the `preamble` or in a YAML file.
 - When in doubt, drop to a tighter format. A `section` field with `sectionDepth: 2` usually composes more flexibly than `document` for entity bodies.
 
 A View's own `viewFormat` (declared on the View config) uses the same scale: a sub-view referenced via `{field|view:my-view}` must be format-compatible with the slot it's embedded in. A `line` view fits anywhere; a `section` view cannot fit an inline slot.
+
+For a page that repeats, use `viewFormat: part` and no `---` in its template. A view whose output can contain `---` counts as `document`, so it cannot repeat and nothing can follow it.
 
 ## Filtering Multi-value Relations
 
@@ -117,4 +123,3 @@ If none of these uniquely identifies a type, sync fails. Fix by rendering `{type
 - **Nested paths** (`{parent.title}`) only work for single-value relations, one level deep. For multi-value or deeper access, use a sub-view.
 - **Preamble** for metadata: keys, statuses, dates, single-value relations. **Body** for prose, headings, multi-value structured content. Pick one location per field.
 - Name views by entity + granularity: `task-view`, `task-list-item`, `task-card`. Reuse list-item views as sub-views inside parent views.
-- Prefer tighter formats. A `block` or `section` field composes anywhere; a `document` field forces special slot placement and is harder to embed.

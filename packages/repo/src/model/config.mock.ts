@@ -307,7 +307,7 @@ export const mockChaptersField = {
   name: "Chapters",
   description: "Document chapters",
   dataType: "richtext",
-  richtextFormat: "document",
+  richtextFormat: "part",
   allowMultiple: true,
 } as const satisfies RecordFieldDef;
 
@@ -320,7 +320,7 @@ export const mockViewsField = {
   name: "Templates",
   description: "Document templates",
   dataType: "richtext",
-  richtextFormat: "document",
+  richtextFormat: "part",
   allowMultiple: true,
 } as const satisfies RecordFieldDef;
 

@@ -8,6 +8,7 @@ alternativeNames: [ template, rendered document, snapshot ]
 sourceFiles:
   - packages/cli/src/document/view.ts
   - packages/cli/src/document/view-entity.ts
+  - packages/cli/src/document/view-compatibility.ts
   - packages/cli/src/document/extraction.ts
 relatesTo:
   - navigation
@@ -54,21 +55,64 @@ Field slots are placeholders in views that get replaced with actual field values
 
 ### Slot Positions
 
-The system automatically detects where a field slot appears in the document, which determines how content is rendered and extracted:
-- **Inline**: Slot is part of a sentence or shares a line with other content. Replaces only the slot text. Example: `Author: {author.name}`
-- **Block**: Slot is the only content in a paragraph. The entire paragraph is replaced by the rendered content, allowing views to control their own formatting.
-- **Section**: Slot is a paragraph immediately preceding a header or at end of document. Used for lists of items that need their own subsections.
-- **Document**: Slot is the only content in the entire document body. View has full control over structure.
+Binder finds the position of a slot from the Markdown around it. The position controls how content is rendered and extracted, and which formats the slot accepts:
+- **Phrase**: Text follows the slot on the same line. Example: `{status} since {startDate}`
+- **Line**: The slot ends a line or a heading. Example: `Author: {author.name}`
+- **Block**: The slot is alone in a paragraph, between other paragraphs.
+- **Section**: The slot is alone in a paragraph, and a heading precedes or follows it.
+- **Part**: A horizontal rule (`---`) directly precedes or follows the slot. The rule overrides the scope of a heading.
+- **Document**: The slot is the only content of the view. The preamble does not count.
+
+### Format and Slot Compatibility
+
+The content of a slot must not contain the boundary that ends the slot. Otherwise Binder cannot read the field back from the file. The format of the field and `allowMultiple` decide which slots fit:
+
+| Format | Phrase | Line | Block | Section | Part | After the last rule | Document |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `word`, `phrase` | yes | yes | yes | yes | yes | yes | yes |
+| `line` | - | yes | yes | yes | yes | yes | yes |
+| `block` | - | - | yes | yes | yes | yes | yes |
+| `block`, several values | - | - | - | yes | yes | yes | yes |
+| `section`, one or several values | - | - | - | yes | yes | yes | yes |
+| `part` | - | - | - | - | yes | yes | yes |
+| `part`, several values | - | - | - | - | - | yes | yes |
+| `document` | - | - | - | - | - | yes | yes |
+| `document`, several values | - | - | - | - | - | - | - |
+
+"After the last rule" is a part slot with no content below it. A `document` or several parts fit there, because no template rule follows that their own rules could be confused with:
+
+```markdown
+# {title}
+
+## Constraints
+
+{constraints}
+
+---
+
+{content}
+```
+
+When you read this file back, the first rule after `{constraints}` ends that field. All text after the rule belongs to `{content}`, also when you add another rule under Constraints.
+
+Show several documents in the preamble or in a YAML file.
+
+The result depends only on the view and the field definitions. Empty fields do not make a slot compatible.
+
+A configuration change can make a stored view incompatible, for example when a field changes from `part` to `document`. Binder saves the change. If the navigation uses the view, Binder also shows a warning and removes the files of that view. The records do not change, and the files return when you correct the view or the field. A file with edits that are not synchronized stays, but `docs sync` refuses it until then. Other files continue to work. After you change a view or a field format, run `docs lint`. It reports every incompatible view, also one that the navigation does not use.
 
 ### View Formats
 
 Views come in different granularities matching text formats, composable within each other:
-- **document**: full page view with headings and sections
+- **document**: full page that can contain horizontal rules. It cannot repeat
+- **part**: page without horizontal rules. A rule separates repeated records
 - **section**: reusable section within a document
 - **block**: paragraph-level content block
 - **line**: single line, used for list items
 
-**Compatibility rule**: Content of a smaller format can be used in a larger slot position. A line view can be used anywhere; a section view cannot be used in an inline position.
+The compatibility table also applies to `viewFormat` when a slot shows related records with a view. A multi-value relation counts as several values, also when it has no records or its filter matches none.
+
+A view counts as `document` when its output can contain a horizontal rule, whatever `viewFormat` it declares. This is the case when its template contains `---`, a `document` field, several parts, or a nested view that does. To repeat such a view, remove the rules from its output.
 
 ### Relation Fields and Filtering
 
@@ -124,7 +168,7 @@ relatedFeatures: [feat-1, feat-2]
 First public release with core features.
 ```
 
-Null/undefined values are omitted. Front matter fields take precedence over body fields with the same key during extraction.
+Null/undefined values are omitted. When no field has a value, the file has no frontmatter. The exception is a body that starts with `---`: it follows an empty block of two `---` lines, so that its text is not read as frontmatter. Front matter fields take precedence over body fields with the same key during extraction.
 
 **Filtered relation entries**: Relation fields in the preamble can carry a `filters` query to restrict which references appear. Use the obj-tuple form — a single-key mapping where the key is the field name and the value is the filter query:
 

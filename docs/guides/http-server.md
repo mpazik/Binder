@@ -171,6 +171,8 @@ When a value is not valid, nothing is saved. The response has HTTP `400` and lis
 }
 ```
 
+Send several values of a field as an array. For a `document` field with `allowMultiple`, text is refused because no delimiter separates the documents.
+
 #### Send a transaction again safely
 
 When a response is lost, the client does not know if the transaction was saved. To make a second attempt safe, add two fields to the body:

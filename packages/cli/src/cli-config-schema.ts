@@ -87,7 +87,7 @@ const fieldViewContent: CliConfigFieldDef = {
   name: "View Content",
   description: "View content for rendering documents",
   dataType: "richtext",
-  richtextFormat: "document",
+  richtextFormat: "part",
   allowMultiple: true,
 };
 

@@ -1,7 +1,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
 import type { Connection } from "vscode-languageserver/node";
-import { isErr } from "@binder/utils";
+import { type ErrorObject, isErr } from "@binder/utils";
 import type { TelemetryState } from "../telemetry.ts";
 import {
   initializeFullRuntime,
@@ -54,6 +54,7 @@ export const createWorkspaceManager = (
   log: Logger,
   onFilesUpdated: (absolutePaths: string[]) => Promise<void>,
   onFilesDiverged: (relativePaths: string[]) => void,
+  onRenderFailed: (error: ErrorObject) => void,
 ): WorkspaceManager => {
   const workspaces = new Map<string, WorkspaceEntry>();
   // Maps VS Code folder path -> set of binder workspace root paths discovered under it
@@ -94,6 +95,7 @@ export const createWorkspaceManager = (
           await onFilesUpdated(absolutePaths);
         },
         onFilesDiverged,
+        onRenderFailed,
       },
     );
 

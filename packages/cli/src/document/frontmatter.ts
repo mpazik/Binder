@@ -1,10 +1,11 @@
-import type {
-  EntitySchema,
-  FieldKey,
-  FieldsetNested,
-  FieldValue,
+import {
+  type EntitySchema,
+  type FieldKey,
+  type FieldsetNested,
+  type FieldValue,
+  isFieldsetNested,
 } from "@binder/repo";
-import { isErr, ok, type Result } from "@binder/utils";
+import { fail, isErr, ok, type Result } from "@binder/utils";
 import { Document, isMap } from "yaml";
 import { applyInlineFormatting } from "../utils/yaml-format.ts";
 import { parseYamlEntity } from "./yaml.ts";
@@ -44,10 +45,18 @@ export const renderFrontmatterString = (
   return doc.toString({ indent: 2, lineWidth: 0 }).trimEnd();
 };
 
+/**
+ * Put the preamble before the body. Without preamble values, a body that starts
+ * with a rule gets an empty block. Otherwise the body would be read back as
+ * frontmatter.
+ */
 export const prependFrontmatter = (
   markdown: string,
-  frontmatter: string,
-): string => `---\n${frontmatter}\n---\n\n${markdown}`;
+  frontmatter: string | undefined,
+): string => {
+  if (frontmatter) return `---\n${frontmatter}\n---\n\n${markdown}`;
+  return markdown.startsWith("---") ? `---\n---\n\n${markdown}` : markdown;
+};
 
 export const extractFrontmatterFromAst = (
   ast: BlockAST,
@@ -56,13 +65,20 @@ export const extractFrontmatterFromAst = (
   if (!yamlNode || !("value" in yamlNode) || typeof yamlNode.value !== "string")
     return ok({ frontmatterFields: {}, bodyAst: ast });
 
-  const parseResult = parseYamlEntity(yamlNode.value);
-  if (isErr(parseResult)) return parseResult;
-
   const bodyAst = {
     ...ast,
     children: ast.children.filter((child) => child.type !== "yaml"),
   } as BlockAST;
+  if (yamlNode.value.trim() === "")
+    return ok({ frontmatterFields: {}, bodyAst });
+
+  const parseResult = parseYamlEntity(yamlNode.value);
+  if (isErr(parseResult)) return parseResult;
+  if (!isFieldsetNested(parseResult.data))
+    return fail(
+      "invalid-frontmatter",
+      "The block between the first two '---' lines has no fields. If it is part of the text, put an empty block of two '---' lines before it.",
+    );
 
   return ok({ frontmatterFields: parseResult.data, bodyAst });
 };

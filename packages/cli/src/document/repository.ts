@@ -106,7 +106,13 @@ export const renderDocs = async (
     ...recordResult.data.divergedPaths,
     ...configResult.data.divergedPaths,
   ];
-  const errors = [...recordResult.data.errors, ...configResult.data.errors];
+  const errorByMessage = new Map(
+    [...recordResult.data.errors, ...configResult.data.errors].map((error) => [
+      error.message,
+      error,
+    ]),
+  );
+  const errors = [...errorByMessage.values()];
   if (errors.length > 0) {
     return fail(
       "render-partial",

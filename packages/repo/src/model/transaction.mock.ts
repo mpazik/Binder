@@ -18,7 +18,7 @@ import { mockRecordSchemaRaw } from "./schema.mock.ts";
 
 export const mockTransactionInitId = 1 as TransactionId;
 export const mockTransactionInitHash =
-  "xNB7oc4sw8AkhEGCNHem0Qj6nd3I8x1DRAz8EexJLco" as TransactionHash;
+  "jTkxtwzG3MKaTAWZWkC1KH3myTDMch1O0-vXlL79ods" as TransactionHash;
 
 export const mockAuthor = "test-user";
 export const mockAuthor2 = "test-user2";
@@ -51,7 +51,7 @@ export const mockTransactionInit: Transaction = {
 
 export const mockTransactionUpdateId = 2 as TransactionId;
 export const mockTransactionUpdateHash =
-  "7P-pQ8Bkgm_PajT2N689s0T3KqeEShMXuZeqU-J1LJE" as TransactionHash;
+  "aozTrWDHQkrMWxJERuOWlEqGMX1ztepMBfCGdskyh2c" as TransactionHash;
 export const mockTransactionUpdate: Transaction = {
   id: mockTransactionUpdateId,
   hash: mockTransactionUpdateHash,

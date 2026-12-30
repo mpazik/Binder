@@ -635,7 +635,12 @@ export const extractModifiedFileChanges = async (
   ]);
 
   if (isErr(configsResult)) return configsResult;
-  if (isErr(recordsResult)) return recordsResult;
+  if (isErr(recordsResult)) {
+    const { error } = recordsResult;
+    if (error.key === "format-position-incompatible" && configFiles.length > 0)
+      error.suggestion = `If you repaired the view in its file, run 'binder docs sync ${BINDER_DIR}' first.`;
+    return recordsResult;
+  }
 
   const configs = configsResult.data;
   const records = recordsResult.data;

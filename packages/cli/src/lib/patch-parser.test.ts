@@ -7,6 +7,7 @@ import {
 } from "@binder/repo";
 import {
   mockAliasesField,
+  mockChaptersField,
   mockFavoriteField,
   mockRecordSchema,
   mockNotesField,
@@ -37,6 +38,97 @@ describe("patch-parser", () => {
     const result = parsePatches(patches, mockRecordSchema);
     expect(result).toBeOkWith(expected);
   };
+
+  describe("field of several documents", () => {
+    const documentsField = {
+      ...mockChaptersField,
+      richtextFormat: "document",
+    } as FieldDef;
+
+    it("keeps commas, newlines and rules of each array item", () => {
+      check(
+        'chapters=["a, b","c\\n\\n---\\n\\nd"]',
+        ["a, b", "c\n\n---\n\nd"],
+        documentsField,
+      );
+    });
+
+    it("rejects text that sets the field and shows the array syntax", () => {
+      expect(
+        parseFieldChange("chapters=one\n\n---\n\ntwo", documentsField),
+      ).toMatchObject({
+        error: {
+          key: "array-required",
+          suggestion: expect.stringContaining('chapters=["'),
+        },
+      });
+    });
+
+    it("clears the field with an empty value", () => {
+      check("chapters=", [], documentsField);
+    });
+
+    it("appends text as one document", () => {
+      check(
+        "chapters+=a, b\n\n---\n\nc",
+        ["insert", "a, b\n\n---\n\nc"],
+        documentsField,
+      );
+    });
+
+    it("removes text as one document", () => {
+      check(
+        "chapters-=a\n\n---\n\nb",
+        ["remove", "a\n\n---\n\nb"],
+        documentsField,
+      );
+    });
+  });
+
+  describe("array with += and -=", () => {
+    it("appends each item without splitting it", () => {
+      check(
+        'tags+=["a,b","c"]',
+        [
+          ["insert", "a,b"],
+          ["insert", "c"],
+        ],
+        predefinedFields.tags,
+      );
+    });
+
+    it("appends a single item", () => {
+      check('tags+=["a"]', ["insert", "a"], predefinedFields.tags);
+    });
+
+    it("inserts the items at a position in their order", () => {
+      check(
+        'tags:1+=["a","b"]',
+        [
+          ["insert", "a", 1],
+          ["insert", "b", 2],
+        ],
+        predefinedFields.tags,
+      );
+    });
+
+    it("removes each item", () => {
+      check(
+        'tags-=["a","b"]',
+        [
+          ["remove", "a"],
+          ["remove", "b"],
+        ],
+        predefinedFields.tags,
+      );
+    });
+
+    it("rejects an empty array, which would clear the field", () => {
+      expect(
+        parseFieldChange("tags+=[]", predefinedFields.tags),
+      ).toBeErrWithKey("invalid-patch-format");
+    });
+  });
 
   it("parses boolean", () => {
     check("favorite=true", true, mockFavoriteField);

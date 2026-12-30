@@ -47,7 +47,7 @@ export const mockDocumentView = createViewEntity(
 ## Description
 
 {description}`,
-  { viewFormat: "document" },
+  { viewFormat: "part" },
 );
 
 export const mockPreambleView = createViewEntity(

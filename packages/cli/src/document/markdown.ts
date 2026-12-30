@@ -258,13 +258,19 @@ export const simplifyViewAst = (ast: ViewAST): SimplifiedViewRoot => {
   } as SimplifiedViewRoot;
 };
 
-export const parseAst = (content: string): FullAST =>
-  unified()
-    .use(remarkParse)
-    .use(remarkGfm)
+export type ParseOptions = {
+  frontmatter?: boolean;
+};
+
+export const parseAst = (content: string, options?: ParseOptions): FullAST => {
+  const processor = unified().use(remarkParse).use(remarkGfm);
+  if (options?.frontmatter === false)
+    return processor.parse(content) as FullAST;
+  return processor
     .use(remarkFrontmatter)
     .use(remarkParseFrontmatter)
     .parse(content) as FullAST;
+};
 
 export const simplifyAst = (ast: FullAST): BlockAST => {
   const cleaned = removePosition(ast);
@@ -274,8 +280,10 @@ export const simplifyAst = (ast: FullAST): BlockAST => {
   } as unknown as BlockAST;
 };
 
-export const parseMarkdown = (content: string): BlockAST =>
-  simplifyAst(parseAst(content));
+export const parseMarkdown = (
+  content: string,
+  options?: ParseOptions,
+): BlockAST => simplifyAst(parseAst(content, options));
 
 export const astNode = (
   type: string,

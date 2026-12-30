@@ -252,6 +252,38 @@ tags:
     );
   });
 
+  describe("field of several documents", () => {
+    const schema = {
+      ...mockRecordSchema,
+      fields: {
+        ...mockRecordSchema.fields,
+        chapters: {
+          ...mockRecordSchema.fields.chapters,
+          richtextFormat: "document",
+        },
+      },
+    } as typeof mockRecordSchema;
+
+    it("accepts an array", async () => {
+      await checkEntity(
+        'title: My Task\nchapters: ["a\\n\\n---\\n\\nb"]\n',
+        [{ code: "extra-field", severity: "warning" }],
+        schema,
+      );
+    });
+
+    it("rejects a plain string, as sync does", async () => {
+      await checkEntity(
+        "title: My Task\nchapters: text\n",
+        [
+          { code: "extra-field", severity: "warning" },
+          { code: "invalid-value", severity: "error" },
+        ],
+        schema,
+      );
+    });
+  });
+
   it("detects invalid values in array", async () => {
     await checkEntity(
       `

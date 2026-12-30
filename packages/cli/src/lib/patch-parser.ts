@@ -5,6 +5,7 @@ import {
   type FieldDef,
   type FieldKey,
   type Fieldset,
+  type FieldValue,
   type MultiValueDelimiter,
   getMultiValueDelimiter,
   isListMutationInput,
@@ -38,7 +39,12 @@ export const createPatchExamples = (
     `$0 ${command} content=$'first block\\n\\nsecond block'`,
     "Set multi-value field (block-style formats)",
   ],
+  [
+    `$0 ${command} 'bodies=["First document","Second document"]'`,
+    "Set values that no delimiter separates (document format)",
+  ],
   [`$0 ${command} tags+=urgent`, "Append value"],
+  [`$0 ${command} 'tags+=["a, b","c"]'`, "Append each value of an array"],
   [`$0 ${command} tags-=old`, "Remove matching value"],
   [`$0 ${command} tags:0+=first`, "Insert at position"],
   [`$0 ${command} tags:last--`, "Remove by position"],
@@ -113,7 +119,9 @@ const inputDelimiterOverride: Partial<Record<string, MultiValueDelimiter>> = {
   filepath: "comma",
 };
 
-const getInputDelimiter = (fieldDef: FieldDef): MultiValueDelimiter => {
+const getInputDelimiter = (
+  fieldDef: FieldDef,
+): MultiValueDelimiter | undefined => {
   if (fieldDef.dataType === "plaintext" && fieldDef.plaintextFormat) {
     const override = inputDelimiterOverride[fieldDef.plaintextFormat];
     if (override) return override;
@@ -127,6 +135,7 @@ const splitForField = (value: string, fieldDef: FieldDef): string[] => {
     return [quoted];
   }
   const delimiter = getInputDelimiter(fieldDef);
+  if (!delimiter) return [value];
   return splitByDelimiter(value, delimiter, fieldDef.sectionDepth).filter(
     (item) => item.length > 0,
   );
@@ -162,6 +171,18 @@ const parseYamlValue = (
   return ok(parsed.data as FieldChangeInput);
 };
 
+const parseTextValue = (
+  value: string,
+  fieldDef: FieldDef,
+): Result<FieldChangeInput> => {
+  const result = parseFieldValue(value, fieldDef);
+  if (!isErr(result) || result.error.key !== "array-required") return result;
+  return err({
+    ...result.error,
+    suggestion: `Pass a JSON array: '${fieldDef.key}=["First document","Second document"]'. To add one document, use '${fieldDef.key}+=text'.`,
+  });
+};
+
 export const parseFieldChange = (
   fieldChange: string,
   fieldDef: FieldDef,
@@ -175,6 +196,22 @@ export const parseFieldChange = (
   if (isErr(normalizedAccessorResult)) return normalizedAccessorResult;
   const normalizedAccessor = normalizedAccessorResult.data;
 
+  const toMutations = (values: FieldValue[]): FieldChangeInput => {
+    const action = operator === "+=" ? "insert" : "remove";
+    const position =
+      normalizedAccessor !== undefined
+        ? accessorToPosition(normalizedAccessor)
+        : undefined;
+    const mutations = values.map((item, index) => {
+      if (position === undefined) return [action, item];
+      if (action === "remove" || position === "last")
+        return [action, item, position];
+      const positionAfterEarlierInserts = position + index;
+      return [action, item, positionAfterEarlierInserts];
+    });
+    return mutations.length === 1 ? mutations[0]! : mutations;
+  };
+
   if (value.startsWith("[") || value.startsWith("{")) {
     const parsedResult = parseYamlValue(value, fieldChange);
     if (isErr(parsedResult)) return parsedResult;
@@ -187,6 +224,17 @@ export const parseFieldChange = (
       return ok(["patch", normalizedAccessor, parsedValue as Fieldset]);
     }
 
+    const isMutation = operator === "+=" || operator === "-=";
+    if (isMutation && fieldDef.allowMultiple && Array.isArray(parsedValue)) {
+      if (parsedValue.length === 0)
+        return fail(
+          "invalid-patch-format",
+          `The array of '${patchOp.field}${operator}' has no values. To clear the field, use '${patchOp.field}=[]'.`,
+          { data: { patch: fieldChange } },
+        );
+      return ok(toMutations(parsedValue as FieldValue[]));
+    }
+
     return ok(parsedValue);
   }
 
@@ -194,7 +242,11 @@ export const parseFieldChange = (
     if (value === "[]") return ok([]);
     const inputDelimiter = getInputDelimiter(fieldDef);
     const storageDelimiter = getMultiValueDelimiter(fieldDef);
-    if (fieldDef.allowMultiple && inputDelimiter !== storageDelimiter) {
+    if (
+      fieldDef.allowMultiple &&
+      inputDelimiter &&
+      inputDelimiter !== storageDelimiter
+    ) {
       const parsed = parseQuotedValue(value);
       if (parsed !== value) return ok([parsed]);
       const items = splitByDelimiter(parsed, inputDelimiter).filter(
@@ -202,25 +254,11 @@ export const parseFieldChange = (
       );
       return ok(items);
     }
-    return parseFieldValue(parseQuotedValue(value), fieldDef);
+    return parseTextValue(parseQuotedValue(value), fieldDef);
   }
 
-  if (operator === "+=" || operator === "-=") {
-    const action = operator === "+=" ? "insert" : "remove";
-    const position =
-      normalizedAccessor !== undefined
-        ? accessorToPosition(normalizedAccessor)
-        : undefined;
-
-    const values = splitForField(value, fieldDef);
-
-    const toMutation = (v: string) =>
-      position === undefined ? [action, v] : [action, v, position];
-
-    if (values.length === 1) return ok(toMutation(values[0]!));
-
-    return ok(values.map(toMutation));
-  }
+  if (operator === "+=" || operator === "-=")
+    return ok(toMutations(splitForField(value, fieldDef)));
 
   if (operator === "--") {
     const position =

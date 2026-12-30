@@ -96,6 +96,12 @@ export const parseFieldValue = (
   if (fieldDef.allowMultiple) {
     if (trimmed === "") return ok([]);
     const delimiter = getMultiValueDelimiter(fieldDef);
+    if (!delimiter)
+      return fail(
+        "array-required",
+        `Field '${fieldDef.key}' has several values that no text delimiter can separate. Provide an array instead of text.`,
+        { data: { field: fieldDef.key } },
+      );
     const items = splitByDelimiter(
       trimmed,
       delimiter,
@@ -143,8 +149,9 @@ export const serializeFieldValue = (
 
   if (Array.isArray(value) && fieldDef.allowMultiple) {
     if (value.length === 0) return "";
-    const delimiter = getDelimiterString(getMultiValueDelimiter(fieldDef));
-    return value.map(serializeSingleValue).join(delimiter);
+    const delimiter = getMultiValueDelimiter(fieldDef);
+    if (!delimiter) return JSON.stringify(value);
+    return value.map(serializeSingleValue).join(getDelimiterString(delimiter));
   }
 
   return serializeSingleValue(value);

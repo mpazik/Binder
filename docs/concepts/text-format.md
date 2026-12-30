@@ -36,9 +36,10 @@ Richtext formats are for markdown-formatted content:
 - **word**: Single styled word without spaces. Delimiter: comma
 - **phrase**: Short text with formatting, no delimiter punctuation. Delimiter: comma
 - **line**: Single line with inline formatting, no line breaks. Delimiter: newline
-- **block**: Single content block (paragraph, list, or code block). No headers, blank lines, or horizontal rules allowed. Delimiter: blank line
+- **block**: Single content block (paragraph, list, or code block). No headers, blank lines, or horizontal rules. Delimiter: blank line
 - **section**: Content section within a heading hierarchy. Requires `sectionDepth` to specify the heading level. Only headers deeper than `sectionDepth` are allowed. No horizontal rules. Delimiter: header
-- **document**: Complete document with full structure including headers. No horizontal rules (they serve as delimiters). Delimiter: horizontal rule (`---`)
+- **part**: Part of a document, with headers at any level. No horizontal rules. Delimiter: horizontal rule (`---`)
+- **document**: Complete Markdown document, including headers and horizontal rules. No delimiter
 
 ### Multi-value Delimiters
 
@@ -50,7 +51,10 @@ Fields with `allowMultiple: true` store arrays of values. Each value follows the
 | line, uri, filepath              | newline                    |
 | paragraph, block                 | blank line                 |
 | section                          | header at sectionDepth + 1 |
-| document                         | horizontal rule (`---`)    |
+| part                             | horizontal rule (`---`)    |
+| document                         | none, needs an array       |
+
+A `document` value can contain every possible delimiter, so Binder does not split text into several documents. Provide an array: `["First", "Second"]` in a CLI patch, or a list in YAML and JSON. Text for such a field fails with `array-required` or a validation error. Markdown views cannot show several documents.
 
 ### Section Depth
 
@@ -58,7 +62,9 @@ The `sectionDepth` parameter on section-format fields controls which headers are
 
 ### Validation
 
-Each format has a validator that checks content against its constraints. Validators strip fenced code blocks before checking for structural elements (headers, horizontal rules), so code examples don't trigger false validation errors.
+Validation and the splitting of text into values ignore fenced code blocks, so a code example can contain headers and horizontal rules.
+
+A horizontal rule is a thematic break as CommonMark defines it: `---`, `***`, `___`, and variants with spaces such as `- - -`. `block`, `section` and `part` refuse all of them, and all of them separate parts. A rendered file always contains `---`.
 
 ### Rendering in Views
 

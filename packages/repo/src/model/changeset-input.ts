@@ -277,6 +277,8 @@ const normalizeFieldValue = (
       (fieldDef.dataType === "plaintext" || fieldDef.dataType === "richtext")
     ) {
       const delimiter = getMultiValueDelimiter(fieldDef);
+      // Validation refuses the text, because the values need an array.
+      if (!delimiter) return coerced;
       return splitByDelimiter(coerced, delimiter, fieldDef.sectionDepth).filter(
         (item) => item.length > 0,
       );

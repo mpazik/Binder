@@ -19,12 +19,8 @@ import {
 import { visit } from "unist-util-visit";
 import { type ViewFormat } from "../cli-config-schema.ts";
 import { createVersionedCache } from "../lib/versioned-cache.ts";
-import {
-  extractFieldPathsFromAst,
-  parseView,
-  type ViewAST,
-  type ViewFieldSlot,
-} from "./view.ts";
+import { extractFieldPathsFromAst, parseView, type ViewAST } from "./view.ts";
+import type { ViewFieldSlot } from "./view-slot.ts";
 import {
   BLOCK_VIEW_KEY,
   DOCUMENT_VIEW_KEY,
@@ -160,9 +156,14 @@ const BUILTIN_VIEWS: readonly BuiltinView[] = [
 ## Description
 
 {description}`,
-    { viewFormat: "document" },
+    { viewFormat: "part" },
   ],
 ];
+
+const builtinViewKeys = new Set(BUILTIN_VIEWS.map(([key]) => key));
+
+export const isBuiltinView = (view: ViewEntity): boolean =>
+  builtinViewKeys.has(view.key);
 
 const resolveNestedViewIncludes = (
   view: ViewEntity,
@@ -228,7 +229,7 @@ export const loadViews = async (kg: KnowledgeGraph): ResultAsync<Views> => {
     createViewEntity(key, content, options ?? {}),
   );
 
-  const delimiter = getDelimiterString(richtextFormats["document"].delimiter);
+  const delimiter = getDelimiterString(richtextFormats["part"].delimiter);
   const views: Views = searchResult.data.items.map((item) => {
     const content = item.viewContent;
     const viewContent = Array.isArray(content)

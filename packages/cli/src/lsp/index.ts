@@ -12,6 +12,7 @@ import {
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { RuntimeContextInit } from "../runtime.ts";
 import { BINDER_VERSION } from "../environment.ts";
+import { formatRenderFailure } from "../plugins/docs/commands.ts";
 import { track, forceFlush } from "../telemetry.ts";
 import { handleDocumentSave } from "./handlers/save-handler.ts";
 import { handleHover } from "./handlers/hover.ts";
@@ -56,6 +57,12 @@ export const createLspServer = (
       void connection.sendNotification(ShowMessageNotification.type, {
         type: MessageType.Warning,
         message: `Binder kept ${paths.length} file(s) with changes that are not in the database: ${paths.join(", ")}. Save the file to sync it, or run 'binder docs render --force' to replace it.`,
+      });
+    },
+    (error) => {
+      void connection.sendNotification(ShowMessageNotification.type, {
+        type: MessageType.Warning,
+        message: formatRenderFailure(error),
       });
     },
   );

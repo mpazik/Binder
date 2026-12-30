@@ -93,6 +93,16 @@ describe("frontmatter", () => {
       );
       expect(result).toBe("---\nname: Task Card\n---\n\n# Title\n\nContent\n");
     });
+
+    it("adds an empty block before a body that starts with a rule when the preamble is empty", () => {
+      expect(prependFrontmatter("---\n\nBody\n", undefined)).toBe(
+        "---\n---\n\n---\n\nBody\n",
+      );
+    });
+
+    it("keeps another body unchanged when the preamble is empty", () => {
+      expect(prependFrontmatter("Body\n", undefined)).toBe("Body\n");
+    });
   });
 
   describe("extractFrontmatterFromAst", () => {
@@ -128,6 +138,18 @@ describe("frontmatter", () => {
 
     it("returns empty fields when no front matter", () => {
       check("# Title\n\nContent\n", {}, false);
+    });
+
+    it("reads an empty block as no fields", () => {
+      check("---\n---\n\n---\n\nBody\n", {}, false);
+    });
+
+    it("rejects a block without fields instead of dropping its text", () => {
+      expect(
+        extractFrontmatterFromAst(
+          parseMarkdown("---\n\n# Intro\n\n---\n\nBody\n"),
+        ),
+      ).toBeErrWithKey("invalid-frontmatter");
     });
 
     it("preserves body AST without front matter node", () => {

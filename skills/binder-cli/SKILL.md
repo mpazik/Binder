@@ -96,7 +96,13 @@ Delimiter depends on the field's text format (check `binder schema`):
 - Comma-delimited (identifier, word, phrase, semver): `field=a,b,c`
 - Newline-delimited (line, uri, filepath): `field=$'a\nb\nc'`
 - Blank-line-delimited (paragraph, block): `field=$'first block\n\nsecond block'`
-- Section/document: use transaction files (content contains headers and blank lines that don't escape cleanly in shell)
+- No delimiter (document): an array is required, `'field=["First","Second"]'`. `field+=text` appends one document
+- Section/part/document: prefer transaction files (content contains headers and blank lines that don't escape cleanly in shell)
+
+Every multi-value field also accepts an array. The items are not split, so use it for values that contain the delimiter:
+- `'field=["a, b","c"]'` — set all values
+- `'field+=["a, b","c"]'` — append each value
+- `'field-=["a, b","c"]'` — remove each value
 
 ### Relations
 
@@ -185,7 +191,7 @@ Binder renders files and keeps Markdown and the knowledge graph in sync automati
 ```bash
 binder docs render                   # Re-render files from the graph
 binder docs sync                     # Re-sync the graph from Markdown
-binder docs lint                     # Validate YAML and Markdown files
+binder docs lint                     # Validate YAML and Markdown files, and the stored views
 binder locate <ref>                  # Print file path and line number
 binder init                          # Initialize new workspace
 ```

@@ -1,5 +1,4 @@
 import {
-  assertDefinedPass,
   type Brand,
   createError,
   err,
@@ -26,12 +25,11 @@ import {
   getFieldDefNested,
   getMultiValueDelimiter,
   getNestedValue,
+  getRichtextFormat,
   isFieldsetNested,
   matchesFilters,
   type MultiValueDelimiter,
   parseFieldValue,
-  type RichtextFormat,
-  richtextFormats,
   splitByDelimiter,
 } from "@binder/repo";
 import type { Nodes, Parent, Root, Text } from "mdast";
@@ -44,18 +42,12 @@ import type {
 } from "unist";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
-import type { ViewFormat } from "../cli-config-schema.ts";
 import {
   extractFieldsetFromQuery,
   parseFiltersFromString,
 } from "../utils/query.ts";
 import { interpolatePlain } from "../utils/interpolate-fields.ts";
-import {
-  type FieldSlot,
-  fieldSlot,
-  isFormatCompatibleWithPosition,
-  type SlotPosition,
-} from "./field-slot.ts";
+import { type FieldSlot, fieldSlot, type SlotPosition } from "./field-slot.ts";
 import {
   type BlockAST,
   type FullAST,
@@ -68,14 +60,16 @@ import {
   simplifyViewAst,
 } from "./markdown.ts";
 import { isBlockLevelField, renderFieldValue } from "./field-render.ts";
-import {
-  BLOCK_VIEW_KEY,
-  DOCUMENT_VIEW_KEY,
-  PHRASE_VIEW_KEY,
-  SECTION_VIEW_KEY,
-  type ViewKey,
-} from "./view.const.ts";
+import { type ViewKey } from "./view.const.ts";
+import { validateView } from "./view-compatibility.ts";
 import { type ViewEntity, type Views } from "./view-entity.ts";
+import {
+  getItemView,
+  getSlotPosition,
+  isMultiValueRelation,
+  isRelation,
+  type ViewFieldSlot,
+} from "./view-slot.ts";
 import { createFieldAccumulator } from "./field-accumulator.ts";
 
 type SimplifiedViewChild = SimplifiedViewBlockChild | SimplifiedViewInlineChild;
@@ -99,16 +93,6 @@ const fieldNotFoundError = (path: FieldPath) =>
     "field-not-found",
     `Field '${path.join(".")}' was not found in schema`,
   );
-
-export type ViewFieldSlotProps = {
-  view?: string;
-  where?: string;
-};
-
-export type ViewFieldSlot = FieldSlot<ViewFieldSlotProps>;
-
-const getSlotPosition = (slot: ViewFieldSlot): SlotPosition =>
-  slot.slotPosition ?? "phrase";
 
 const isInlinePosition = (slotPosition: SlotPosition): boolean =>
   slotPosition === "phrase" || slotPosition === "line";
@@ -162,12 +146,6 @@ const findViewByKey = (views: Views, key: ViewKey): Result<ViewEntity> => {
   return ok(entry);
 };
 
-const isRelation = (fieldDef: FieldDef): boolean =>
-  fieldDef.dataType === "relation";
-
-const isMultiValueRelation = (fieldDef: FieldDef): boolean =>
-  isRelation(fieldDef) && fieldDef.allowMultiple === true;
-
 const isSoleChildOfParagraph = (
   parent: Parent | undefined,
   index: number | undefined,
@@ -203,31 +181,11 @@ const validateNestedPath = (
   return okVoid;
 };
 
-const DEFAULT_VIEW_BY_POSITION: Record<SlotPosition, string> = {
-  phrase: PHRASE_VIEW_KEY,
-  line: PHRASE_VIEW_KEY,
-  block: BLOCK_VIEW_KEY,
-  section: SECTION_VIEW_KEY,
-  part: SECTION_VIEW_KEY,
-  document: DOCUMENT_VIEW_KEY,
-};
-
-const getItemView = (slot: ViewFieldSlot, views: Views): ViewEntity => {
-  const viewKey = slot.props?.view;
-  if (viewKey) {
-    const found = views.find((t) => t.key === viewKey);
-    if (found) return found;
-  }
-  const defaultKey = DEFAULT_VIEW_BY_POSITION[getSlotPosition(slot)];
-  return assertDefinedPass(views.find((t) => t.key === defaultKey));
-};
-
-const getDelimiterForSlotPosition = (
-  _slotPosition: SlotPosition,
-  viewFormat: ViewFormat | undefined,
-): MultiValueDelimiter => {
-  if (viewFormat) return richtextFormats[viewFormat].delimiter;
-  return "blankline";
+const getItemDelimiter = ({
+  viewFormat,
+}: ViewEntity): MultiValueDelimiter | undefined => {
+  if (!viewFormat) return "blankline";
+  return getRichtextFormat(viewFormat).delimiter;
 };
 
 const literalMismatch = (context?: string) =>
@@ -242,6 +200,14 @@ const isContentBlock = (n: FieldSlot | Text): boolean =>
 
 const getViewBlockCount = (viewAst: ViewAST): number =>
   viewAst.children.filter(isContentBlock).length;
+
+/**
+ * When the fields before the first rule of the view are empty, the text starts
+ * with that rule, which is not frontmatter. In a view with one slot, the text is
+ * the value of the slot, and a frontmatter block in it stays as written.
+ */
+export const parseViewOutput = (viewAst: ViewAST, content: string): BlockAST =>
+  parseMarkdown(content, { frontmatter: getViewBlockCount(viewAst) <= 1 });
 
 type BlockSignature = { type: string; depth?: number };
 
@@ -289,7 +255,6 @@ const renderRelationField = (
   views: Views,
   value: FieldsetNested[],
   itemView: ViewEntity,
-  slotPosition: SlotPosition,
   renderingViews: Set<string>,
 ): Result<Nodes[]> => {
   if (renderingViews.has(itemView.key)) {
@@ -314,12 +279,11 @@ const renderRelationField = (
     renderedItems.push(result.data.trim());
   }
 
-  const delimiter = getDelimiterForSlotPosition(
-    slotPosition,
-    itemView.viewFormat,
+  // Without a delimiter there is only one item, as validateView ensures.
+  const delimiter = getItemDelimiter(itemView);
+  const combinedMarkdown = renderedItems.join(
+    delimiter ? getDelimiterString(delimiter) : "",
   );
-  const delimiterStr = getDelimiterString(delimiter);
-  const combinedMarkdown = renderedItems.join(delimiterStr);
 
   const ast = parseAst(combinedMarkdown);
   return ok(ast.children as Nodes[]);
@@ -337,7 +301,10 @@ const renderNestedFieldValues = (
 
   if (values.length === 0) return [{ type: "text", value: "" }];
 
-  const delimiterStr = getDelimiterString(getMultiValueDelimiter(fieldDef));
+  // validateView refuses documents here, the only format without a delimiter.
+  const delimiterStr = getDelimiterString(
+    getMultiValueDelimiter(fieldDef) ?? "blankline",
+  );
 
   if (!isInlinePosition(slotPosition) && isBlockLevelField(fieldDef)) {
     const combinedMarkdown = values
@@ -361,20 +328,6 @@ const renderNestedFieldValues = (
   return result;
 };
 
-const validateFormatPositionCompatibility = (
-  format: RichtextFormat | ViewFormat | undefined,
-  slotPosition: SlotPosition,
-  allowMultiple = false,
-): Result<void> => {
-  if (!format) return okVoid;
-  if (!isFormatCompatibleWithPosition(format, slotPosition, allowMultiple))
-    return fail(
-      "format-position-incompatible",
-      `Format '${format}' (${allowMultiple ? "multi" : "single"}-value) is not compatible with slot position '${slotPosition}'`,
-    );
-  return okVoid;
-};
-
 const renderFieldSlot = (
   schema: EntitySchema,
   views: Views,
@@ -391,7 +344,6 @@ const renderFieldSlot = (
 
   const slotPosition = getSlotPosition(slot);
 
-  // Nested path through multi-value relation (e.g. {tasks.title}) bypasses format checks
   if (slot.path.length > 1) {
     const firstFieldDef = schema.fields[slot.path[0]!];
     if (firstFieldDef && isMultiValueRelation(firstFieldDef)) {
@@ -410,16 +362,6 @@ const renderFieldSlot = (
     }
   }
 
-  const fieldFormat =
-    fieldDef.dataType === "richtext" ? fieldDef.richtextFormat : undefined;
-  const isFieldMulti = fieldDef.allowMultiple === true;
-  const formatResult = validateFormatPositionCompatibility(
-    fieldFormat,
-    slotPosition,
-    isFieldMulti,
-  );
-  if (isErr(formatResult)) return formatResult;
-
   const whereFilters = parseWhereFilters(schema, slot);
 
   if (isMultiValueRelation(fieldDef) && Array.isArray(value)) {
@@ -427,23 +369,14 @@ const renderFieldSlot = (
     const entities = whereFilters
       ? allEntities.filter((e) => matchesFilters(whereFilters, e as Fieldset))
       : allEntities;
-    if (entities.length > 0) {
-      const itemView = getItemView(slot, views);
-      const viewResult = validateFormatPositionCompatibility(
-        itemView.viewFormat,
-        slotPosition,
-        true,
-      );
-      if (isErr(viewResult)) return viewResult;
+    if (entities.length > 0)
       return renderRelationField(
         schema,
         views,
         entities,
-        itemView,
-        slotPosition,
+        getItemView(slot, views),
         renderingViews,
       );
-    }
     if (whereFilters) return ok([]);
     if (allEntities.length === 0)
       return ok([{ type: "text", value: "" } as Nodes]);
@@ -452,19 +385,11 @@ const renderFieldSlot = (
   if (isRelation(fieldDef) && value && isFieldsetNested(value)) {
     if (whereFilters && !matchesFilters(whereFilters, value as Fieldset))
       return ok(renderFieldValue(null, fieldDef));
-    const itemView = getItemView(slot, views);
-    const viewResult = validateFormatPositionCompatibility(
-      itemView.viewFormat,
-      slotPosition,
-      false,
-    );
-    if (isErr(viewResult)) return viewResult;
     return renderRelationField(
       schema,
       views,
       [value],
-      itemView,
-      slotPosition,
+      getItemView(slot, views),
       renderingViews,
     );
   }
@@ -580,8 +505,11 @@ export const renderViewAst = (
   views: Views,
   view: ViewAST,
   fieldset: FieldsetNested,
-): Result<string> =>
-  renderViewAstInternal(schema, views, view, fieldset, new Set());
+): Result<string> => {
+  const validResult = validateView(schema, views, { viewAst: view });
+  if (isErr(validResult)) return validResult;
+  return renderViewAstInternal(schema, views, view, fieldset, new Set());
+};
 
 export const renderView = (
   schema: EntitySchema,
@@ -591,8 +519,17 @@ export const renderView = (
 ): Result<string> => {
   const viewResult = findViewByKey(views, viewKey);
   if (isErr(viewResult)) return viewResult;
+  const view = viewResult.data;
 
-  return renderViewAst(schema, views, viewResult.data.viewAst, fieldset);
+  const validResult = validateView(schema, views, view);
+  if (isErr(validResult)) return validResult;
+  return renderViewAstInternal(
+    schema,
+    views,
+    view.viewAst,
+    fieldset,
+    new Set(),
+  );
 };
 
 export const extractFieldSlotsFromAst = (ast: ViewAST): string[] => {
@@ -651,7 +588,7 @@ const extractRelationSegments = (
       schema,
       views,
       itemView.viewAst,
-      parseMarkdown(segments[i]!),
+      parseViewOutput(itemView.viewAst, segments[i]!),
       baseChild ?? {},
     );
     if (isErr(result)) return result;
@@ -677,13 +614,14 @@ const extractRelationFromText = (
   views: Views,
   snapText: string,
   itemView: ViewEntity,
-  slotPosition: SlotPosition,
   baseChildren: FieldsetNested[],
 ): Result<FieldValue> => {
-  const delimiter = getDelimiterForSlotPosition(
-    slotPosition,
-    itemView.viewFormat,
-  );
+  const delimiter = getItemDelimiter(itemView);
+  if (!delimiter)
+    return fail(
+      "format-position-incompatible",
+      `Several records of the document view '${itemView.key}' cannot be separated`,
+    );
   const segments = splitByDelimiter(snapText, delimiter).filter(
     (s) => s.length > 0,
   );
@@ -707,15 +645,15 @@ const extractRelationFromBlocks = (
 ): Result<FieldValue> => {
   if (blocks.length === 0) return ok([]);
 
-  // For non-inline positions with block-level views, we need to group
-  // blocks by entity boundaries rather than using text-based delimiters
-  // Skip for line/phrase format views where multiple items pack into a single block
+  // Blocks do not show where an item of these views ends: line and phrase views
+  // can pack several items into one block, and part views put a rule between items.
   const format = itemView.viewFormat;
   const isBlockGroupable =
     !isInlinePosition(slotPosition) &&
     slotPosition !== "document" &&
     format !== "line" &&
-    format !== "phrase";
+    format !== "phrase" &&
+    format !== "part";
 
   if (isBlockGroupable) {
     const sig = getFirstBlockSignature(itemView.viewAst);
@@ -752,7 +690,6 @@ const extractRelationFromBlocks = (
     views,
     renderBlocksToMarkdown(blocks),
     itemView,
-    slotPosition,
     baseChildren,
   );
 };
@@ -796,7 +733,6 @@ export const extractFieldsAst = (
     viewChildren: SimplifiedViewInlineChild[],
   ): boolean => {
     const fieldPath = viewChild.path as FieldKey[];
-    const slotPosition = getSlotPosition(viewChild);
 
     const pathValidation = validateNestedPath(schema, fieldPath);
     if (isErr(pathValidation)) {
@@ -852,7 +788,6 @@ export const extractFieldsAst = (
         views,
         snapText,
         itemView,
-        slotPosition,
         resolveBaseChildren(schema, base, fieldPath, viewChild),
       );
       if (isErr(valueResult)) {
@@ -871,7 +806,7 @@ export const extractFieldsAst = (
         return true;
       }
       const itemView = getItemView(viewChild, views);
-      const segmentAst = parseMarkdown(snapText);
+      const segmentAst = parseViewOutput(itemView.viewAst, snapText);
       const extractResult = extractFieldsAst(
         schema,
         views,
@@ -981,8 +916,12 @@ export const extractFieldsAst = (
     const nextViewIndex = state.viewIndex + 1;
     const hasMoreViewContent = nextViewIndex < viewChildren.length;
 
+    // Content before a rule contains no rules, so the rule ends the slot
+    // exactly. The block counts below are only needed without that boundary.
+    const endsAtRule = viewChildren[nextViewIndex]?.type === "thematicBreak";
     const isBlockPositionRelation =
       isRelation(fieldDef) &&
+      !endsAtRule &&
       !isInlinePosition(slotPosition) &&
       slotPosition !== "document";
 
@@ -1117,7 +1056,10 @@ export const extractFieldsAst = (
 
     if (isRelation(fieldDef)) {
       const itemView = getItemView(slot, views);
-      const segmentAst = parseMarkdown(renderBlocksToMarkdown(blockNodes));
+      const segmentAst = parseViewOutput(
+        itemView.viewAst,
+        renderBlocksToMarkdown(blockNodes),
+      );
       const extractResult = extractFieldsAst(
         schema,
         views,
@@ -1283,14 +1225,11 @@ export const extractFields = (
 ): Result<FieldsetNested> => {
   const viewResult = findViewByKey(views, viewKey);
   if (isErr(viewResult)) return viewResult;
+  const view = viewResult.data;
 
-  return extractFieldsAst(
-    schema,
-    views,
-    viewResult.data.viewAst,
-    snapshot,
-    base,
-  );
+  const validResult = validateView(schema, views, view);
+  if (isErr(validResult)) return validResult;
+  return extractFieldsAst(schema, views, view.viewAst, snapshot, base);
 };
 
 export type FieldSlotMapping = {

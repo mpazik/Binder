@@ -1,4 +1,10 @@
-import { err, isErr, okVoid, type ResultAsync } from "@binder/utils";
+import {
+  err,
+  type ErrorObject,
+  isErr,
+  okVoid,
+  type ResultAsync,
+} from "@binder/utils";
 import type { KnowledgeGraph } from "@binder/repo";
 import type { BinderCliPlugin } from "../../cli-plugin.ts";
 import {
@@ -22,6 +28,8 @@ export type DocsPluginContext = Omit<RenderDocsCtx, "kg" | "force"> & {
    * deleted because their content is not in the knowledge graph.
    */
   onFilesDiverged?: (paths: string[]) => void;
+  /** The change stays committed, so the caller must learn that files are stale. */
+  onRenderFailed?: (error: ErrorObject) => void;
 };
 
 // Writer-side render: re-renders docs after each committed transaction or
@@ -45,7 +53,10 @@ export const docsPlugin = (options?: {
         ...ctx,
         kg: repo as KnowledgeGraph,
       });
-      if (isErr(renderResult)) return renderResult;
+      if (isErr(renderResult)) {
+        ctx.onRenderFailed?.(renderResult.error);
+        return renderResult;
+      }
 
       const { divergedPaths, modifiedPaths } = renderResult.data;
       if (divergedPaths.length > 0) ctx.onFilesDiverged?.(divergedPaths);

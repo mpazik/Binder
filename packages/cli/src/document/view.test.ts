@@ -293,7 +293,7 @@ describe("view", () => {
         );
       });
 
-      it("richtext document format with headers", () => {
+      it("richtext part format with headers", () => {
         check(
           "{chapters}\n",
           { chapters: ["# Ch 1\n\nContent 1", "# Ch 2\n\nContent 2"] },
@@ -301,7 +301,7 @@ describe("view", () => {
         );
       });
 
-      it("richtext document format with hrules", () => {
+      it("richtext part format with hrules", () => {
         check(
           "{templates}\n",
           { templates: ["Doc **A**", "Doc **B**"] },
@@ -525,7 +525,9 @@ describe("view", () => {
           "format-position-incompatible",
         );
       });
+    });
 
+    describe('richtextFormat: "part"', () => {
       it("multi-value renders in document slot", () => {
         check(
           "{chapters}\n",
@@ -534,9 +536,9 @@ describe("view", () => {
         );
       });
 
-      it("multi-value rejected in part slot", () => {
+      it("multi-value rejected before a rule", () => {
         checkError(
-          "---\n\n{chapters}\n",
+          "{chapters}\n\n---\n\nEnd\n",
           { chapters: ["# Ch 1", "# Ch 2"] },
           "format-position-incompatible",
         );
@@ -657,7 +659,7 @@ describe("view", () => {
         );
       });
 
-      it("document-format richtext in inline position", () => {
+      it("part-format richtext in inline position", () => {
         checkError(
           "**Views:** {templates}\n",
           { templates: ["Doc content"] },

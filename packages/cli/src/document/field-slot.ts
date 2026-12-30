@@ -30,6 +30,7 @@ export interface FieldSlot<T extends Props = Props> extends Literal {
   path: FieldPath;
   props?: T;
   slotPosition?: SlotPosition;
+  isLastBlock?: true;
   parseError?: ErrorObject;
 }
 
@@ -267,10 +268,11 @@ const POSITION_RANK: Record<SlotPosition, number> = {
 
 /**
  * Minimum slot rank a single-value field of each richtext format can fit in.
- * `document` needs `part` (rank 4) because document content forbids `---`, so a
+ * `part` needs `part` (rank 4) because its content forbids `---`, so a
  * `---`-bounded slot can unambiguously contain it; but it cannot live inside a
  * `section` slot because internal headings can collide with the section's
- * bounding heading depth.
+ * bounding heading depth. `document` content can contain `---`, so no boundary
+ * can follow it.
  */
 const RICHTEXT_FORMAT_MIN_RANK: Record<RichtextFormat, number> = {
   word: POSITION_RANK.phrase,
@@ -278,7 +280,8 @@ const RICHTEXT_FORMAT_MIN_RANK: Record<RichtextFormat, number> = {
   line: POSITION_RANK.line,
   block: POSITION_RANK.block,
   section: POSITION_RANK.section,
-  document: POSITION_RANK.part,
+  part: POSITION_RANK.part,
+  document: POSITION_RANK.document,
 };
 
 /**
@@ -286,27 +289,34 @@ const RICHTEXT_FORMAT_MIN_RANK: Record<RichtextFormat, number> = {
  * trailing boundary. Bump the minimum slot rank where that happens:
  *   - multi `block`: items separated by blank lines collide with `block` slot
  *     (also blank-line bounded) → needs ≥ `section`.
- *   - multi `document`: items separated by `---` collide with `part` slot
- *     (also `---` bounded) → needs `document`.
+ *   - multi `part`: items separated by `---` collide with a `---` after the
+ *     slot → needs `document`, or a `part` slot with nothing after it.
+ *   - multi `document`: no delimiter can separate the items → fits no slot.
  * `section` items are delimited by headers at `sectionDepth + 1`, which nest
  * cleanly inside the section's bounding heading at `sectionDepth`, so no bump.
  */
 const RICHTEXT_FORMAT_MIN_RANK_MULTI: Partial<Record<RichtextFormat, number>> =
   {
     block: POSITION_RANK.section,
-    document: POSITION_RANK.document,
+    part: POSITION_RANK.document,
+    document: Infinity,
   };
 
 export const isFormatCompatibleWithPosition = (
   format: RichtextFormat,
   position: SlotPosition,
   allowMultiple = false,
+  isLastBlock = false,
 ): boolean => {
+  const slotRank =
+    position === "part" && isLastBlock
+      ? POSITION_RANK.document
+      : POSITION_RANK[position];
   const minRank = allowMultiple
     ? (RICHTEXT_FORMAT_MIN_RANK_MULTI[format] ??
       RICHTEXT_FORMAT_MIN_RANK[format])
     : RICHTEXT_FORMAT_MIN_RANK[format];
-  return POSITION_RANK[position] >= minRank;
+  return slotRank >= minRank;
 };
 
 const hasNonWhitespaceContent = (child: RootContent): boolean => {
@@ -432,6 +442,12 @@ const transformTree = (): Transformer => {
         });
 
         slot.slotPosition = getSlotPosition(index, parent, grandparent, root);
+        const blockIndex = root.children.indexOf(parent as RootContent);
+        if (
+          blockIndex !== -1 &&
+          getNextContentBlockType(root, blockIndex) === undefined
+        )
+          slot.isLastBlock = true;
       }
 
       // Merge adjacent text records (needed for escaped braces: {{ and }})

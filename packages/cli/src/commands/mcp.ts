@@ -154,8 +154,8 @@ AVAILABLE TOOLS:
   handler: runtimeWithDb(
     mcpHandler,
     { logFile: "mcp.log", telemetryNotice: false, telemetryInterface: "mcp" },
-    // An MCP client does not read the server's stderr. `transact` reports the
-    // diverged files in its result instead.
-    { onFilesDiverged: noop },
+    // An MCP client does not read the server's stderr. `transact` reports both
+    // problems in its result instead.
+    { onFilesDiverged: noop, onRenderFailed: noop },
   ),
 });
