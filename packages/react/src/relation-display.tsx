@@ -9,9 +9,9 @@ import {
   type FieldDef,
   type Fieldset,
   type FieldValue,
+  getAttributes,
   getDisplayName,
   getRelationRef,
-  isRelationTuple,
 } from "@binder/repo/model";
 import {
   getItems,
@@ -25,6 +25,7 @@ import {
   useLinkedRecords,
   useRelatedRecords,
 } from "./linked-record.ts";
+import { ValueAttributes } from "./value-attributes.tsx";
 
 const PAGE_SIZE = 20;
 
@@ -32,25 +33,18 @@ const DefaultItem = ({
   label,
   href,
   linkAttributes,
-}: Omit<RecordItemProps, "record">): ReactElement => {
-  const values = Object.entries(linkAttributes);
-  return (
-    <>
-      {href ? (
-        <a data-slot="binder-value-link" href={href}>
-          {label}
-        </a>
-      ) : (
-        label
-      )}
-      {values.length > 0 && (
-        <span data-slot="binder-value-attributes">
-          {` (${values.map(([key, it]) => `${key}: ${String(it)}`).join(", ")})`}
-        </span>
-      )}
-    </>
-  );
-};
+}: Omit<RecordItemProps, "record">): ReactElement => (
+  <>
+    {href ? (
+      <a data-slot="binder-value-link" href={href}>
+        {label}
+      </a>
+    ) : (
+      label
+    )}
+    <ValueAttributes attributes={linkAttributes} />
+  </>
+);
 
 type ItemOptions = Pick<RecordLinkOptions, "getRecordHref" | "recordItems"> & {
   item?: ComponentType<RecordItemProps>;
@@ -73,7 +67,7 @@ export const LinkedRecordItem = ({
   const props = {
     label: record ? toMatch(record).label : ref,
     href: getRecordHref?.(ref),
-    linkAttributes: isRelationTuple(link) ? link[1] : {},
+    linkAttributes: getAttributes(link),
   };
   const Item = item ?? recordItems?.[String(record?.type)];
   return (

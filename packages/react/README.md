@@ -201,7 +201,7 @@ import { Field, validateField } from "@binder.do/react";
 
 - `onChange` receives `null` when the field has no value.
 - Text that does not fit the data type, such as `12a` for an integer, stays visible. `onChange` receives the written text, and `validateField` reports it. Do not save a value that has errors.
-- `validateField` checks one value. The repository also checks rules that need the rest of the record or the stored data, such as `when` and `unique`.
+- `validateField` checks one value. Pass the schema as the fourth argument to also check the attributes of the value. The repository also checks rules that need the rest of the record or the stored data, such as `when` and `unique`.
 - `search` finds records for relation fields. `KnowledgeGraph.search` fits. Without it, the user types a record key or UID.
 - `readOnly` shows the value as text. Fields with `userReadonly`, and the `seqId` and `uid` data types, are always shown as text.
 - The description opens when the user points at the label or reaches the field with Tab.
@@ -222,7 +222,7 @@ Each component has a hook with the same name, such as `useTextEditor` for `TextE
 
 Date and time fields show local time and store UTC.
 
-The relation editor keeps the attributes of a link, such as a role, until the user picks another record. It does not edit them. Without `search`, any change to the typed reference removes them.
+Every editor shows the attributes of a value, such as the role of a link, and does not edit them. A changed value loses its attributes, and an editor restores them when the user changes the value back. The other values of a list keep theirs. Your own editor gets a value with attributes as the pair `[value, attributes]`. The hooks of the built-in editors handle it.
 
 ## Customize
 

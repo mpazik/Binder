@@ -1,9 +1,16 @@
 import type { ReactElement } from "react";
-import type { FieldDef, FieldValue } from "@binder/repo/model";
+import {
+  type FieldDef,
+  type FieldValue,
+  getAttributes,
+  isAttributedValue,
+  stripAttributes,
+} from "@binder/repo/model";
 import { getItems, type RecordLinkOptions } from "./editor.ts";
 import { RelationDisplay } from "./relation-display.tsx";
 import { isTagField } from "./tag-editor.tsx";
 import { isCalendarDate, isCalendarTimestamp } from "./text-editor.tsx";
+import { ValueAttributes } from "./value-attributes.tsx";
 
 export type FieldDisplayProps = RecordLinkOptions & {
   field: FieldDef;
@@ -44,6 +51,13 @@ const SingleValue = ({
   field: FieldDef;
   value: FieldValue;
 }): ReactElement => {
+  if (isAttributedValue(value))
+    return (
+      <>
+        <SingleValue field={field} value={stripAttributes(value)} />
+        <ValueAttributes attributes={getAttributes(value)} />
+      </>
+    );
   const time = formatTime(field, value);
   if (time !== undefined)
     return (

@@ -21,6 +21,7 @@ import {
 } from "./linked-record.ts";
 import { ResultList } from "./result-list.tsx";
 import { TextEditor } from "./text-editor.tsx";
+import { useUnderlyingValue } from "./view.ts";
 
 const RESULT_LIMIT = 20;
 const SEARCH_DELAY_MS = 150;
@@ -39,8 +40,9 @@ export type RelationEditorState = {
 };
 
 export const useRelationEditor = (
-  props: FieldEditorProps & { search: RecordSearch },
+  editorProps: FieldEditorProps & { search: RecordSearch },
 ): RelationEditorState => {
+  const props = useUnderlyingValue(editorProps);
   const { field, attrs, value, onChange } = props;
   const [query, setQuery] = useState<string | null>(null);
   const [results, setResults] = useState<RelationResults>({
@@ -195,6 +197,5 @@ const RelationSearch = (
 
 export const RelationEditor = (props: FieldEditorProps): ReactElement => {
   if (props.search) return <RelationSearch {...props} search={props.search} />;
-  const ref = props.value == null ? undefined : getRelationRef(props.value);
-  return <TextEditor {...props} value={ref ?? props.value} />;
+  return <TextEditor {...props} />;
 };

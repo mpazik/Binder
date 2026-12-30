@@ -669,6 +669,19 @@ textarea[data-slot="binder-text-input"] {
   color: var(--binder-muted);
 }
 
+[data-slot="binder-fieldset-field"]
+  > [data-slot="binder-field"]
+  > [data-slot="binder-value-attributes"] {
+  --control-text-inset: 9px;
+  padding-left: var(--control-text-inset);
+}
+
+[data-slot="binder-list-row"] > [data-slot="binder-value-attributes"] {
+  flex-shrink: 0;
+  max-width: 50%;
+  padding-block: 5px;
+}
+
 [data-slot="binder-value-list"]:has(> [data-slot="binder-value-item"]) {
   flex-direction: column;
   align-items: flex-start;

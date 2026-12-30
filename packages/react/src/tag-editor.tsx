@@ -1,9 +1,15 @@
 import { type ReactElement, useRef } from "react";
 import type { FieldDef } from "@binder/repo/model";
-import { type FieldEditorProps, getControlProps, getItems } from "./editor.ts";
+import {
+  type FieldEditorProps,
+  getControlProps,
+  getItemAttributes,
+  getItems,
+} from "./editor.ts";
 import { RemoveIcon } from "./icons.tsx";
 import { validateField } from "./validate-field.ts";
-import { useView } from "./view.ts";
+import { ValueAttributes } from "./value-attributes.tsx";
+import { useUnderlyingValue, useView } from "./view.ts";
 
 export const isTagField = (field: FieldDef): boolean =>
   field.dataType === "plaintext" &&
@@ -25,7 +31,8 @@ export type TagEditorState = {
   remove: (tag: string) => void;
 };
 
-export const useTagEditor = (props: FieldEditorProps): TagEditorState => {
+export const useTagEditor = (editorProps: FieldEditorProps): TagEditorState => {
+  const props = useUnderlyingValue(editorProps);
   const [view, setView] = useView<TagView>(
     props,
     (value) => ({ tags: [...new Set(getItems(value).map(String))], text: "" }),
@@ -62,6 +69,7 @@ export const TagEditor = (props: FieldEditorProps): ReactElement => {
           }
         >
           {tag}
+          <ValueAttributes attributes={getItemAttributes(props.value, tag)} />
           <button
             type="button"
             data-slot="binder-tag-remove"

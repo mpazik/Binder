@@ -6,8 +6,10 @@ import {
   type FieldKey,
   type Fieldset,
   type FieldValue,
+  getAttributes,
   getDisplayName,
   type QueryParams,
+  stripAttributes,
 } from "@binder/repo/model";
 
 export type RecordSearch = (
@@ -57,6 +59,15 @@ export const getItems = (
   if (value === null || value === undefined) return [];
   return Array.isArray(value) ? value : [value];
 };
+
+export const getItemAttributes = (
+  value: FieldValue | undefined,
+  underlying: FieldValue,
+): Fieldset =>
+  getAttributes(
+    getItems(value).find((item) => stripAttributes(item) === underlying) ??
+      null,
+  );
 
 type LabelProps = Pick<
   FieldEditorProps,

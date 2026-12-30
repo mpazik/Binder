@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { isErr, throwIfError } from "@binder/utils";
-import type { FieldChangesetInput, Fieldset } from "@binder/repo/model";
+import type {
+  FieldChangesetInput,
+  Fieldset,
+  FieldValue,
+} from "@binder/repo/model";
 import {
+  mockAttributedRecordSchema,
   mockProjectRecord,
   mockProjectUid,
   mockRecordSchema,
@@ -18,16 +23,20 @@ import {
 } from "./index.ts";
 import { getAddableFields, getDraftValues } from "./record-draft.ts";
 
-const createDraft = (input: FieldChangesetInput, base?: Fieldset) =>
-  throwIfError(createRecordDraft(mockRecordSchema, input, base));
+const createDraft = (
+  input: FieldChangesetInput,
+  base?: Fieldset,
+  schema = mockRecordSchema,
+) => throwIfError(createRecordDraft(schema, input, base));
 
 const checkInput = (
   input: FieldChangesetInput,
   base: Fieldset | undefined,
   expected: FieldChangesetInput | null,
+  schema = mockRecordSchema,
 ) =>
   expect(
-    draftToInput(mockRecordSchema, createDraft(input, base)) as unknown,
+    draftToInput(schema, createDraft(input, base, schema)) as unknown,
   ).toEqual(expected);
 
 const getFieldKeys = (input: FieldChangesetInput, base?: Fieldset) =>
@@ -39,8 +48,9 @@ const checkErrors = (
   input: FieldChangesetInput,
   base: Fieldset | undefined,
   expected: Record<string, string[]>,
+  schema = mockRecordSchema,
 ) =>
-  expect(validateDraft(mockRecordSchema, createDraft(input, base))).toEqual(
+  expect(validateDraft(schema, createDraft(input, base, schema))).toEqual(
     expected,
   );
 
@@ -48,8 +58,9 @@ const checkRejected = (
   input: FieldChangesetInput,
   base: Fieldset,
   message: string,
+  schema = mockRecordSchema,
 ) => {
-  const draft = createRecordDraft(mockRecordSchema, input, base);
+  const draft = createRecordDraft(schema, input, base);
   expect(isErr(draft) && draft.error.message).toBe(message);
 };
 
@@ -183,6 +194,64 @@ describe("record draft", () => {
         { $ref: mockTask1Uid, unknown: "x" },
         mockTask1Record,
         'The field "unknown" cannot be set',
+      ));
+  });
+
+  describe("values with attributes", () => {
+    const base: Fieldset = {
+      ...mockTask1Record,
+      price: 5,
+      aliases: ["a", ["b", { role: "x" }], "a"],
+    };
+    const check = (fields: Fieldset, expected: Fieldset) => {
+      const input = { $ref: mockTask1Uid, ...fields } as FieldChangesetInput;
+      checkErrors(input, base, {}, mockAttributedRecordSchema);
+      checkInput(
+        input,
+        base,
+        { $ref: mockTask1Uid, ...expected } as FieldChangesetInput,
+        mockAttributedRecordSchema,
+      );
+    };
+    const checkUnfit = (field: string, value: FieldValue) =>
+      checkRejected(
+        { $ref: mockTask1Uid, [field]: value } as FieldChangesetInput,
+        base,
+        `The proposed change to "${field}" does not fit the stored value`,
+        mockAttributedRecordSchema,
+      );
+
+    it("price that gets a role is saved with the role", () =>
+      check(
+        { price: ["patch", 5, { role: "estimate" }] },
+        { price: [5, { role: "estimate" }] },
+      ));
+
+    it("alias whose role is cleared is saved as a plain value", () =>
+      check(
+        { aliases: ["patch", "b", { role: null }] },
+        { aliases: ["a", "b", "a"] },
+      ));
+
+    it("patch sets the role of the last of two equal aliases", () =>
+      check(
+        { aliases: ["patch", "a", { role: "last" }, "last"] },
+        { aliases: ["a", ["b", { role: "x" }], ["a", { role: "last" }]] },
+      ));
+
+    it("patch that does not say which equal alias it means is refused", () =>
+      checkUnfit("aliases", ["patch", "a", { role: "x" }]));
+
+    it("patch of a price that the record does not have is refused", () =>
+      checkUnfit("price", ["patch", 6, { role: "x" }]));
+
+    it("undeclared attribute is reported", () =>
+      checkErrors(
+        { $ref: mockTask1Uid, owners: [["user-1", { other: 1 }]] },
+        base,
+        {
+          owners: [expect.stringContaining("does not accept")],
+        },
       ));
   });
 
