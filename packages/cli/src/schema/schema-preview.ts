@@ -1,4 +1,5 @@
 import {
+  getDeclaredAttributes,
   getTypeFieldAttrs,
   getTypeFieldKey,
   type EntitySchema,
@@ -80,10 +81,14 @@ export const renderSchemaPreview = (schema: EntitySchema): string => {
     const whenInfo = fieldDef.when
       ? " " + textDim(`{when: ${formatWhenCondition(fieldDef.when)}}`)
       : "";
+    const attributesInfo = fieldDef.attributes?.length
+      ? " " +
+        textDim(`{attributes: ${getDeclaredAttributes(fieldDef).join(", ")}}`)
+      : "";
     const description = fieldDef.description
       ? ` - ${fieldDef.description}`
       : "";
-    result += `• ${textInfo(fieldKey)}: ${typeInfo}${whenInfo}${description}\n`;
+    result += `• ${textInfo(fieldKey)}: ${typeInfo}${attributesInfo}${whenInfo}${description}\n`;
   }
 
   result += "\n" + textBold("TYPES:") + "\n";

@@ -11,6 +11,7 @@ import {
   mockRecordSchema,
   mockNotesField,
   mockPriceField,
+  mockRoleField,
   mockStepsField,
 } from "@binder/repo/mocks";
 import { isErr } from "@binder/utils";
@@ -336,6 +337,98 @@ describe("patch-parser", () => {
         predefinedFields.tags,
       );
     });
+  });
+
+  describe("values with attributes", () => {
+    const labels = {
+      ...mockAliasesField,
+      attributes: [mockRoleField.key],
+    };
+
+    it("list with one attributed value replaces the field", () =>
+      check(
+        "aliases=[title, [rating, {role: a}]]",
+        ["title", ["rating", { role: "a" }]],
+        labels,
+      ));
+
+    it("attributed value is added as one value at the end", () =>
+      check(
+        "aliases+=[rating, {role: a}]",
+        ["insert", ["rating", { role: "a" }]],
+        labels,
+      ));
+
+    it("attributed value is added as one value at a position", () =>
+      check(
+        "aliases:0+=[rating, {role: a}]",
+        ["insert", ["rating", { role: "a" }], 0],
+        labels,
+      ));
+
+    it("attributed value is removed as one value", () =>
+      check(
+        "aliases-=[rating, {role: a}]",
+        ["remove", ["rating", { role: "a" }]],
+        labels,
+      ));
+
+    it.each(["in-progress", "two words"])("value %s gets a role", (value) =>
+      check(
+        `aliases:${value}={role: a}`,
+        ["patch", value, { role: "a" }],
+        labels,
+      ),
+    );
+
+    it.each(["1", "a=b"])("quoted accessor %s is read as a value", (value) =>
+      check(
+        `aliases:"${value}"={role: a}`,
+        ["patch", value, { role: "a" }],
+        labels,
+      ),
+    );
+
+    it("value at a numbered position gets a role", () =>
+      check("aliases:1={role: a}", ["patch", null, { role: "a" }, 1], labels));
+
+    it("last value gets a role", () =>
+      check(
+        "aliases:last={role: a}",
+        ["patch", null, { role: "a" }, "last"],
+        labels,
+      ));
+
+    it("two values in brackets are added as separate values", () =>
+      check(
+        "tags+=[a, b]",
+        [
+          ["insert", "a"],
+          ["insert", "b"],
+        ],
+        predefinedFields.tags,
+      ));
+
+    it.each(["aliases:0=x", "aliases:rating=x", "aliases:0=[x]"])(
+      "rejects %s, which gives a plain value for an accessor",
+      (patch) => {
+        expect(parseFieldChange(patch, labels)).toBeErrWithKey(
+          "invalid-accessor",
+        );
+      },
+    );
+
+    it("roles for two linked records and a new link fit in one update", () =>
+      checkWithSchema(
+        ["owners:ann={role: a}", "owners:bob={role: b}", "owners+=eve"],
+        {
+          owners: [
+            ["patch", "ann", { role: "a" }],
+            ["patch", "bob", { role: "b" }],
+            ["insert", "eve"],
+          ],
+        },
+      ));
   });
 
   describe("patch operations", () => {

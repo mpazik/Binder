@@ -82,6 +82,14 @@ EXAMPLES:
   }]
 }
 
+6b. Add information to a value, if the field lists 'attributes'. The first record sets a value with attributes. The second one changes only the attributes, and null removes one. If a list has equal values, add the position: ["patch", null, {...}, 0]:
+{
+  "records": [
+    { "key": "task-1", "assignedTo": [["alice", { "role": "lead" }], "bob"] },
+    { "key": "task-2", "assignedTo": ["patch", "alice", { "role": "reviewer", "note": null }] }
+  ]
+}
+
 7. Prepare a change without committing it. Several calls can add to the same stage:
 {
   "stage": "travel",

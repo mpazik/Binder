@@ -219,6 +219,34 @@ describe("MCP", () => {
       expect(result.structuredContent.items[0].title).toBe("Updated via MCP");
     });
 
+    it("linked owner gets a role and loses it again", async () => {
+      const transact = async (record: Record<string, unknown>) => {
+        const response = await client.send("tools/call", {
+          name: "transact",
+          arguments: { records: [{ key: "task-implement-auth", ...record }] },
+        });
+        expect(response).not.toHaveProperty("error");
+      };
+      const findOwners = async () => {
+        const response = await client.send("tools/call", {
+          name: "search",
+          arguments: { filters: { owners: "project-binder-system" } },
+        });
+        return (response as any).result.structuredContent.items.flatMap(
+          ({ owners }: { owners: unknown[] }) => owners,
+        );
+      };
+
+      await transact({ owners: [["project-binder-system", { role: "lead" }]] });
+      expect((await findOwners()).flatMap(Object.values)).toEqual([
+        { role: "lead" },
+      ]);
+      await transact({
+        owners: ["patch", "project-binder-system", { role: null }],
+      });
+      expect(await findOwners()).toEqual(["project-binder-system"]);
+    });
+
     it("reports a file kept with changes not in the database", async () => {
       const docPath = "tasks-yaml/task-create-api.yaml";
       const fullPath = join(dir, "docs", docPath);

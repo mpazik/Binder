@@ -9,6 +9,7 @@ import {
   type EntityRef,
   type FieldAttrDef,
   type FieldDef,
+  getDeclaredAttributes,
   getDisplayName,
 } from "@binder/repo";
 import { type LspHandler } from "../document-context.ts";
@@ -56,6 +57,10 @@ const renderConstraints = (
   if (attrs?.required) constraints.push("Required: yes");
   if (fieldDef.unique) constraints.push("Unique: yes");
   if (fieldDef.allowMultiple) constraints.push("Allow Multiple: yes");
+  if (fieldDef.attributes?.length)
+    constraints.push(
+      `Attributes: ${getDeclaredAttributes(fieldDef).join(", ")}`,
+    );
   if (attrs?.default !== undefined)
     constraints.push(`Default: ${JSON.stringify(attrs.default)}`);
 

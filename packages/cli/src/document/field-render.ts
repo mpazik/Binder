@@ -5,6 +5,7 @@ import {
   getMultiValueDelimiter,
   isMultilineFormat,
   serializeFieldValue,
+  stripFieldAttributes,
 } from "@binder/repo";
 import type {
   Nodes,
@@ -82,10 +83,11 @@ const joinNodesWithDelimiter = (
 };
 
 export const renderFieldValue = (
-  value: FieldValue | undefined,
+  storedValue: FieldValue | undefined,
   fieldDef: FieldDef,
 ): Nodes[] => {
-  if (value === null || value === undefined) return [textNode("")];
+  if (storedValue === null || storedValue === undefined) return [textNode("")];
+  const value = stripFieldAttributes(fieldDef, storedValue);
 
   if (Array.isArray(value)) {
     if (value.length === 0) return [textNode("")];

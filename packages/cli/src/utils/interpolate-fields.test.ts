@@ -451,6 +451,16 @@ describe("interpolate-fields", () => {
       expect(result).toBe("42 - Parent Name");
     });
 
+    it("leaves out the attributes of a single value", () =>
+      check("{price}", [{ price: [5, { role: "estimate" }] }], "5"));
+
+    it("leaves out the attributes of list values", () =>
+      check(
+        "{aliases}",
+        [{ aliases: [["a", { role: "short" }], "b"] }],
+        "a, b",
+      ));
+
     it("works with mock records", () => {
       check(
         "{key} by {parent.name}",

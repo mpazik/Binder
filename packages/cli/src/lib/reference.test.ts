@@ -3,13 +3,17 @@ import { throwIfError } from "@binder/utils";
 import "@binder/utils/tests";
 import {
   changesetInputForNewEntity,
+  type ConfigKey,
   type FieldsetNested,
   type KnowledgeGraph,
   type RecordKey,
   type RecordUid,
 } from "@binder/repo";
 import {
+  mockAliasesField,
   mockAssignedToField,
+  mockAttributedRecordSchema,
+  mockOwnersFieldKey,
   mockRecordSchema,
   mockProjectField,
   mockProjectKey,
@@ -227,18 +231,51 @@ describe("reference", () => {
       );
     });
 
-    it("converts tuples to ObjTuple format", async () => {
+    it("converts tuples of a relation to ObjTuple format", async () => {
       await check(
         {
           title: "Test",
-          fields: [["title", { required: true }], "status"],
+          [mockOwnersFieldKey]: [["user-1", { role: "lead" }], "user-2"],
         },
         {
           title: "Test",
-          fields: [{ title: { required: true } }, "status"],
+          [mockOwnersFieldKey]: [{ "user-1": { role: "lead" } }, "user-2"],
         },
       );
     });
+  });
+
+  describe("values that keep their form when formatted and read back", () => {
+    const check = async (
+      stored: FieldsetNested,
+      schema = mockAttributedRecordSchema,
+    ) => {
+      const shown = throwIfError(await formatReferences(stored, schema, kg));
+      expect(shown).toEqual(stored);
+      expect(await normalizeReferences(shown, schema, kg)).toBeOkWith(stored);
+    };
+
+    it("keeps a single value with attributes", () =>
+      check({ price: [5, { role: "estimate" }] }));
+
+    it("keeps list values with attributes", () =>
+      check({ aliases: ["first", ["second", { role: "short" }]] }));
+
+    it("keeps a list of queries that have only filters", () =>
+      check(
+        { queries: [{ filters: { type: "Task" } }] },
+        {
+          ...mockRecordSchema,
+          fields: {
+            ...mockRecordSchema.fields,
+            queries: {
+              ...mockAliasesField,
+              key: "queries" as ConfigKey,
+              dataType: "query",
+            },
+          },
+        },
+      ));
   });
 
   describe("normalizeReferencesList", () => {

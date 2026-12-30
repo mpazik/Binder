@@ -10,7 +10,10 @@ import {
   type KnowledgeGraph,
 } from "@binder/repo";
 import {
+  mockAttributedRecordSchema,
+  mockAuthor,
   mockRecordSchema,
+  mockRoleFieldKey,
   mockProjectRecord,
   mockProjectUid,
   mockTask1Record,
@@ -140,6 +143,102 @@ describe("change-extractor", () => {
         ],
       );
     });
+  });
+
+  describe("markdown values with attributes", () => {
+    const view = createViewEntity(
+      "attributed-view",
+      "# {title}\n\nPrice: {price}\n\n{aliases}\n",
+      { preamble: ["dueDate"] },
+    );
+    const filePath = `attributed/${mockTask1Record.key}.md`;
+    const markdown = `---
+dueDate:
+  - 2026-01-02
+  - role: soft
+---
+
+# ${mockTask1Record.title}
+
+Price: 5
+
+first
+second
+first
+`;
+
+    beforeEach(async () => {
+      throwIfError(
+        await kg.update({
+          author: mockAuthor,
+          configs: ["aliases", "dueDate", "price"].map((key) => ({
+            $ref: key as EntityKey,
+            attributes: [mockRoleFieldKey],
+          })),
+          records: [
+            {
+              $ref: mockTask1Uid,
+              price: [5, { role: "estimate" }],
+              aliases: ["first", ["second", { role: "short" }], "first"],
+              dueDate: ["2026-01-02", { role: "soft" }],
+            },
+          ],
+        }),
+      );
+    });
+
+    const checkEdit = async (
+      content: string,
+      expected: EntityChangesetInput<"record">[],
+    ) => {
+      const fullPath = join(ctx.config.paths.docs, filePath);
+      throwIfError(await ctx.fs.mkdir(dirname(fullPath), { recursive: true }));
+      throwIfError(await ctx.fs.writeFile(fullPath, content));
+      expect(
+        await extractFileChanges(
+          { ...ctx, kg },
+          [{ path: "attributed/{key}", view: view.key }],
+          mockAttributedRecordSchema,
+          filePath,
+          "record",
+          [view],
+        ),
+      ).toBeOkWith(expected);
+    };
+
+    it("body that shows stored values without their roles changes nothing", () =>
+      checkEdit(markdown, []));
+
+    it("new title leaves the attributes of the other values", () =>
+      checkEdit(markdown.replace(mockTask1Record.title, "Renamed"), [
+        { uid: mockTask1Uid, title: "Renamed" },
+      ]));
+
+    it("removed plain value leaves the attributes of the other values", () =>
+      checkEdit(markdown.replace("first\nsecond", "second"), [
+        { uid: mockTask1Uid, aliases: [["remove", "first"]] },
+      ]));
+
+    it("changed price is saved without the role of the old price", () =>
+      checkEdit(markdown.replace("Price: 5", "Price: 6"), [
+        { uid: mockTask1Uid, price: 6 },
+      ]));
+
+    it("changed list value loses its attributes", () =>
+      checkEdit(markdown.replace("second", "new"), [
+        {
+          uid: mockTask1Uid,
+          aliases: [
+            ["remove", ["second", { role: "short" }]],
+            ["insert", "new"],
+          ],
+        },
+      ]));
+
+    it("attribute is changed in the frontmatter", () =>
+      checkEdit(markdown.replace("soft", "hard"), [
+        { uid: mockTask1Uid, dueDate: ["2026-01-02", { role: "hard" }] },
+      ]));
   });
 
   describe("markdown with sub-view relation slot", () => {

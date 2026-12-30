@@ -44,6 +44,14 @@ describe("frontmatter", () => {
       );
     });
 
+    it("due date with a role is written as a list of the date and the role", () => {
+      check(
+        { dueDate: ["2026-01-02", { role: "soft" }] },
+        ["dueDate"],
+        "dueDate:\n  - 2026-01-02\n  - role: soft",
+      );
+    });
+
     it("skips null values", () => {
       check(
         { name: "Task Card", description: null },

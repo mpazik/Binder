@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { mockRecordSchema } from "@binder/repo/mocks";
+import {
+  mockAttributedRecordSchema,
+  mockRecordSchema,
+} from "@binder/repo/mocks";
 import {
   type ConfigId,
   type ConfigKey,
@@ -48,7 +51,13 @@ describe("renderSchemaPreview", () => {
 
   it("should render relation field with array of multiple types", () => {
     expect(result).toContain(
-      "• owners: (User|Team)[] - Multiple responsible parties",
+      "• owners: (User|Team)[] {attributes: role} - Multiple responsible parties",
+    );
+  });
+
+  it("should render array of texts with the attributes that its values accept", () => {
+    expect(renderSchemaPreview(mockAttributedRecordSchema)).toContain(
+      "• aliases: plaintext[] {attributes: role, rank}",
     );
   });
 

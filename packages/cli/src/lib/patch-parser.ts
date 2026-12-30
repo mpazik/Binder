@@ -3,12 +3,16 @@ import {
   type FieldChangeInput,
   type FieldChangesetInput,
   type FieldDef,
+  type FieldValue,
   type FieldKey,
-  type Fieldset,
   type MultiValueDelimiter,
+  canHaveAttributes,
   getMultiValueDelimiter,
+  isAttributedValue,
   isListMutationInput,
   isListMutationInputArray,
+  isPlainObject,
+  type ListPositionInput,
   parseFieldValue,
   splitByDelimiter,
 } from "@binder/repo";
@@ -42,7 +46,18 @@ export const createPatchExamples = (
   [`$0 ${command} tags-=old`, "Remove matching value"],
   [`$0 ${command} tags:0+=first`, "Insert at position"],
   [`$0 ${command} tags:last--`, "Remove by position"],
-  [`$0 ${command} 'fields:title={required: true}'`, "Patch attrs"],
+  [
+    `$0 ${command} 'assignedTo:alice={role: lead}'`,
+    "Patch attributes of a value",
+  ],
+  [
+    `$0 ${command} 'assignedTo:0={role: null}'`,
+    "Remove an attribute by position",
+  ],
+  [
+    `$0 ${command} 'assignedTo+=[alice, {role: lead}]'`,
+    "Append value with attributes",
+  ],
 ];
 
 type PatchOperation = {
@@ -62,42 +77,31 @@ const parsePatchOperation = (patch: string): PatchOperation | null => {
     (patch.startsWith("'") && patch.endsWith("'")) ||
     (patch.startsWith('"') && patch.endsWith('"'));
   const trimmedPatch = patchHasOuterQuotes ? patch.slice(1, -1) : patch;
-  const match = trimmedPatch.match(/^(\w+)(?::([^=+-]+))?([-+]*=|--)(.*)$/s);
+  const match = trimmedPatch.match(
+    /^(\w+)(?::("[^"]*"|'[^']*'|.+?))?(?:(\+=|-=|=)(.*)|(--))$/s,
+  );
   if (!match) return null;
 
-  const [, field, accessor, operator, value] = match;
+  const [, field, accessor, operator, value, removeOperator] = match;
   return {
     field: field!,
     accessor,
-    operator: operator as PatchOperation["operator"],
-    value: trimSingleQuotes(value!),
+    operator: (operator ?? removeOperator) as PatchOperation["operator"],
+    value: trimSingleQuotes(value ?? ""),
   };
 };
 
-type NormalizedAccessor = number | "first" | "last" | string;
+type Accessor = { position?: ListPositionInput; value?: string };
 
-const normalizeAccessor = (
-  accessor?: string,
-): Result<NormalizedAccessor | undefined> => {
-  if (accessor === undefined) return ok(undefined);
-  if (accessor === "first") return ok("first");
-  if (accessor === "last") return ok("last");
+const parseAccessor = (accessor?: string): Accessor => {
+  if (accessor === undefined) return {};
+  const unquoted = parseQuotedValue(accessor);
+  if (unquoted !== accessor) return { value: unquoted };
+  if (accessor === "first") return { position: 0 };
+  if (accessor === "last") return { position: "last" };
   const num = Number(accessor);
-  if (!isNaN(num)) return ok(num);
-  return ok(accessor);
+  return isNaN(num) ? { value: accessor } : { position: num };
 };
-
-const accessorToPosition = (
-  accessor: NormalizedAccessor,
-): number | "last" | undefined => {
-  if (accessor === "first") return 0;
-  if (accessor === "last") return "last";
-  if (typeof accessor === "number") return accessor;
-  return undefined;
-};
-
-const isStringAccessor = (accessor: NormalizedAccessor): accessor is string =>
-  typeof accessor === "string" && accessor !== "first" && accessor !== "last";
 
 const parseQuotedValue = (value: string): string => {
   if (
@@ -169,25 +173,46 @@ export const parseFieldChange = (
   const patchOp = parsePatchOperation(fieldChange);
   if (!patchOp) return err(createPatchFormatError(fieldChange));
 
-  const { accessor, operator, value } = patchOp;
+  const { operator, value } = patchOp;
+  const { position, value: selectedValue } = parseAccessor(patchOp.accessor);
 
-  const normalizedAccessorResult = normalizeAccessor(accessor);
-  if (isErr(normalizedAccessorResult)) return normalizedAccessorResult;
-  const normalizedAccessor = normalizedAccessorResult.data;
+  const createMutations = (items: FieldValue[]): FieldChangeInput => {
+    const action = operator === "+=" ? "insert" : "remove";
+    const mutations = items.map((item) =>
+      position === undefined ? [action, item] : [action, item, position],
+    );
+    return mutations.length === 1 ? mutations[0]! : mutations;
+  };
 
-  if (value.startsWith("[") || value.startsWith("{")) {
-    const parsedResult = parseYamlValue(value, fieldChange);
-    if (isErr(parsedResult)) return parsedResult;
-    const parsedValue = parsedResult.data;
+  const structuredResult =
+    value.startsWith("[") || value.startsWith("{")
+      ? parseYamlValue(value, fieldChange)
+      : ok(undefined);
+  if (isErr(structuredResult)) return structuredResult;
+  const structured = structuredResult.data as FieldValue | undefined;
 
-    if (
-      normalizedAccessor !== undefined &&
-      isStringAccessor(normalizedAccessor)
-    ) {
-      return ok(["patch", normalizedAccessor, parsedValue as Fieldset]);
-    }
+  if (operator === "=" && patchOp.accessor !== undefined) {
+    if (!isPlainObject(structured))
+      return fail(
+        "invalid-accessor",
+        "With '=', an accessor selects a value to patch its attributes. Give the attributes as an object, such as {role: lead}",
+        { data: { patch: fieldChange } },
+      );
+    return ok(
+      position === undefined
+        ? ["patch", selectedValue!, structured]
+        : ["patch", null, structured, position],
+    );
+  }
 
-    return ok(parsedValue);
+  if (structured !== undefined) {
+    if (operator === "=") return ok(structured);
+    const isOneValue =
+      !Array.isArray(structured) ||
+      (canHaveAttributes(fieldDef) && isAttributedValue(structured));
+    return ok(
+      createMutations(isOneValue ? [structured] : (structured as FieldValue[])),
+    );
   }
 
   if (operator === "=") {
@@ -206,28 +231,10 @@ export const parseFieldChange = (
   }
 
   if (operator === "+=" || operator === "-=") {
-    const action = operator === "+=" ? "insert" : "remove";
-    const position =
-      normalizedAccessor !== undefined
-        ? accessorToPosition(normalizedAccessor)
-        : undefined;
-
-    const values = splitForField(value, fieldDef);
-
-    const toMutation = (v: string) =>
-      position === undefined ? [action, v] : [action, v, position];
-
-    if (values.length === 1) return ok(toMutation(values[0]!));
-
-    return ok(values.map(toMutation));
+    return ok(createMutations(splitForField(value, fieldDef)));
   }
 
   if (operator === "--") {
-    const position =
-      normalizedAccessor !== undefined
-        ? accessorToPosition(normalizedAccessor)
-        : undefined;
-
     if (position === undefined) {
       return fail(
         "missing-accessor",
@@ -355,7 +362,7 @@ export const parsePatches = (
   schema: EntitySchema,
 ): Result<FieldChangesetInput> => {
   const result: Record<string, FieldChangeInput> = {};
-  const operators: Record<string, string> = {};
+  const editedLists = new Set<string>();
   for (const patch of patches) {
     const patchOp = parsePatchOperation(patch);
     if (!patchOp) return err(createPatchFormatError(patch));
@@ -371,16 +378,14 @@ export const parsePatches = (
     if (isErr(fieldChangeResult)) return fieldChangeResult;
 
     const existing = result[fieldKey];
+    const isListEdit =
+      fieldDef.allowMultiple === true &&
+      (patchOp.operator !== "=" || patchOp.accessor !== undefined);
     if (existing !== undefined) {
-      const prevOp = operators[fieldKey]!;
-      const isMutationOp =
-        patchOp.operator === "+=" || patchOp.operator === "-=";
-      const wasMutationOp = prevOp === "+=" || prevOp === "-=";
-
-      if (!isMutationOp || !wasMutationOp) {
+      if (!isListEdit || !editedLists.has(fieldKey)) {
         return fail(
           "duplicate-field-patch",
-          `Field '${fieldKey}' has conflicting patches. Use a single patch per field, or combine mutations (+=, -=)`,
+          `Field '${fieldKey}' has conflicting patches. Use a single patch per field, or combine list edits (+=, -=, --, :value={...})`,
           { data: { field: fieldKey } },
         );
       }
@@ -389,7 +394,7 @@ export const parsePatches = (
     } else {
       result[fieldKey] = fieldChangeResult.data;
     }
-    operators[fieldKey] = patchOp.operator;
+    if (isListEdit) editedLists.add(fieldKey);
   }
   return ok(result);
 };

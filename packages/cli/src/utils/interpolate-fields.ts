@@ -11,6 +11,7 @@ import {
   type NestedFieldValueProvider,
   parseFieldPath,
   serializeFieldValue,
+  stripFieldAttributes,
 } from "@binder/repo";
 
 const PLACEHOLDER_RE = /^[\w.-]+$/;
@@ -133,7 +134,7 @@ const stringifySimpleValue = (value: FieldValue | undefined): string => {
 };
 
 export const interpolateAncestralFields = (
-  _schema: EntitySchema,
+  schema: EntitySchema,
   template: string,
   provider: AncestralFieldsetChain | AncestralFieldValueProvider,
 ): Result<string> => {
@@ -144,7 +145,13 @@ export const interpolateAncestralFields = (
 
   return interpolatePlain(template, (placeholder) => {
     const { fieldName, depth } = parseAncestralPlaceholder(placeholder);
-    return ok(stringifySimpleValue(getFieldValue(fieldName, depth)));
+    const value = getFieldValue(fieldName, depth);
+    const fieldDef = schema.fields[fieldName];
+    return ok(
+      stringifySimpleValue(
+        fieldDef ? stripFieldAttributes(fieldDef, value) : value,
+      ),
+    );
   });
 };
 

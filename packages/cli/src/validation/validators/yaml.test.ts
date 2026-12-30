@@ -1,5 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { mockRecordSchema } from "@binder/repo/mocks";
+import {
+  mockAttributedRecordSchema,
+  mockRecordSchema,
+} from "@binder/repo/mocks";
 import type { KnowledgeGraph } from "@binder/repo";
 import { parseYamlDocument } from "../../document/yaml-cst.ts";
 import { createYamlValidator } from "./yaml.ts";
@@ -265,6 +268,48 @@ owners:
         { code: "invalid-value", severity: "error" },
       ],
     );
+  });
+
+  describe("values with attributes", () => {
+    const check = async (text: string, invalidAttributes: string[]) => {
+      const errors = await validator.validate(parseYamlDocument(text), {
+        filePath: "test.yaml",
+        navigationItem: {
+          path: "test",
+          where: { type: "Task" },
+          includes: { price: true, aliases: true, owners: true },
+        },
+        namespace: "record",
+        schema: mockAttributedRecordSchema,
+        ruleConfig: {},
+        kg: mockKg,
+      });
+      expect(errors.filter(({ severity }) => severity === "error")).toEqual(
+        invalidAttributes.map((attribute) =>
+          expect.objectContaining({
+            message: expect.stringContaining(attribute),
+          }),
+        ),
+      );
+    };
+
+    it("price with a role is accepted", () =>
+      check("price: [5, { role: estimate }]", []));
+
+    it("alias with a role, written as a map, is accepted", () =>
+      check("aliases: [first, { second: { role: short } }]", []));
+
+    it("owner with a role is accepted", () =>
+      check("owners: [{ user-1: { role: lead } }]", []));
+
+    it("price with an undeclared attribute is refused", () =>
+      check("price: [5, { unknown: 1 }]", ["price.unknown"]));
+
+    it("alias with an undeclared attribute, written as a map, is refused", () =>
+      check("aliases: [{ second: { unknown: 1 } }]", ["aliases.unknown"]));
+
+    it("owner with an undeclared attribute is refused", () =>
+      check("owners: [{ user-1: { unknown: 1 } }]", ["owners.unknown"]));
   });
 
   describe("nested relations", () => {

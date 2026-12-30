@@ -1,15 +1,16 @@
-import type {
-  EntitySchema,
-  FieldKey,
-  FieldsetNested,
-  FieldValue,
-  NamespaceEditable,
-  ReadonlyKnowledgeGraph,
+import {
+  canHoldStoredAttributes,
+  type EntitySchema,
+  type FieldKey,
+  type FieldsetNested,
+  type FieldValue,
+  isAttributedValue,
+  type NamespaceEditable,
+  type ReadonlyKnowledgeGraph,
 } from "@binder/repo";
 import {
   isErr,
   isObjTuple,
-  isTuple,
   objTupleToTuple,
   ok,
   type ResultAsync,
@@ -141,22 +142,21 @@ const transformValue = (
   return value;
 };
 
-const transformTupleItem = (
-  key: string,
-  attrs: unknown,
+const transformAttributedItem = (
+  value: FieldValue,
+  attributes: FieldsetNested,
   schema: EntitySchema,
   refMap: ReferenceMap,
   mode: TransformMode,
+  isRelation: boolean,
 ): FieldValue => {
-  const transformedAttrs =
-    typeof attrs === "object" && attrs !== null && !Array.isArray(attrs)
-      ? transformEntity(attrs as FieldsetNested, schema, refMap, mode)
-      : attrs;
-
-  if (mode === "normalized") {
-    return [key, transformedAttrs] as FieldValue;
-  }
-  return { [key]: transformedAttrs } as FieldValue;
+  const transformed = transformEntity(attributes, schema, refMap, mode);
+  const canBeMapKey = typeof value === "string";
+  return (
+    mode === "formatted" && isRelation && canBeMapKey
+      ? { [value]: transformed }
+      : [value, transformed]
+  ) as FieldValue;
 };
 
 const transformArrayValue = (
@@ -165,20 +165,23 @@ const transformArrayValue = (
   refMap: ReferenceMap,
   mode: TransformMode,
   isRelation: boolean,
+  isMapFormAllowed: boolean,
 ): FieldValue[] =>
   value.map((v) => {
     if (isRelation && typeof v === "string") {
       return resolveRef(v, refMap, mode);
     }
 
-    if (isTuple(v)) {
-      return transformTupleItem(v[0], v[1], schema, refMap, mode);
-    }
-
-    if (isObjTuple(v)) {
-      const [key, attrs] = objTupleToTuple(v);
-      return transformTupleItem(key, attrs, schema, refMap, mode);
-    }
+    const pair = isMapFormAllowed && isObjTuple(v) ? objTupleToTuple(v) : v;
+    if (isAttributedValue(pair))
+      return transformAttributedItem(
+        pair[0],
+        pair[1],
+        schema,
+        refMap,
+        mode,
+        isRelation,
+      );
 
     if (typeof v === "object" && v !== null && !Array.isArray(v)) {
       return transformEntity(v as FieldsetNested, schema, refMap, mode);
@@ -196,8 +199,23 @@ const transformEntity = (
 
   for (const [fieldKey, value] of Object.entries(entity)) {
     const isRelation = isRelationField(fieldKey, schema);
+    const fieldDef = schema.fields[fieldKey];
+    const isSingleWithAttributes =
+      fieldDef !== undefined &&
+      !fieldDef.allowMultiple &&
+      canHoldStoredAttributes(fieldDef) &&
+      isAttributedValue(value);
 
-    if (schema.fields[fieldKey]?.dataType === "object") {
+    if (isSingleWithAttributes) {
+      const [underlying, attributes] = value;
+      result[fieldKey] = [
+        isRelation ? transformValue(underlying, refMap, mode) : underlying,
+        transformEntity(attributes, schema, refMap, mode) as FieldValue,
+      ];
+    } else if (
+      fieldDef?.dataType === "object" ||
+      fieldDef?.dataType === "query"
+    ) {
       result[fieldKey] = value;
     } else if (typeof value === "string" && isRelation) {
       result[fieldKey] = transformValue(value, refMap, mode);
@@ -208,6 +226,7 @@ const transformEntity = (
         refMap,
         mode,
         isRelation,
+        isRelation || fieldDef === undefined,
       );
     } else if (typeof value === "object" && value !== null) {
       result[fieldKey] = transformEntity(

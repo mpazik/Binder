@@ -176,6 +176,22 @@ describe("view", () => {
       });
     });
 
+    describe("values with attributes", () => {
+      it("price with a role is shown without the role", () =>
+        check(
+          "Price: {price}\n",
+          { price: [5, { role: "estimate" }] },
+          "Price: 5\n",
+        ));
+
+      it("list values without their attributes", () =>
+        check(
+          "{aliases}\n",
+          { aliases: ["first", ["second", { role: "short" }], "first"] },
+          "first\nsecond\nfirst\n",
+        ));
+    });
+
     describe("field escaping", () => {
       it("escapes plaintext value that contains formatting", () => {
         check(

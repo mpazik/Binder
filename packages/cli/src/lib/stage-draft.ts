@@ -10,13 +10,13 @@ import {
   type Fieldset,
   type FieldValue,
   getRelationRef,
+  isAttributedValue,
   isClearChange,
   isDiffInput,
   isEntityCreate,
   isEntityDelete,
   isListMutationInput,
   isListMutationInputArray,
-  isRelationTuple,
   isSetChange,
   type KnowledgeGraph,
   type NamespaceEditable,
@@ -126,7 +126,7 @@ const toEmptyValue = (value: FieldValue | undefined): FieldValue =>
 const toList = (value: FieldValue | undefined): FieldValue[] =>
   isEmptyValue(value)
     ? []
-    : Array.isArray(value) && !isRelationTuple(value)
+    : Array.isArray(value) && !isAttributedValue(value)
       ? (value as FieldValue[])
       : [value as FieldValue];
 
