@@ -55,6 +55,10 @@ A filter value is read as the data type of the field it names, so `yearPeriod=20
 { "status": "active", "priority": { "op": "gte", "value": 3 }, "tags": { "op": "in", "value": ["urgent", "important"] } }
 ```
 
+A multi-value field matches when one of its values matches. `not`, `notIn` and `notContains` match when none of its values has the excluded value. The same rules apply to searches, `when` conditions and views.
+
+Filters and `orderBy` use the underlying values, without their attributes. See the Field Attribute concept.
+
 Full-text search combines with other filters using AND:
 
 ```json

@@ -47,11 +47,11 @@ Each field change is a typed tuple describing the operation:
 `["seq", mutations[]]` is an ordered list of mutations for multi-value fields. Avoids replacing the entire array on every change. Mutations apply in order, and each position refers to the list after the earlier mutations. Three mutation types:
 - **insert** `["insert", value, position?]`: add a value at a position or append
 - **remove** `["remove", value, position?]`: remove a value at a position, or the last equal value when the position is omitted
-- **patch** `["patch", ref, attrChangeset]`: modify attributes on a relation value without removing/re-adding it, e.g. change the `role` attribute on an `assignedTo` relation
+- **patch** `["patch", value, attrChangeset, position?]`: change the attributes of a value without removing/re-adding it, e.g. change the `role` attribute on an `assignedTo` relation. The position is stored only when the list has several equal values
 
 #### Patch
 
-`["patch", attrChangeset]` modifies attributes on a single-value relation field. Like seq's patch mutation but for non-array relations.
+`["patch", attrChangeset]` changes the attributes of a field with a single value. See the Field Attribute concept for the input syntax.
 
 ### Core Operations
 
@@ -66,7 +66,7 @@ Produces a new entity state from a previous state and a changeset:
 
 Creates a changeset that reverses the original. `set` becomes the reverse `set` or `clear`, `clear` becomes `set`, list mutations are reversed in order. Satisfies: `D + D⁻¹ = D₀` (zero changeset).
 
-An inverted remove inserts the value back at the position of the remove. When a transaction is created, every insert and remove without a position gets its resolved position, so that undo restores the exact list order.
+An inverted remove inserts the value back at the position of the remove. When a transaction is created, every insert and remove gets its position, a remove gets the complete value with its attributes, and an attribute change gets the previous attribute. Undo therefore restores the exact list and attributes.
 
 #### Squash
 

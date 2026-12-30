@@ -22,7 +22,7 @@ relatesTo:
 
 ### Overview
 
-A data type defines the format and behaviour of a field's values. While a Field says _what_ an entity can have like "assignedTo", the Data Type says _how_ that value behaves like "relation", a typed link to another entity with inverse support.
+A data type defines the format and behaviour of a field's values. While a Field says _what_ an entity can have like "assignedTo", the Data Type says _how_ that value behaves like "relation", a typed link to another entity with inverse support. See the Reference concept for relations.
 
 ### Core Data Types
 
@@ -59,7 +59,7 @@ A data type defines the format and behaviour of a field's values. While a Field 
 
 Core data types are available in all namespaces. Record entities additionally support fileHash, interval, duration, and image.
 
-The `relation` data type turns entities into a graph. See the Reference concept for identifier strategies, inverse relations, and filtered relations. Fields can carry structured metadata via the Field Attribute concept.
+A value of any record data type can have attributes. See the Field Attribute concept.
 
 ### Reading Input Values
 
@@ -73,6 +73,6 @@ Input formats do not always give a value the type its field expects. YAML reads 
 
 Data types without a kind hold structured values and are not converted. Binder leaves a value that cannot be read without loss as written, such as `"abc"` for an integer field, and validation reports it.
 
-Binder reads values wherever a field value appears: field values, list items, list mutation values, relation and patch attributes, `default` and `value` of fields and type fields, `when` conditions, and filter values in queries.
+Binder reads values wherever a field value appears: field values, list items, list mutation values, attributes, `default` and `value` of fields and type fields, `when` conditions, and filter values in queries.
 
 YAML loses the written text of some numbers: `007` is parsed as `7` and `1.10` as `1.1`. When a YAML number or boolean does not print as it was written (`007`, `1.10`, `0x1F`, `1e3`, `+5`, `True`), Binder keeps the written text. A text field then stores `007`, and an integer field reads it as `7`. This applies to transaction files, stdin, documents, and CLI patch values that start with `[` or `{`.

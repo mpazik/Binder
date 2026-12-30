@@ -75,9 +75,11 @@ Types contextualise shared fields with optional constraints:
 - `{default: X}`: default value when not provided
 - `{only: Type1|Type2}`: restrict relation targets or options to a subset
 - `{exclude: value1|value2}`: remove specific options
-- `{when: field=value}`: conditional field, only relevant when condition is met
-- `{min: N, max: N}`: numeric or count range
+- `{min: N}`: smallest number of values. Binder shows it and does not enforce it
 - `{value: X}`: fixed constant
+- `{description: X}`: description of the field in this type
+
+Binder rejects other constraints. Set `when` on the field itself.
 
 ### Types vs Tags
 
